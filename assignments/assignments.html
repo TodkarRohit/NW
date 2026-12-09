@@ -11,8 +11,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="../assets/styles.css?v=3.0">
-    <link rel="stylesheet" href="assignments.css?v=3.0">
+    <link rel="stylesheet" href="../assets/styles.css?v=3.2">
+    <link rel="stylesheet" href="assignments.css?v=3.2">
 </head>
 
 <body>
@@ -141,82 +141,6 @@
         </div>
     </div>
 
-    <!-- Auth / Admin Login & Register Modal -->
-    <div class="admin-login-backdrop" id="adminLoginModalBackdrop">
-        <div class="admin-login-card custom-login-design">
-            <button class="close-modal-btn custom-close-btn" id="closeAdminLoginModalBtn"><i class="fa-solid fa-xmark"></i></button>
-            <div class="custom-login-header">
-                <div class="custom-user-icon">
-                    <i class="fa-regular fa-user"></i>
-                </div>
-                <h2 id="authModalTitle">STUDENT LOGIN</h2>
-            </div>
-            
-            <div style="padding: 1.25rem 1.5rem 0 1.5rem;">
-                <div class="auth-mode-tabs" role="tablist">
-                    <button type="button" class="auth-tab-btn active" id="tabModeLoginBtn" role="tab">
-                        <i class="fa-solid fa-right-to-bracket"></i> Login
-                    </button>
-                    <button type="button" class="auth-tab-btn" id="tabModeRegisterBtn" role="tab">
-                        <i class="fa-solid fa-user-plus"></i> Register
-                    </button>
-                </div>
-            </div>
-
-            <form id="adminLoginForm" class="login-modal-body custom-login-body">
-                <p class="login-hint" id="authModeHint" style="font-size: 0.85rem; color: #fff; margin-bottom: 1rem; text-align: center;">Enter your credentials to enable assignment upload and management privileges.</p>
-                
-                <div class="form-group custom-form-group" id="nameFormGroup" style="display:none;">
-                    <i class="fa-solid fa-id-card"></i>
-                    <input type="text" id="adminNameInput" placeholder="Full Name" autocomplete="name">
-                </div>
-
-                <div class="form-group custom-form-group" id="emailFormGroup" style="display:none;">
-                    <i class="fa-regular fa-envelope"></i>
-                    <input type="email" id="adminEmailInput" placeholder="Email Address" autocomplete="email">
-                </div>
-
-                <div class="form-group custom-form-group">
-                    <i class="fa-solid fa-user-tag"></i>
-                    <input type="text" id="adminUsernameInput" placeholder="Username (3–20 characters)" required autocomplete="username">
-                </div>
-                <div class="auth-hint">
-                    <span id="usernameRuleText"></span>
-                </div>
-                <div id="usernameSuggestionsContainer" class="username-suggestions"></div>
-
-                <div class="form-group custom-form-group">
-                    <i class="fa-solid fa-lock"></i>
-                    <input type="password" id="adminPasswordInput" placeholder="Enter password" required autocomplete="current-password">
-                </div>
-
-                <div class="form-group custom-form-group" id="confirmPasswordGroup" style="display:none;">
-                    <i class="fa-solid fa-lock"></i>
-                    <input type="password" id="adminConfirmPasswordInput" placeholder="Confirm password (min. 10 characters)" autocomplete="new-password">
-                </div>
-
-                <div class="custom-login-options">
-                    <label class="custom-checkbox-label">
-                        <input type="checkbox" id="rememberMeCheckbox">
-                        <span class="custom-checkmark"></span>
-                        Remember me
-                    </label>
-                </div>
-
-                <div id="loginErrorMsg" class="login-error-msg custom-error" style="display:none;">
-                    <i class="fa-solid fa-circle-exclamation"></i> <span id="loginErrorText">Invalid username or password!</span>
-                </div>
-                
-                <div class="modal-actions" style="display: flex; gap: 10px; margin-top: 10px;">
-                    <button type="button" class="cancel-btn custom-submit-btn" id="cancelAdminLoginBtn" style="background: rgba(255,255,255,0.2); flex: 1;">Cancel</button>
-                    <button type="submit" class="submit-login-btn custom-submit-btn auth-submit-btn" id="authSubmitBtn" style="flex: 1;">
-                        <span id="authSubmitBtnText">LOGIN</span>
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-
     <!-- Admin PDF Upload Modal (Popup alternative) -->
     <div class="admin-upload-backdrop" id="uploadModalBackdrop">
         <div class="admin-upload-card">
@@ -325,29 +249,6 @@
         </div>
     </div>
 
-    <!-- Full PDF Preview Modal -->
-    <div class="full-view-backdrop" id="fullViewModal">
-        <div class="full-view-card">
-            <div class="full-view-header">
-                <div class="full-view-title-group">
-                    <i class="fa-solid fa-file-pdf" style="color: #ef4444;"></i>
-                    <h3 id="fullViewFileName">Document Preview</h3>
-                </div>
-                <div class="full-view-actions">
-                    <button class="download-modal-btn" id="fullViewDownloadBtn">
-                        <i class="fa-solid fa-download"></i> Download PDF
-                    </button>
-                    <button class="close-modal-btn" id="closeFullViewModal">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
-                </div>
-            </div>
-            <div class="full-view-body" id="fullViewContent">
-                <!-- PDF preview content rendered dynamically -->
-            </div>
-        </div>
-    </div>
-
     <footer>
         <div class="container">
             <p>&copy; 2026 Engineering Notes Hub. Built for NMIET students.</p>
@@ -355,22 +256,22 @@
     </footer>
 
     <!-- Toast Notification -->
-    <div id="toast" class="toast" style="display:none; position:fixed; bottom:24px; right:24px; background:#0f172a; color:#fff; padding:12px 20px; border-radius:30px; z-index:9999; font-weight:600; align-items:center; gap:8px;">
+    <div id="toast" class="toast toast-floating" style="display:none;">
         <i class="fa-solid fa-circle-check"></i>
         <span id="toastMessage"></span>
     </div>
 
     <!-- Confirm Dialog Modal -->
-    <div class="modal-backdrop" id="confirmModalBackdrop" style="display:none; z-index: 2000; position:fixed; inset:0; background:rgba(15,23,42,0.6); align-items:center; justify-content:center;">
-        <div class="modal-content" style="background:var(--card-bg); max-width: 400px; padding:2rem; border-radius:18px; text-align: center; box-shadow:var(--shadow-hover); border: 2px solid #cbd5e1;">
-            <div style="font-size: 3rem; color: #ef4444; margin-bottom: 1rem;">
+    <div class="modal-backdrop confirm-backdrop-overlay" id="confirmModalBackdrop" style="display:none;">
+        <div class="modal-content confirm-backdrop-card">
+            <div class="confirm-dialog-icon confirm-dialog-icon--lg">
                 <i class="fa-solid fa-triangle-exclamation"></i>
             </div>
-            <h3 style="margin-bottom: 1rem; color: var(--text-dark); font-size: 1.25rem; font-weight: 700;">Are you sure?</h3>
-            <p id="confirmModalMessage" style="color: var(--text-muted); margin-bottom: 1.5rem; line-height: 1.5;"></p>
-            <div class="modal-actions" style="display:flex; justify-content: center; gap:12px;">
-                <button type="button" class="cancel-btn" id="confirmCancelBtn" style="padding:10px 20px; border-radius:8px; border:1px solid #cbd5e1; background:transparent; cursor:pointer;">Cancel</button>
-                <button type="button" class="submit-upload-btn" id="confirmOkBtn" style="padding:10px 20px; border-radius:8px; border:none; color:#fff; font-weight:bold; cursor:pointer; background: #ef4444; box-shadow: 0 4px 12px rgba(239, 68, 68, 0.35);">
+            <h3 class="confirm-dialog-title">Are you sure?</h3>
+            <p id="confirmModalMessage" class="confirm-dialog-message"></p>
+            <div class="modal-actions modal-actions-center">
+                <button type="button" class="cancel-btn btn-modal-cancel" id="confirmCancelBtn">Cancel</button>
+                <button type="button" class="submit-upload-btn btn-modal-danger" id="confirmOkBtn">
                     Yes, proceed
                 </button>
             </div>
