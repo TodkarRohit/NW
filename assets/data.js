@@ -1,89 +1,12 @@
-// Engineering Notes Hub - Domain OOP Model Classes
-class Branch {
-    constructor(code, name) {
-        this.code = code || '';
-        this.name = name || code || '';
-    }
-
-    toJSON() {
-        return { code: this.code, name: this.name };
-    }
-
-    static fromData(data) {
-        if (!data) return null;
-        if (typeof data === 'string') return new Branch(data, data);
-        return new Branch(data.code, data.name);
-    }
-}
-
-class Unit {
-    constructor(data = {}) {
-        this.id = data.id || '';
-        this.title = data.title || '';
-        this.unit = data.unit || 'Unit 1';
-        this.name = data.name || data.title || '';
-        this.document = data.document || null;
-    }
-
-    attachDocument(doc) {
-        this.document = doc;
-    }
-
-    toJSON() {
-        return {
-            id: this.id,
-            title: this.title,
-            unit: this.unit,
-            name: this.name,
-            ...(this.document ? { document: this.document } : {})
-        };
-    }
-
-    static fromData(data) {
-        return new Unit(data);
-    }
-}
-
-class StudyNote {
-    constructor(data = {}) {
-        this.name = data.name || '';
-        this.size = data.size || 0;
-        this.type = data.type || 'application/pdf';
-        this.date = data.date || new Date().toLocaleDateString();
-        this.data = data.data || '';
-        this.category = data.category || 'Study Notes';
-    }
-
-    toJSON() {
-        return {
-            name: this.name,
-            size: this.size,
-            type: this.type,
-            date: this.date,
-            data: this.data,
-            category: this.category
-        };
-    }
-}
-
-class QuestionBankItem {
-    constructor(data = {}) {
-        this.id = data.id || '';
-        this.title = data.title || '';
-        this.unit = data.unit || 'Unit 1';
-        this.name = data.name || data.title || '';
-        this.document = data.document || null;
-    }
-
-    toJSON() {
-        return {
-            id: this.id,
-            title: this.title,
-            unit: this.unit,
-            name: this.name,
-            ...(this.document ? { document: this.document } : {})
-        };
-    }
+// Engineering Notes Hub - Subject Data Normalizer & Domain Helpers
+function normalizeUnitItem(data = {}) {
+    return {
+        id: data.id || '',
+        title: data.title || '',
+        unit: data.unit || 'Unit 1',
+        name: data.name || data.title || '',
+        ...(data.document ? { document: data.document } : {})
+    };
 }
 
 class Subject {
@@ -95,45 +18,9 @@ class Subject {
         this.branches = Array.isArray(data.branches) ? data.branches : ['ALL'];
         this.resources = data.resources || { notes: true, qb: true, assignments: true };
         this.customLinks = Array.isArray(data.customLinks) ? data.customLinks : [];
-        
-        this.chapters = (data.chapters || []).map(ch => ch instanceof Unit ? ch : new Unit(ch));
-        this.questionBanks = (data.questionBanks || []).map(qb => qb instanceof QuestionBankItem ? qb : new QuestionBankItem(qb));
+        this.chapters = (data.chapters || []).map(ch => normalizeUnitItem(ch));
+        this.questionBanks = (data.questionBanks || []).map(qb => normalizeUnitItem(qb));
         this.assignments = Array.isArray(data.assignments) ? data.assignments : [];
-    }
-
-    addChapter(chapterData) {
-        const unit = chapterData instanceof Unit ? chapterData : new Unit(chapterData);
-        this.chapters.push(unit);
-        return unit;
-    }
-
-    removeChapter(unitId) {
-        this.chapters = this.chapters.filter(ch => ch.id !== unitId && ch.title !== unitId);
-    }
-
-    addQuestionBank(qbData) {
-        const qb = qbData instanceof QuestionBankItem ? qbData : new QuestionBankItem(qbData);
-        this.questionBanks.push(qb);
-        return qb;
-    }
-
-    removeQuestionBank(qbId) {
-        this.questionBanks = this.questionBanks.filter(qb => qb.id !== qbId && qb.title !== qbId);
-    }
-
-    toJSON() {
-        return {
-            id: this.id,
-            title: this.title,
-            semester: this.semester,
-            typeName: this.typeName,
-            branches: this.branches,
-            resources: this.resources,
-            customLinks: this.customLinks,
-            chapters: this.chapters.map(c => typeof c.toJSON === 'function' ? c.toJSON() : c),
-            questionBanks: this.questionBanks.map(q => typeof q.toJSON === 'function' ? q.toJSON() : q),
-            assignments: this.assignments
-        };
     }
 
     static fromData(data) {
@@ -143,10 +30,6 @@ class Subject {
     }
 }
 
-window.Branch = Branch;
-window.Unit = Unit;
-window.StudyNote = StudyNote;
-window.QuestionBankItem = QuestionBankItem;
 window.Subject = Subject;
 
 // Engineering Notes Hub - Study Notes & Question Banks Data
@@ -614,15 +497,15 @@ class NavigationManager {
     static getQuestionBankUrl(subjectKey) {
         const path = window.location.pathname;
         let prefix = '';
-        if (path.includes('/question_bank/')) {
+        if (path.includes('/notes/')) {
             prefix = '';
-        } else if (path.includes('/notes/') || path.includes('/assignments/') || path.includes('/login/')) {
-            prefix = '../question_bank/';
+        } else if (path.includes('/question_bank/') || path.includes('/assignments/') || path.includes('/login/')) {
+            prefix = '../notes/';
         } else {
-            prefix = 'question_bank/';
+            prefix = 'notes/';
         }
         const base = `${prefix}viewer.html`;
-        return subjectKey ? `${base}?subject=${encodeURIComponent(subjectKey)}&type=qb` : base;
+        return subjectKey ? `${base}?subject=${encodeURIComponent(subjectKey)}&type=qb` : `${base}?type=qb`;
     }
 
     static getAssignmentsUrl(subjectKey) {

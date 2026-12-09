@@ -3,7 +3,7 @@
 [![Frontend](https://img.shields.io/badge/Frontend-GitHub_Pages-brightgreen?style=flat-square&logo=github)](https://todkarrohit.github.io/NW/)
 [![Backend Health](https://img.shields.io/badge/Backend-Render_Live-blue?style=flat-square&logo=render)](https://nw-o9m7.onrender.com/api/health)
 [![Database](https://img.shields.io/badge/Database-Supabase_PostgreSQL-3FCF8E?style=flat-square&logo=supabase)](https://supabase.com)
-[![Status](https://img.shields.io/badge/Status-Production_Ready-success?style=flat-square)](#18-project-status)
+[![Status](https://img.shields.io/badge/Status-Active-blue?style=flat-square)](#17-project-status)
 
 A comprehensive, full-stack academic web platform built for engineering students to centralize, view, download, and manage academic resources such as unit-wise lecture notes, question banks, and model answer solutions.
 
@@ -50,13 +50,13 @@ The platform provides the following working features:
 | Category | Feature Description |
 | :--- | :--- |
 | **Student Access** | Read-only browsing of all published study notes, question banks, and model answers. |
-| **Student Authentication** | Secure user registration and login with encrypted password storage. |
+| **Student Authentication** | Optional user registration and login using server-side `bcryptjs` password hashing. |
 | **Admin Authorization** | Elevated controls unlocked automatically when `is_admin` is set to `true` in the database. |
 | **Question Bank Module** | Unit-wise question papers organized by course and chapter. |
 | **Notes Module** | Chapter-wise study notes viewer with inline PDF reading capability. |
 | **Subject Management** | Dynamic filtering by academic subjects (e.g., DSA, OOP, OS, MATH, COA). |
 | **Unit-Wise Resources** | Clear breakdown of content into standardized academic units (Unit 1 to Unit 5). |
-| **PDF Upload & Storage** | Admin dual-PDF upload engine (up to 25 MB) backing files directly to Supabase Storage. |
+| **PDF Upload & Storage** | Admin PDF/image upload endpoint (up to 10 MB, magic-byte checked) backed by Supabase Storage. |
 | **Inline PDF Viewing** | Custom embedded viewer supporting in-browser PDF rendering without forced downloads. |
 | **PDF Downloading** | Direct download links for local offline study. |
 | **Publish State Control** | Admin toggle to draft or publish resources before making them visible to students. |
@@ -87,7 +87,7 @@ The platform provides the following working features:
 ### Authentication & Security
 - **Custom App Auth**: User credentials verification against Supabase `public.users`.
 - **JWT (JSON Web Tokens)**: Stateless token-based session handling.
-- **SHA-256 / Password Hashing**: Secure client and server password digestion.
+- **`bcryptjs` Password Hashing**: Server-side salted hashing (cost 12) with transparent upgrade of legacy SHA-256 hashes on login.
 
 ---
 
@@ -135,7 +135,7 @@ The platform adheres to robust web security practices:
 - **Read-Only Access for Normal Users**: Students can read published resources but cannot execute any administrative write operations.
 - **Backend-Only Service Role Key**: Privileged Supabase actions are restricted to the server environment.
 - **Strict CORS Policy**: API endpoints restrict cross-origin access exclusively to the official frontend origin.
-- **File Upload Limits**: PDF uploads are capped at 25 MB to prevent denial-of-service storage saturation.
+- **File Upload Limits**: Uploads are capped at 10 MB and validated by MIME type, extension, and magic bytes.
 - **Storage Write Protection**: Supabase Storage buckets are write-protected; direct browser mutation without backend authentication is prohibited.
 
 ---
@@ -172,22 +172,24 @@ The platform adheres to robust web security practices:
 The Render Express backend (`https://nw-o9m7.onrender.com`) exposes the following core endpoints:
 
 ### Authentication Endpoints
-- `POST /api/users/register` — Register a new student account.
-- `POST /api/users/login` — Authenticate credentials and receive a JWT.
-- `GET /api/users/me` — Retrieve current authenticated user profile.
+- `POST /api/auth/register` — Register a new student account.
+- `POST /api/auth/login` — Authenticate credentials and receive a JWT.
+- `POST /api/auth/logout` — Revoke/close client session flow.
+- `GET /api/auth/me` — Retrieve the currently verified authenticated user profile.
 
 ### Health Endpoint
-- `GET /api/health` — Returns system status, uptime, and database connectivity.
+- `GET /api/health` — Returns API uptime and Supabase configuration status.
 
-### Academic Resource Endpoints
-- `GET /api/resources` — Retrieve published academic resources (supports `subject`, `unit`, `type` query filters).
-- `POST /api/resources` — Admin-only endpoint for uploading dual PDFs and creating resource metadata.
-- `PUT /api/resources/:id` — Admin-only endpoint for updating existing resource details.
-- `DELETE /api/resources/:id` — Admin-only endpoint for deleting resources and associated storage files.
-- `PATCH /api/resources/:id/publish` — Admin-only endpoint to toggle publish/draft status.
+### Academic Resource & Assignment Endpoints (Admin-Protected Writes)
+- `POST /api/assignments/upload` — Admin-only upload of validated PDF/image assets (max 10 MB) to Supabase Storage.
+- `POST /api/assignments/delete-file` — Admin-only deletion of files from Supabase Storage.
+- `POST /api/assignments/upsert` — Admin-only creation/update of assignment records.
+- `POST /api/assignments/delete` — Admin-only assignment deletion.
+- `POST /api/assignments/publish-state` — Admin-only update of published academic state snapshot (`academic_state`).
 
-### Subject Catalog Endpoints
-- `GET /api/resources/subjects` — Fetch list of available subjects and unit metadata.
+### Subject Catalog Endpoints (Admin-Protected Writes)
+- `POST /api/subjects/upsert` — Admin-only subject creation/update.
+- `POST /api/subjects/delete` — Admin-only subject deletion.
 
 ---
 
@@ -218,7 +220,7 @@ When deploying the Express backend on Render, configure the following environmen
 | `SUPABASE_URL` | Unique Supabase project URL | `https://your-project.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Privileged Supabase service role secret | `your-supabase-service-role-key` |
 | `JWT_SECRET` | Secret key used for signing JWT auth tokens | `your-secure-jwt-secret-key` |
-| `ALLOWED_ORIGIN` | Authorized CORS origin for frontend requests | `https://todkarrohit.github.io` |
+| `CORS_ORIGIN` | Optional additional comma-separated CORS origins | `https://todkarrohit.github.io` |
 
 ---
 
@@ -250,7 +252,7 @@ When deploying the Express backend on Render, configure the following environmen
    SUPABASE_URL=https://your-project.supabase.co
    SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
    JWT_SECRET=your-jwt-secret
-   ALLOWED_ORIGIN=http://localhost:5500
+   CORS_ORIGIN=http://localhost:5500
    ```
 
 4. **Start the backend server**:
@@ -272,95 +274,77 @@ When deploying the Express backend on Render, configure the following environmen
 ```
 NW/
 ├── assets/
-│   ├── auth-modal.js           # Admin login & modal state management
-│   ├── auth.js                 # Authentication client & token handler
-│   ├── data.js                 # Course syllabus & subject metadata
-│   ├── loading-content.js      # Skeletal loaders & UI feedback
-│   └── styles.css              # Global design tokens & visual theme
+│   ├── auth-modal.js           # Shared login & registration modal logic
+│   ├── auth.js                 # Authentication client & JWT session manager
+│   ├── config.js               # Shared Supabase public config & API base URL
+│   ├── data.js                 # Course syllabus, subjects catalog & navigation helpers
+│   ├── engineering-notes.png   # Application artwork asset
+│   ├── loading-content.js      # Loading screen study facts & quotes provider
+│   ├── logo1.png               # Site logo graphic
+│   ├── styles.css              # Global design tokens, homepage & shared modal CSS
+│   ├── viewer.css              # Shared notes & question bank viewer styles
+│   └── viewer.js               # Shared notes & question bank viewer script
 ├── assignments/
 │   ├── assignments.css         # Assignment layout & modal styles
 │   ├── assignments.html        # Assignments portal interface
-│   └── assignments.js          # Dual PDF upload & filter interactions
+│   └── assignments.js          # Assignment Q&A viewer & admin upload logic
+├── images/
+│   └── engineering-notes.png   # Favicon / header artwork asset
 ├── login/
-│   ├── index.html              # Main student entrance & subject directory
-│   └── script.js               # Landing page logic & search engine
+│   ├── index.html              # Main homepage & subject directory
+│   └── script.js               # Homepage branch filters, search & admin management
 ├── notes/
-│   ├── viewer.css              # Notes viewer styling
-│   ├── viewer.html             # Split-panel study notes viewer
-│   └── viewer.js               # Notes chapter navigation & PDF embedder
+│   └── viewer.html             # Canonical split-panel notes & question bank viewer
 ├── question_bank/
-│   ├── viewer.css              # Question bank styling
-│   ├── viewer.html             # Question bank viewer interface
-│   └── viewer.js               # Question bank unit navigator
+│   └── viewer.html             # Backward-compatible redirect to canonical viewer
 ├── server/
 │   ├── config/
-│   │   └── supabaseAdmin.js    # Supabase service role initialization
+│   │   └── supabaseAdmin.js    # Supabase service-role client initialization
 │   ├── controllers/
-│   │   └── authController.js   # User registration & authentication logic
+│   │   └── authController.js   # Registration, login (bcryptjs) & session lookup
 │   ├── middleware/
 │   │   ├── authMiddleware.js   # JWT & admin role verification
-│   │   ├── errorMiddleware.js  # Global error handler
-│   │   └── validationMiddleware.js # Input sanitization
+│   │   ├── errorMiddleware.js  # Global & upload error handler
+│   │   └── validationMiddleware.js # Request payload validation
 │   ├── routes/
-│   │   ├── assignmentRoutes.js # Resource & PDF upload routes
-│   │   ├── authRoutes.js       # Auth API endpoints
-│   │   └── subjectRoutes.js    # Subject catalog routes
+│   │   ├── assignmentRoutes.js # Validated upload, delete & academic state routes
+│   │   ├── authRoutes.js       # Rate-limited auth routes
+│   │   └── subjectRoutes.js    # Subject management routes
+│   ├── utils/
+│   │   ├── cleanupTestData.js
+│   │   ├── driveValidator.js
+│   │   ├── promoteAdmin.js
+│   │   └── tokenUtils.js       # Required JWT_SECRET & token signing helpers
 │   ├── package.json            # Backend dependencies & startup scripts
-│   ├── server.js               # Express application entry point
+│   ├── server.js               # Express application entry point (Helmet + CORS)
 │   ├── test_isolated_verifications.js
 │   ├── test_security_verification.js
-│   └── test_suite.js           # Automated backend test suite
+│   └── test_suite.js           # Manual backend verification scripts
+├── 404.html                    # Custom GitHub Pages 404 page
+├── favicon.png                 # Site favicon
 ├── index.html                  # Root entrance redirect
-├── SRS_DOCUMENT.md             # IEEE Software Requirements Specification
+├── SRS_DOCUMENT.md             # Software Requirements Specification
 ├── setup_assignments_db.sql    # Database schema script
-├── setup_storage.sql           # Storage policy configuration
+├── setup_storage.sql           # Storage configuration script
+├── supabase_rls_setup.sql      # Row-Level Security policies for tables & storage
 └── README.md                   # Project documentation
 ```
 
 ---
 
-## 15. Security Verification
+## 15. Security Architecture Notes
 
-The production architecture underwent a comprehensive Stage 13 security audit covering 11 critical verification vectors:
+Security controls implemented in the backend and database policies include:
 
-- **Authentication Integrity**: Token signature and expiration verified on all protected requests.
-- **Admin Authorization Enforcement**: Non-admin write operations strictly blocked with HTTP 403.
-- **Normal User Write Protection**: Student accounts verified to have zero write or delete privileges.
-- **PDF Upload Security**: File type validation and 25 MB payload limits verified.
-- **Service-Role Key Protection**: Confirmed absent from all client-side bundles and repos.
-- **JWT Security**: Signed tokens validated with secret key verification.
-- **CORS Restriction**: Headers restricted strictly to the GitHub Pages production origin.
-- **Legacy Removal**: Complete eradication of legacy unauthenticated database endpoints.
-- **Admin Promotion Protection**: `is_admin` flag updates protected from client-side tampering.
-- **Storage Write Protection**: Supabase Storage bucket write access restricted to backend service-role.
-- **Secret Scanning**: Zero hardcoded private keys or tokens found in codebase.
+- **JWT Verification**: Tokens signed with required `JWT_SECRET` environment variable (server refuses to start if missing).
+- **Admin Authorization**: Admin-only write routes verify `is_admin = true` from the database on every request.
+- **CORS & Security Headers**: Express configured with `helmet` and origin-checked CORS allowlist.
+- **Upload Validation**: `/api/assignments/upload` checks file extension, MIME type, 10 MB max size, and file magic bytes (`%PDF-`, PNG, JPEG, WEBP).
+- **Supabase RLS**: `supabase_rls_setup.sql` restricts `public.users` from direct `anon`/`authenticated` browser reads and keeps service-role keys strictly on the backend.
 
 ---
 
-## 16. Production Testing
-
-The system completed Stage 14 production testing with a **100% Pass Rate** across 37 test cases:
-
-| Test Suite | Test Area | Result |
-| :--- | :--- | :---: |
-| **Test 01** | Admin Login Flow | **PASS** |
-| **Test 02** | Normal User Login Flow | **PASS** |
-| **Test 03** | Question Bank Navigation | **PASS** |
-| **Test 04** | Notes Viewer & Rendering | **PASS** |
-| **Test 05** | Dual PDF Upload Engine | **PASS** |
-| **Test 06** | Inline PDF Viewing & Downloading | **PASS** |
-| **Test 07** | Resource Publish State Toggle | **PASS** |
-| **Test 08** | Subject Management Catalog | **PASS** |
-| **Test 09** | User Session Logout | **PASS** |
-| **Test 10** | Mobile Responsive Layout & Modals | **PASS** |
-| **Test 11** | Multi-Device Data Sync | **PASS** |
-| **Test 12** | API Health Endpoint (`/api/health`) | **PASS** |
-| **Test 13** | Backend RBAC Authorization | **PASS** |
-| **Test 14** | Browser Network & Console Cleanliness | **PASS** |
-
----
-
-## 17. Future Enhancements
+## 16. Future Enhancements
 
 The following features are planned for future iterations of the platform:
 
@@ -370,11 +354,9 @@ The following features are planned for future iterations of the platform:
 
 ---
 
-## 18. Project Status
+## 17. Project Status
 
-- **Status**: **Production Ready**
-- **Security Audit**: **Passed**
-- **Production Smoke Test**: **Passed**
+- **Status**: **Active Maintenance** (see deployment & security setup checklist before going live).
 
 ---
 
