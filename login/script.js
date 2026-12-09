@@ -1252,17 +1252,28 @@ window.SubjectCard = SubjectCard;
         }
     });
 
+    let toastTimer = null;
     function showToast(message) {
         const toast = document.getElementById('toast');
         const toastMessage = document.getElementById('toastMessage');
-        if (!toast || !toastMessage) return;
+        if (!toast || !toastMessage || !message) return;
 
         toastMessage.textContent = message;
         toast.classList.add('show');
-        setTimeout(() => {
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
             toast.classList.remove('show');
         }, 3000);
     }
+
+    window.addEventListener('pageshow', () => {
+        const t = document.getElementById('toast');
+        if (t) t.classList.remove('show');
+    });
+    window.addEventListener('pagehide', () => {
+        const t = document.getElementById('toast');
+        if (t) t.classList.remove('show');
+    });
 
     // Sidebar Toggle for Mobile
     const homeSidebarToggle = document.getElementById('homeSidebarToggle');

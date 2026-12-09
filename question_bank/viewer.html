@@ -12,61 +12,69 @@
         href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fira+Code:wght@400;500&display=swap"
         rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="viewer.css?v=3.0">
-    <link rel="stylesheet" href="../assets/styles.css?v=3.0">
+    <link rel="stylesheet" href="../assets/styles.css?v=3.2">
+    <link rel="stylesheet" href="viewer.css?v=3.2">
     <script>
         (function() {
             const params = new URLSearchParams(window.location.search);
-            const sub = params.get('subject') || 'dsa';
-            const type = params.get('type') || 'qb';
-            window.location.replace(`../notes/viewer.html?subject=${encodeURIComponent(sub)}&type=${encodeURIComponent(type)}`);
+            const sub = params.get('subject');
+            if (sub) {
+                const type = params.get('type') || 'qb';
+                window.location.replace(`../notes/viewer.html?subject=${encodeURIComponent(sub)}&type=${encodeURIComponent(type)}`);
+            } else {
+                window.location.replace('../notes/viewer.html' + window.location.search);
+            }
         })();
     </script>
 </head>
 
 <body>
-    <!-- Floating 2nd Mode PDF Switcher -->
+    <!-- Floating Full Width Mode PDF Switcher -->
     <div class="floating-pdf-mode-switcher" id="floatingPdfModeSwitcher">
         <div class="pdf-mode-switcher">
-            <button class="pdf-mode-btn" data-mode="normal" title="1st Mode: Normal View">
-                <i class="fa-solid fa-table-cells-large"></i> <span>1st Mode</span>
+            <a href="../login/index.html" class="pdf-mode-btn floating-back-btn" id="floatingBackToHome" title="Back to Subjects">
+                <i class="fa-solid fa-arrow-left"></i> <span>Back</span>
+            </a>
+            <button type="button" class="pdf-mode-btn" data-mode="normal" title="Normal View">
+                <i class="fa-solid fa-table-cells-large"></i> <span>Normal</span>
             </button>
-            <button class="pdf-mode-btn active" data-mode="fullsite" title="2nd Mode: Full Site View">
-                <i class="fa-solid fa-expand"></i> <span>2nd Mode</span>
+            <button type="button" class="pdf-mode-btn active" data-mode="fullsite" title="Full Width View">
+                <i class="fa-solid fa-expand"></i> <span>Full width</span>
             </button>
-            <button class="pdf-mode-btn" data-mode="fullscreen" title="3rd Mode: Monitor Full Screen">
-                <i class="fa-solid fa-maximize"></i> <span>3rd Mode</span>
+            <button type="button" class="pdf-mode-btn" data-mode="fullscreen" title="Full Screen View">
+                <i class="fa-solid fa-maximize"></i> <span>Full screen</span>
             </button>
         </div>
     </div>
 
     <!-- Top Header Navigation Bar -->
-    <!-- Top Header Navigation Bar -->
-    <header class="assignments-header">
-        <div class="header-left-actions">
-            <button class="mobile-toggle-btn" id="mobileSidebarToggle" aria-label="Toggle Chapter List" style="background:transparent; border:none; color:inherit; cursor:pointer;">
-                <i class="fa-solid fa-bars" style="font-size:1.25rem;"></i>
-            </button>
-            <a href="../login/index.html" class="back-btn" id="backToHome">
-                <i class="fa-solid fa-arrow-left"></i> Back to Subjects
-            </a>
-        </div>
-        
-        <div class="header-right-actions">
-            <button id="adminToggleBtn" class="admin-toggle-btn" title="Toggle Admin Controls">
-                <i class="fa-solid fa-user-shield"></i>
-                <span id="adminBtnText">Login Mode</span>
-            </button>
-            <button class="theme-toggle-btn" id="themeToggleBtn" title="Toggle Dark/Light Mode">
-                <i class="fa-solid fa-moon"></i>
-                <span id="themeToggleText">Dark Mode</span>
-            </button>
+    <header class="assignments-header viewer-header">
+        <div class="header-top-bar">
+            <div class="header-left-actions">
+                <button class="mobile-toggle-btn" id="mobileSidebarToggle" aria-label="Toggle Chapter List" style="background:transparent; border:none; color:inherit; cursor:pointer;">
+                    <i class="fa-solid fa-bars" style="font-size:1.25rem;"></i>
+                </button>
+                <a href="../login/index.html" class="back-btn" id="backToHome">
+                    <i class="fa-solid fa-arrow-left"></i> Back to Subjects
+                </a>
+            </div>
+            
+            <div class="header-right-actions">
+                <button id="adminToggleBtn" class="admin-toggle-btn" title="Account & Login">
+                    <i class="fa-solid fa-user-shield"></i>
+                    <span id="adminBtnText">Login / Register</span>
+                </button>
+                <button class="theme-toggle-btn" id="themeToggleBtn" title="Toggle Dark/Light Mode">
+                    <i class="fa-solid fa-moon"></i>
+                    <span id="themeToggleText">Dark Mode</span>
+                </button>
+            </div>
         </div>
 
         <div class="container header-grid">
             <div class="header-titles" style="text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1rem;">
-                <div style="display:flex; align-items:center; gap: 1rem; justify-content: center;">
-                    <span id="resourceTypeBadge" style="background: rgba(255,255,255,0.9); color: #1e293b; font-weight: 700; padding: 4px 12px; border-radius: 20px; font-size: 0.85rem; letter-spacing: 0.5px; text-transform: uppercase;">STUDY NOTES</span>
+                <div style="display:flex; align-items:center; gap: 1rem; justify-content: center; flex-wrap: wrap;">
+                    <span id="resourceTypeBadge" style="background: rgba(255,255,255,0.9); color: #1e293b; font-weight: 700; padding: 4px 12px; border-radius: 20px; font-size: 0.85rem; letter-spacing: 0.5px; text-transform: uppercase;">QUESTION BANKS</span>
                     <h1 id="subjectHeading" style="margin: 0; font-size: 1.5rem; font-weight: 700;">Subject Name</h1>
                 </div>
                 <div style="display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 1rem; width: 100%;">
@@ -85,7 +93,7 @@
                     
                     <div class="header-actions" style="display: flex; gap: 0.5rem; justify-content: center;">
                         <!-- Hidden File Input for uploading note/assignment -->
-                        <input type="file" id="fileUploadInput" accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg" style="display: none;">
+                        <input type="file" id="fileUploadInput" accept=".pdf,.png,.jpg,.jpeg,.webp" style="display: none;">
                         <button class="action-btn" id="publishBtn" title="Publish changes to all users" style="display: none; background: #10b981; color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; align-items: center; gap: 6px;">
                             <i class="fa-solid fa-earth-americas"></i>
                             <span>Publish</span>
@@ -96,9 +104,9 @@
                         </button>
                         <button class="action-btn primary-btn" id="downloadFileBtn" title="Download active PDF file" style="background: #4f46e5; color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
                             <i class="fa-solid fa-download"></i>
-                            <span id="downloadBtnText">Download Notes PDF</span>
+                            <span id="downloadBtnText">Download Question PDF</span>
                         </button>
-                        <button class="action-btn" id="printBtn" title="Print this chapter" style="background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: white; padding: 8px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                        <button class="action-btn print-btn" id="printBtn" title="Print this chapter">
                             <i class="fa-solid fa-print"></i>
                             <span>Print</span>
                         </button>
@@ -173,22 +181,22 @@
 
                 <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
                     <div class="pdf-mode-switcher" id="metaPdfModeSwitcher">
-                        <button class="pdf-mode-btn active" data-mode="normal" title="1st Mode: Normal View">
-                            <i class="fa-solid fa-table-cells-large"></i> <span>1st Mode</span>
+                        <button type="button" class="pdf-mode-btn active" data-mode="normal" title="Normal View">
+                            <i class="fa-solid fa-table-cells-large"></i> <span>Normal</span>
                         </button>
-                        <button class="pdf-mode-btn" data-mode="fullsite" title="2nd Mode: Full Site View">
-                            <i class="fa-solid fa-expand"></i> <span>2nd Mode</span>
+                        <button type="button" class="pdf-mode-btn" data-mode="fullsite" title="Full Width View">
+                            <i class="fa-solid fa-expand"></i> <span>Full width</span>
                         </button>
-                        <button class="pdf-mode-btn" data-mode="fullscreen" title="3rd Mode: Monitor Full Screen">
-                            <i class="fa-solid fa-maximize"></i> <span>3rd Mode</span>
+                        <button type="button" class="pdf-mode-btn" data-mode="fullscreen" title="Full Screen View">
+                            <i class="fa-solid fa-maximize"></i> <span>Full screen</span>
                         </button>
                     </div>
                     <div class="status-indicator" id="itemUploadStatus">
                         <span class="status-dot"></span>
-                        <span id="statusText">Ready for Upload</span>
+                        <span id="statusText">Checking...</span>
                     </div>
                 </div>
-            </div>  </div>
+            </div>
 
             <!-- Notes Document / Assignment Preview Container -->
             <article class="notes-document" id="notesDocument">
@@ -312,7 +320,7 @@
     <!-- Toast Notification -->
     <div id="toast" class="toast">
         <i class="fa-solid fa-circle-check"></i>
-        <span id="toastMessage">File uploaded successfully!</span>
+        <span id="toastMessage"></span>
     </div>
 
     <!-- Confirm Dialog Modal -->

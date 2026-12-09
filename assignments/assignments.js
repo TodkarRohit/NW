@@ -1220,8 +1220,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <div class="pdf-body-content">
                             <div class="pdf-doc-view" style="text-align:center; padding:1.75rem 1rem;">
                                 <i class="fa-solid fa-hourglass-half" style="font-size:2.2rem; color:#f59e0b; margin-bottom:0.6rem;"></i>
-                                <div class="pdf-doc-title" style="color:#f1f5f9; font-weight:600; font-size:1.05rem;">Solution Document Coming Soon</div>
-                                <p style="font-size:0.85rem; color:#94a3b8; margin-top:6px;">Question PDF is available. Faculty/Admin will upload the solution PDF here soon.</p>
+                                <div class="pdf-doc-title" style="color: var(--text-dark); font-weight:600; font-size:1.05rem;">Solution Document Coming Soon</div>
+                                <p style="font-size:0.85rem; color: var(--text-muted); margin-top:6px;">Question PDF is available. Faculty/Admin will upload the solution PDF here soon.</p>
                             </div>
                         </div>
                     </div>
@@ -1928,10 +1928,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         }, 5000);
     }
 
+    let toastTimer = null;
     function showToast(message, isError = false) {
         const toast = document.getElementById('toast');
         const toastMessage = document.getElementById('toastMessage');
-        if (!toast || !toastMessage) return;
+        if (!toast || !toastMessage || !message) return;
 
         const icon = toast.querySelector('i');
         if (icon) {
@@ -1942,11 +1943,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         toast.style.background = isError ? '#ef4444' : '#0f172a';
         toast.style.display = 'flex';
         toast.classList.add('show');
-        setTimeout(() => {
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
             toast.classList.remove('show');
-            setTimeout(() => { toast.style.display = 'none'; }, 300);
+            setTimeout(() => {
+                if (!toast.classList.contains('show')) toast.style.display = 'none';
+            }, 300);
         }, 3200);
     }
+
+    window.addEventListener('pageshow', () => {
+        const t = document.getElementById('toast');
+        if (t) { t.classList.remove('show'); t.style.display = 'none'; }
+    });
+    window.addEventListener('pagehide', () => {
+        const t = document.getElementById('toast');
+        if (t) { t.classList.remove('show'); t.style.display = 'none'; }
+    });
 
     function customConfirm(message) {
         if (typeof window.customConfirm === 'function') {

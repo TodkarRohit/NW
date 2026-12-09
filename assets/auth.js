@@ -280,18 +280,17 @@
         showToast(message) {
             const toast = document.getElementById('toast');
             const toastMessage = document.getElementById('toastMessage');
-            if (toast) {
+            if (toast && message) {
                 if (toastMessage) {
                     toastMessage.textContent = message;
                 }
                 toast.classList.add('show');
-                setTimeout(() => {
+                clearTimeout(this._toastTimer);
+                this._toastTimer = setTimeout(() => {
                     toast.classList.remove('show');
                 }, 3200);
-            } else if (typeof window.showToast === 'function') {
+            } else if (typeof window.showToast === 'function' && message) {
                 window.showToast(message);
-            } else {
-                console.log('Toast:', message);
             }
         }
 

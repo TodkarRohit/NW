@@ -752,17 +752,6 @@ document.addEventListener('DOMContentLoaded', () => {
                             </div>
                         </div>
                         <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-                            <div class="pdf-mode-switcher">
-                                <button class="pdf-mode-btn active" data-mode="normal" title="1st Mode: Normal View">
-                                    <i class="fa-solid fa-table-cells-large"></i> <span>1st Mode</span>
-                                </button>
-                                <button class="pdf-mode-btn" data-mode="fullsite" title="2nd Mode: Full Site View">
-                                    <i class="fa-solid fa-expand"></i> <span>2nd Mode</span>
-                                </button>
-                                <button class="pdf-mode-btn" data-mode="fullscreen" title="3rd Mode: Monitor Full Screen">
-                                    <i class="fa-solid fa-maximize"></i> <span>3rd Mode</span>
-                                </button>
-                            </div>
                             <div class="doc-actions">
                                 ${isAdminMode ? `
                                     <button class="doc-action-btn" id="reUploadBtn">Replace ${isQB ? (currentQBView === 'questions' ? 'Question' : 'Answer') : ''} File</button>
@@ -1271,10 +1260,11 @@ document.addEventListener('DOMContentLoaded', () => {
         downloadFileBtn.addEventListener('click', handleDownloadActiveFile);
     }
 
+    let toastTimer = null;
     function showToast(message, isError = false) {
         const toast = document.getElementById('toast');
         const toastMessage = document.getElementById('toastMessage');
-        if (!toast || !toastMessage) return;
+        if (!toast || !toastMessage || !message) return;
 
         const icon = toast.querySelector('i');
         if (icon) {
@@ -1284,10 +1274,20 @@ document.addEventListener('DOMContentLoaded', () => {
         toastMessage.textContent = message;
         toast.style.background = isError ? '#ef4444' : '#0f172a';
         toast.classList.add('show');
-        setTimeout(() => {
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
             toast.classList.remove('show');
         }, 3200);
     }
+
+    window.addEventListener('pageshow', () => {
+        const t = document.getElementById('toast');
+        if (t) t.classList.remove('show');
+    });
+    window.addEventListener('pagehide', () => {
+        const t = document.getElementById('toast');
+        if (t) t.classList.remove('show');
+    });
 
     function customConfirm(message) {
         if (typeof window.customConfirm === 'function') {
@@ -1699,10 +1699,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function initPdfViewModeSwitcher() {
+        const floatingBack = document.getElementById('floatingBackToHome');
+        if (floatingBack && typeof NavigationManager !== 'undefined') {
+            floatingBack.href = NavigationManager.getHomeUrl();
+        }
+
         document.addEventListener('click', (e) => {
-            const btn = e.target.closest('.pdf-mode-btn');
+            const btn = e.target.closest('.pdf-mode-btn[data-mode]');
             if (btn && btn.dataset.mode) {
                 setPdfViewMode(btn.dataset.mode);
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && activePdfMode === 'fullsite') {
+                setPdfViewMode('normal');
             }
         });
 
@@ -1727,23 +1738,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function initSidebarToggle() {
         const sidebarPanel = document.getElementById('sidebarPanel');
+        const sidebarBackdrop = document.getElementById('sidebarBackdrop');
         const mobileSidebarToggle = document.getElementById('mobileSidebarToggle');
         const toggleSidebarDesktopBtn = document.getElementById('toggleSidebarDesktopBtn');
         const toggleSidebarCollapseBtn = document.getElementById('toggleSidebarCollapseBtn');
         const toggleSidebarText = document.getElementById('toggleSidebarText');
         const toggleSidebarIcon = document.getElementById('toggleSidebarIcon');
 
-        function toggleSidebar(e) {
-            if (e) e.stopPropagation();
-            if (!sidebarPanel) return;
-            const isOpen = sidebarPanel.classList.toggle('open');
-            const isCollapsed = sidebarPanel.classList.toggle('collapsed', !isOpen);
-            localStorage.setItem('sidebarCollapsed', isCollapsed ? 'true' : 'false');
+        function updateSidebarToggleLabel(isCollapsed) {
             if (toggleSidebarText) {
                 toggleSidebarText.textContent = isCollapsed ? 'Show Sidebar' : 'Hide Sidebar';
             }
             if (toggleSidebarIcon) {
                 toggleSidebarIcon.className = isCollapsed ? 'fa-solid fa-bars' : 'fa-solid fa-bars-staggered';
+            }
+        }
+
+        function toggleSidebar(e) {
+            if (e) e.stopPropagation();
+            if (!sidebarPanel) return;
+
+            if (window.innerWidth <= 900) {
+                const isOpen = sidebarPanel.classList.toggle('open');
+                sidebarPanel.classList.remove('collapsed');
+                if (sidebarBackdrop) sidebarBackdrop.classList.toggle('active', isOpen);
+                updateSidebarToggleLabel(!isOpen);
+            } else {
+                const isCollapsed = sidebarPanel.classList.toggle('collapsed');
+                localStorage.setItem('sidebarCollapsed', isCollapsed ? 'true' : 'false');
+                updateSidebarToggleLabel(isCollapsed);
             }
         }
 

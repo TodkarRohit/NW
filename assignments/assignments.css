@@ -776,6 +776,24 @@ body {
     color: #94a3b8;
 }
 
+[data-theme="dark"] .pdf-doc-view,
+[data-theme="dark"] .no-assignments-card {
+    background: #1e293b;
+    color: #f8fafc;
+    border-color: #334155;
+}
+
+[data-theme="dark"] .pdf-doc-view p,
+[data-theme="dark"] .no-assignments-card p {
+    color: #cbd5e1;
+}
+
+[data-theme="dark"] .admin-toggle-btn.active {
+    background: #064e3b !important;
+    color: #ffffff !important;
+    border-color: #34d399 !important;
+}
+
 .pdf-doc-title {
     font-weight: 700;
     font-size: 0.85rem;
