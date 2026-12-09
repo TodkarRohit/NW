@@ -1175,7 +1175,7 @@ footer {
     max-width: 85vw;
     height: 640px;
     max-height: 85vw;
-    background: url('logo.png') no-repeat center center;
+    background: url('logo1.png') no-repeat center center;
     background-size: contain;
     opacity: 0.055;
     pointer-events: none;
@@ -1342,9 +1342,11 @@ footer {
     border-radius: 20px;
     color: white;
     width: 100%;
-    max-width: 400px;
+    max-width: 420px;
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
     position: relative;
-    overflow: hidden;
+    overflow-y: auto;
 }
 
 .close-modal-btn.custom-close-btn {
@@ -1370,29 +1372,30 @@ footer {
 
 .custom-login-header {
     text-align: center;
-    padding: 30px 20px 10px;
+    padding: 18px 20px 8px;
 }
 .custom-user-icon {
-    width: 60px;
-    height: 60px;
+    width: 46px;
+    height: 46px;
     background: rgba(255, 255, 255, 0.15);
     border-radius: 50%;
-    margin: 0 auto 15px;
+    margin: 0 auto 8px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 24px;
+    font-size: 19px;
     color: white;
 }
 .custom-login-header h2 {
-    font-size: 1.5rem;
+    font-size: 1.35rem;
     font-weight: 700;
     letter-spacing: 1px;
     margin: 0;
+    color: #ffffff;
 }
 
 .custom-login-body {
-    padding: 10px 30px 30px;
+    padding: 8px 24px 22px;
 }
 
 .custom-form-group {
@@ -1668,12 +1671,15 @@ footer {
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     z-index: 99999;
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: center;
     padding: 20px;
     box-sizing: border-box;
     animation: fadeInModal 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.admin-upload-backdrop.active {
+    display: flex;
 }
 
 @keyframes fadeInModal {
@@ -2105,8 +2111,14 @@ footer {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 6px;
-    margin-bottom: 14px;
+    gap: 4px;
+    margin-bottom: 10px;
+}
+
+.custom-labeled-group input,
+.custom-labeled-group select {
+    padding: 10px 14px 10px 42px;
+    font-size: 0.94rem;
 }
 
 .custom-field-label {

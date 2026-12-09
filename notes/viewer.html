@@ -81,7 +81,7 @@
                         </a>
                     </nav>
                     
-                    <div class="header-actions" style="display: flex; gap: 0.5rem; justify-content: center;">
+                    <div class="header-actions" style="display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; max-width: 100%;">
                         <!-- Hidden File Input for uploading note/assignment -->
                         <input type="file" id="fileUploadInput" accept=".pdf,.png,.jpg,.jpeg,.webp" style="display: none;">
                         <button class="action-btn" id="publishBtn" title="Publish changes to all users" style="display: none; background: #10b981; color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; align-items: center; gap: 6px;">
@@ -315,7 +315,7 @@
     </div>
 
     <!-- Confirm Dialog Modal -->
-    <div class="modal-backdrop" id="confirmModalBackdrop" style="display:none; z-index: 2000;">
+    <div class="modal-backdrop" id="confirmModalBackdrop" role="dialog" aria-modal="true" style="display:none; z-index: 2000;">
         <div class="modal-content" style="max-width: 400px; text-align: center;">
             <div style="font-size: 3rem; color: #ef4444; margin-bottom: 1rem;">
                 <i class="fa-solid fa-triangle-exclamation"></i>

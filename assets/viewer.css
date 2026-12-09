@@ -24,6 +24,12 @@
     box-sizing: border-box;
 }
 
+html,
+body {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
 body {
     font-family: var(--font-base);
     background-color: var(--bg-page);
@@ -32,8 +38,7 @@ body {
     min-height: 100vh;
     display: flex;
     flex-direction: column;
-    max-width: 100%;
-    overflow-x: hidden;
+    width: 100%;
 }
 
 /* ==========================================================================
@@ -318,6 +323,9 @@ body {
 .viewer-layout {
     flex: 1;
     display: flex;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
 }
 
 /* --------------------------------------------------------------------------
@@ -485,6 +493,8 @@ body {
     flex-direction: column;
     align-items: stretch;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .preview-meta-bar {
@@ -546,6 +556,7 @@ body {
 /* Document Container */
 .notes-document {
     width: 100%;
+    min-width: 0;
     max-width: 100%;
     background: #ffffff;
     border-radius: 14px;
@@ -1464,6 +1475,13 @@ body[data-resource="qb"] .qb-paper-view {
     border-radius: 12px;
 }
 
+body[data-resource="qb"][data-theme="dark"] .qb-paper-view,
+body[data-theme="dark"] .qb-paper-view {
+    background: var(--bg-surface);
+    color: var(--text-main);
+    border-color: var(--border-color);
+}
+
 /* ==========================================================================
    4. QUESTION BANKS THEME - DARK MODE (Neon Emerald & Forest Obsidian)
    ========================================================================== */
@@ -2079,10 +2097,19 @@ body[data-resource="notes"] .action-btn.upload-btn:hover {
 
 [data-theme="dark"] .qb-paper-view,
 [data-theme="dark"] .preview-meta-bar,
-[data-theme="dark"] .doc-preview-body {
+[data-theme="dark"] .doc-preview-body,
+[data-theme="dark"] .notes-document {
     background: var(--bg-surface);
     color: var(--text-main);
     border-color: var(--border-color);
+}
+
+[data-theme="dark"] .notes-document h2,
+[data-theme="dark"] .notes-document h3,
+[data-theme="dark"] .notes-document h4,
+[data-theme="dark"] .qb-paper-view h3,
+[data-theme="dark"] .qb-paper-view h4 {
+    color: var(--text-heading);
 }
 
 [data-theme="dark"] .doc-name {
@@ -2097,6 +2124,18 @@ body[data-resource="notes"] .action-btn.upload-btn:hover {
 [data-theme="dark"] .chapter-count {
     background: #0f172a;
     border-color: #334155;
+}
+
+[data-theme="dark"] .status-indicator {
+    background: var(--bg-surface);
+    color: var(--text-muted);
+    border-color: var(--border-color);
+}
+
+[data-theme="dark"] .status-indicator.uploaded {
+    background: rgba(22, 163, 74, 0.16);
+    color: #86efac;
+    border-color: rgba(34, 197, 94, 0.35);
 }
 
 [data-theme="dark"] #resourceTypeBadge {
@@ -2311,7 +2350,8 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
         top: 0 !important;
         z-index: 1000 !important;
         width: 100% !important;
-        max-width: 100% !important;
+        max-width: 100vw !important;
+        overflow-x: hidden !important;
         box-sizing: border-box !important;
     }
 
@@ -2341,6 +2381,38 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
 
     .viewer-header .header-right-actions {
         justify-content: flex-end !important;
+    }
+
+    .viewer-header .container {
+        padding-left: 4px !important;
+        padding-right: 4px !important;
+    }
+
+    .viewer-header .header-actions {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex-wrap: wrap !important;
+        justify-content: center !important;
+        gap: 6px !important;
+    }
+
+    .viewer-header .action-btn {
+        max-width: 100% !important;
+        white-space: normal !important;
+        text-align: center !important;
+        padding: 7px 10px !important;
+        font-size: 0.8rem !important;
+    }
+
+    .preview-meta-bar {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+
+    .uploaded-doc-header {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 10px !important;
     }
 
     .theme-toggle-btn, .admin-toggle-btn, .publish-state-btn, .back-btn {
@@ -2438,19 +2510,15 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
     .resource-switcher-nav {
         display: flex !important;
         align-items: center !important;
-        justify-content: flex-start !important;
+        justify-content: center !important;
+        flex-wrap: wrap !important;
         gap: 6px !important;
         width: 100% !important;
         max-width: 100% !important;
-        overflow-x: auto !important;
-        -webkit-overflow-scrolling: touch !important;
+        overflow-x: visible !important;
         padding: 4px 2px 6px 2px !important;
         margin-top: 0.4rem !important;
-        scrollbar-width: none !important;
-    }
-
-    .resource-switcher-nav::-webkit-scrollbar {
-        display: none !important;
+        margin-left: 0 !important;
     }
 
     .res-tab-pill {
@@ -2458,6 +2526,31 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
         padding: 5px 10px !important;
         font-size: 0.78rem !important;
         white-space: nowrap !important;
+    }
+
+    .qb-switcher-container {
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
+    .qb-tab-bar {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding: 4px !important;
+        gap: 4px !important;
+        box-sizing: border-box !important;
+    }
+
+    .qb-tab-btn {
+        min-width: 0 !important;
+        flex: 1 1 0 !important;
+        padding: 8px 6px !important;
+        font-size: 0.76rem !important;
+        gap: 5px !important;
+    }
+
+    .qb-tab-chevron {
+        display: none !important;
     }
 }
 

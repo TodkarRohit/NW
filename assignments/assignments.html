@@ -25,9 +25,9 @@
                 <a href="../login/index.html" class="back-btn"><i class="fa-solid fa-arrow-left"></i> Back to Subjects</a>
             </div>
             <div class="header-right-actions">
-                <button id="adminToggleBtn" class="admin-toggle-btn" title="Toggle Admin Controls">
-                    <i class="fa-solid fa-user-shield"></i>
-                    <span id="adminBtnText">Login Mode</span>
+                <button id="adminToggleBtn" class="admin-toggle-btn" title="Account & Login">
+                    <i class="fa-solid fa-right-to-bracket"></i>
+                    <span id="adminBtnText">Login / Register</span>
                 </button>
                 <button id="themeToggleBtn" class="theme-toggle-btn" aria-label="Toggle theme">
                     <i class="fa-solid fa-moon"></i>
@@ -265,7 +265,7 @@
     </div>
 
     <!-- Confirm Dialog Modal -->
-    <div class="modal-backdrop confirm-backdrop-overlay" id="confirmModalBackdrop" style="display:none;">
+    <div class="modal-backdrop confirm-backdrop-overlay" id="confirmModalBackdrop" role="dialog" aria-modal="true" style="display:none;">
         <div class="modal-content confirm-backdrop-card">
             <div class="confirm-dialog-icon confirm-dialog-icon--lg">
                 <i class="fa-solid fa-triangle-exclamation"></i>

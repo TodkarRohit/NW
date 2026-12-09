@@ -83,16 +83,27 @@ body {
     z-index: 100;
 }
 
-.header-left-actions {
+.assignments-header .header-left-actions {
+    position: static;
+    top: auto;
+    left: auto;
+    right: auto;
+    transform: none;
     display: flex;
     align-items: center;
     gap: 12px;
 }
 
-.header-right-actions {
+.assignments-header .header-right-actions {
+    position: static;
+    top: auto;
+    left: auto;
+    right: auto;
+    transform: none;
     display: flex;
     align-items: center;
     gap: 12px;
+    flex-wrap: wrap;
 }
 
 .back-btn {
@@ -1357,7 +1368,7 @@ body {
     background: rgba(15, 23, 42, 0.7);
     backdrop-filter: blur(6px);
     z-index: 1500;
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: center;
     padding: 20px;
@@ -1367,6 +1378,7 @@ body {
 }
 
 .admin-upload-backdrop.active {
+    display: flex;
     opacity: 1;
     pointer-events: auto;
 }
