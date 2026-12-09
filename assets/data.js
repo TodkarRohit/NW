@@ -36,7 +36,7 @@ window.Subject = Subject;
 const subjectsData = {
     "dsa": Subject.fromData({
         id: "dsa",
-        title: "Data Structure and Algorithm(C++)",
+        title: "Data Structure and Algorithm (C++)",
         semester: "Semester 2",
         typeName: "Study Notes",
         chapters: [
@@ -95,7 +95,7 @@ const subjectsData = {
         typeName: "Study Notes",
         chapters: [
             { id: "math-u1", title: "Unit 1: Logic, Proof Techniques & Sets", unit: "Unit 1", name: "Logic, Proof Techniques & Sets" },
-            { id: "math-u2", title: "Unit 2: Relations, Recurrence & Combinatory", unit: "Unit 2", name: "Relations, Recurrence & Combinatory" },
+            { id: "math-u2", title: "Unit 2: Relations, Recurrence & Combinatorics", unit: "Unit 2", name: "Relations, Recurrence & Combinatorics" },
             { id: "math-u3", title: "Unit 3: Fourier and Z-Transforms", unit: "Unit 3", name: "Fourier and Z-Transforms" },
             { id: "math-u4", title: "Unit 4: Statistics & Probability", unit: "Unit 4", name: "Statistics & Probability" },
             { id: "math-u5", title: "Unit 5: Numerical Methods", unit: "Unit 5", name: "Numerical Methods" }

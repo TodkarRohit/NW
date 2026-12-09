@@ -43,7 +43,7 @@
 This Software Requirements Specification (SRS) document defines the complete functional and non-functional requirements for the **Engineering Notes Hub (NW Portal)**. It serves as the authoritative technical reference for developers, system architects, and academic administrators.
 
 ### 1.2 Scope
-The Engineering Notes Hub is a web portal designed to distribute academic resources (study notes, question banks, assignments with model answers, and PDFs) for engineering students across multiple branches (CE, CSE, IT, ECE, AI DS). It operates as a high-performance web application hosted on GitHub Pages with serverless cloud database integration (Supabase) alongside an optional modular Node.js/Express REST backend.
+The Engineering Notes Hub is a web portal designed to distribute academic resources (study notes, question banks, assignments with model answers, and PDFs) for engineering students across multiple branches (CE, CSE, IT, ECE, AI & DS). It operates as a high-performance web application hosted on GitHub Pages with serverless cloud database integration (Supabase) alongside an optional modular Node.js/Express REST backend.
 
 ### 1.3 Definitions & Acronyms
 - **JWT**: JSON Web Token used for secure API session management.
@@ -111,7 +111,7 @@ The portal addresses the challenge of fragmented academic resources by consolida
 - **FR-STOR-02**: Automatically pass `contentType: 'application/pdf'` during file upload to enable native inline browser viewing instead of forcing automatic downloads.
 
 ### 3.5 Search & Multi-Branch Navigation
-- **FR-SRCH-01**: Filter subjects by engineering branch (CE, CSE, IT, ECE, AI DS).
+- **FR-SRCH-01**: Filter subjects by engineering branch (CE, CSE, IT, ECE, AI & DS).
 - **FR-SRCH-02**: Provide real-time instant search input with keyboard shortcut support (`Esc` clear search).
 
 ### 3.6 Theme & UI Customization

@@ -2,10 +2,16 @@
 node_modules/
 server/node_modules/
 
-# Environment variables
+# Environment variables & secrets
 .env
+.env.production
 server/.env
+server/.env.production
 *.env.local
+*.pem
+
+# Test coverage & reports
+coverage/
 
 # Logs
 logs

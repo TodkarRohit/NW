@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node test_suite.js"
+    "test": "node --test tests/app.test.js"
   },
   "keywords": [
     "nodejs",
@@ -17,7 +17,7 @@
     "notes-hub"
   ],
   "author": "Engineering Notes Hub Team",
-  "license": "ISC",
+  "private": true,
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0",
     "bcryptjs": "^2.4.3",

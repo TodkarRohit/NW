@@ -1,6 +1,27 @@
 // Engineering Notes Hub - Resource Viewer & Upload Management Script
 
 document.addEventListener('DOMContentLoaded', () => {
+    function formatFileSize(bytes) {
+        const size = Number(bytes) || 0;
+        if (size < 1024) return `${size} B`;
+        const kb = size / 1024;
+        if (kb < 1024) return `${kb.toFixed(1)} KB`;
+        return `${(kb / 1024).toFixed(2)} MB`;
+    }
+
+    function getDisplayFileName(rawName, rawUrl) {
+        let candidate = rawName ? String(rawName).trim() : '';
+        if (!candidate && rawUrl) {
+            try {
+                const pathPart = String(rawUrl).split('?')[0].split('/').pop() || '';
+                candidate = decodeURIComponent(pathPart);
+            } catch {
+                candidate = String(rawUrl).split('?')[0].split('/').pop() || '';
+            }
+        }
+        candidate = candidate.replace(/^\d{10,}[_-](?:[0-9a-f]{6,12}[_-])?/i, '');
+        return candidate || 'document.pdf';
+    }
     class ThemeManager {
         static init() {
             const themeToggleBtn = document.getElementById('themeToggleBtn');
@@ -352,7 +373,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const { data: urlData } = client.storage.from('academic-files').getPublicUrl(fullPath);
                     if (urlData && urlData.publicUrl) {
                         const docData = {
-                            name: file.name.replace(/^\d+_/, ''),
+                            name: getDisplayFileName(file.name, urlData.publicUrl),
                             size: file.metadata ? file.metadata.size : (file.size || 1024),
                             type: (file.metadata && file.metadata.mimetype) || 'application/pdf',
                             date: file.created_at ? new Date(file.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : new Date().toLocaleDateString(),
@@ -568,12 +589,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     btnInner.style.borderBottomRightRadius = '0';
                     btnInner.style.borderBottom = '1px solid transparent';
 
-                    dropdown.innerHTML = uploadedFiles.map(f => `
+                    dropdown.innerHTML = uploadedFiles.map(f => {
+                        const displayFile = getDisplayFileName(f.name, f.data);
+                        return `
                         <div style="display: flex; align-items: center; gap: 8px; color: var(--text-muted);">
-                            <i class="fa-regular fa-file-pdf" style="color: #ef4444; font-size: 1.1rem;"></i>
-                            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1;" title="${escapeHTML(f.name)}">${escapeHTML(f.name)}</span>
+                            <i class="fa-regular fa-file-pdf" style="color: #ef4444; font-size: 1.1rem; flex-shrink: 0;"></i>
+                            <span style="overflow-wrap: anywhere; word-break: break-word; flex: 1;" title="${escapeHTML(displayFile)}">${escapeHTML(displayFile)}</span>
                         </div>
-                    `).join('');
+                    `;
+                    }).join('');
 
                     itemBtn.appendChild(dropdown);
                 }
@@ -723,8 +747,10 @@ document.addEventListener('DOMContentLoaded', () => {
             statusText.textContent = isQB ? `${currentQBView === 'questions' ? 'Question' : 'Answer'} PDF Attached` : "Document Attached";
 
             const safeDocSrc = safeMediaUrl(docData.data);
-            const safeDocName = escapeHTML(docData.name);
+            const rawDisplayDocName = getDisplayFileName(docData.name, docData.data);
+            const safeDocName = escapeHTML(rawDisplayDocName);
             const safeDocDate = escapeHTML(docData.date);
+            const safeDocSize = escapeHTML(formatFileSize(docData.size));
             const safeItemTitle = escapeHTML(currentItem.title);
             const safeItemLabel = escapeHTML(currentItem.name || currentItem.title);
             const safeSubjTitle = escapeHTML(subjectData.title);
@@ -761,7 +787,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <div class="doc-file-icon">📄</div>
                             <div>
                                 <div class="doc-name">${safeDocName}</div>
-                                <div class="doc-meta">Uploaded on ${safeDocDate} &bull; ${(Number(docData.size || 0) / 1024).toFixed(1)} KB</div>
+                                <div class="doc-meta">Uploaded on ${safeDocDate} &bull; ${safeDocSize}</div>
                             </div>
                         </div>
                         <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">

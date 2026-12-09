@@ -278,7 +278,6 @@ NW/
 │   ├── auth.js                 # Authentication client & JWT session manager
 │   ├── config.js               # Shared Supabase public config & API base URL
 │   ├── data.js                 # Course syllabus, subjects catalog & navigation helpers
-│   ├── engineering-notes.png   # Application artwork asset
 │   ├── loading-content.js      # Loading screen study facts & quotes provider
 │   ├── logo1.png               # Site logo graphic
 │   ├── styles.css              # Global design tokens, homepage & shared modal CSS
@@ -310,18 +309,20 @@ NW/
 │   │   ├── assignmentRoutes.js # Validated upload, delete & academic state routes
 │   │   ├── authRoutes.js       # Rate-limited auth routes
 │   │   └── subjectRoutes.js    # Subject management routes
+│   ├── tests/
+│   │   ├── app.test.js         # Automated backend node:test suite
+│   │   ├── test_isolated_verifications.js
+│   │   ├── test_security_verification.js
+│   │   └── test_suite.js       # Legacy manual verification scripts
 │   ├── utils/
 │   │   ├── cleanupTestData.js
 │   │   ├── driveValidator.js
 │   │   ├── promoteAdmin.js
 │   │   └── tokenUtils.js       # Required JWT_SECRET & token signing helpers
 │   ├── package.json            # Backend dependencies & startup scripts
-│   ├── server.js               # Express application entry point (Helmet + CORS)
-│   ├── test_isolated_verifications.js
-│   ├── test_security_verification.js
-│   └── test_suite.js           # Manual backend verification scripts
+│   └── server.js               # Express application entry point (Helmet + CORS)
 ├── 404.html                    # Custom GitHub Pages 404 page
-├── favicon.png                 # Site favicon
+├── favicon.png                 # Compressed site favicon
 ├── index.html                  # Root entrance redirect
 ├── SRS_DOCUMENT.md             # Software Requirements Specification
 ├── setup_assignments_db.sql    # Database schema script

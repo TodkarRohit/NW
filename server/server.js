@@ -81,16 +81,18 @@ app.use(notFoundHandler);
 // Centralized Error Handler
 app.use(errorHandler);
 
-// Start Server
-const PORT = process.env.PORT || 5000;
-const server = app.listen(PORT, () => {
-    console.log(`[Server] Engineering Notes Hub backend listening on port ${PORT}`);
-    console.log(`[Server] Mode: ${process.env.NODE_ENV || 'development'}`);
-});
+// Start Server only when invoked directly (allows importing { app } in tests)
+if (require.main === module) {
+    const PORT = process.env.PORT || 5000;
+    app.listen(PORT, () => {
+        console.log(`[Server] Engineering Notes Hub backend listening on port ${PORT}`);
+        console.log(`[Server] Mode: ${process.env.NODE_ENV || 'development'}`);
+    });
+}
 
 // Handle unhandled promise rejections gracefully
 process.on('unhandledRejection', (err) => {
     console.error('[Unhandled Rejection]', err.message);
 });
 
-module.exports = { app, server };
+module.exports = { app };

@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Assignments - Engineering Notes Hub</title>
-    <link rel="icon" type="image/png" href="../images/engineering-notes.png">
+    <link rel="icon" type="image/png" href="../favicon.png">
     <!-- Google Fonts & Font Awesome Icons -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,7 +56,8 @@
         <div class="container header-search-row">
             <div class="search-box">
                 <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                <input type="text" id="assignmentSearch" placeholder="Search assignments by title or topic..." autocomplete="off">
+                <label for="assignmentSearch" class="sr-only">Search assignments by title or topic</label>
+                <input type="text" id="assignmentSearch" placeholder="Search assignments by title or topic..." aria-label="Search assignments by title or topic" autocomplete="off">
                 <button type="button" class="search-clear-btn" id="assignmentSearchClearBtn" style="display:none;" title="Clear Search (Esc)">
                     <i class="fa-solid fa-circle-xmark"></i>
                 </button>
@@ -162,7 +163,7 @@
                             <option value="oop">Object Oriented Programming (Using C++)</option>
                             <option value="os">Operating System</option>
                             <option value="maths">Engineering Mathematics</option>
-                            <option value="hardware">Computer hardware and its organization</option>
+                            <option value="hardware">Computer Organization and Architecture</option>
                         </select>
                     </div>
                     <div class="form-group">

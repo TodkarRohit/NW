@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Engineering Notes Hub - Study Materials, Question Banks & Assignments</title>
-    <link rel="icon" type="image/png" href="../images/engineering-notes.png">
+    <link rel="icon" type="image/png" href="../favicon.png">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -57,7 +57,7 @@
         <!-- Sidebar for Branch Selection -->
         <aside class="home-sidebar" id="homeSidebar">
             <div style="display: flex; justify-content: space-between; align-items: center; padding: 0 4px; margin-bottom: 0.8rem;">
-                <h3 class="home-sidebar-title" style="margin: 0; padding: 0;">Branch</h3>
+                <h2 class="home-sidebar-title" style="margin: 0; padding: 0;">Branch</h2>
                 <button type="button" id="addBranchBtn" style="display: none; background: rgba(14, 165, 233, 0.12); border: none; color: #0ea5e9; padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; cursor: pointer;" title="Add New Branch">
                     <i class="fa-solid fa-plus"></i> Add
                 </button>
@@ -72,8 +72,10 @@
         <section class="search-section">
             <div class="search-box-wrapper">
                 <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                <label for="searchInput" class="sr-only">Search subjects by name, topic, or code</label>
                 <input type="text" id="searchInput"
-                    placeholder="Search by subject name, topic, or code (e.g. DSA, OOP, OS)..." autocomplete="off">
+                    placeholder="Search by subject name, topic, or code (e.g. DSA, OOP, OS)..."
+                    aria-label="Search subjects by name, topic, or code" autocomplete="off">
                 <button type="button" class="search-clear-btn" id="searchClearBtn" style="display:none;"
                     title="Clear Search (Esc)">
                     <i class="fa-solid fa-circle-xmark"></i>
@@ -292,7 +294,7 @@
 
     <footer class="footer">
         <div class="container">
-            <h3>Engineering Notes Hub</h3>
+            <p class="footer-brand">Engineering Notes Hub</p>
 
             <p>&copy; 2026 NMIET Students</p>
 
