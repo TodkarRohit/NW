@@ -136,23 +136,26 @@ document.addEventListener('DOMContentLoaded', async () => {
                 localStorage.setItem('user_branch', activeBranch);
             }
 
-            homeBranchList.innerHTML = availableBranches.map(b => `
+            homeBranchList.innerHTML = availableBranches.map(b => {
+                const safeCode = escapeHTML(b.code);
+                return `
                 <li style="position: relative; display: flex; align-items: center; justify-content: space-between;">
-                    <a href="#" class="branch-item ${b.code === activeBranch ? 'active' : ''}" data-branch="${b.code}" style="flex: 1;">
+                    <a href="#" class="branch-item ${b.code === activeBranch ? 'active' : ''}" data-branch="${safeCode}" style="flex: 1;">
                         ${escapeHTML(b.name)}
                     </a>
                     ${isAdmin ? `
                         <div class="branch-admin-actions" style="display: flex; gap: 4px; padding-right: 6px;">
-                            <button type="button" class="edit-branch-btn" data-code="${b.code}" style="background: transparent; border: none; color: #0ea5e9; cursor: pointer; padding: 4px;" title="Edit Branch">
+                            <button type="button" class="edit-branch-btn" data-code="${safeCode}" style="background: transparent; border: none; color: #0ea5e9; cursor: pointer; padding: 4px;" title="Edit Branch">
                                 <i class="fa-solid fa-pen-to-square"></i>
                             </button>
-                            <button type="button" class="delete-branch-btn" data-code="${b.code}" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 4px;" title="Delete Branch">
+                            <button type="button" class="delete-branch-btn" data-code="${safeCode}" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 4px;" title="Delete Branch">
                                 <i class="fa-solid fa-trash"></i>
                             </button>
                         </div>
                     ` : ''}
                 </li>
-            `).join('');
+            `;
+            }).join('');
 
             document.querySelectorAll('.branch-item').forEach(item => {
                 item.addEventListener('click', (e) => {
@@ -339,9 +342,11 @@ class SubjectCard {
 
         let resourceLinksHTML = '';
 
-        const notesUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getNotesUrl(this.id) : `../notes/viewer.html?subject=${this.id}&type=notes`;
-        const qbUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getQuestionBankUrl(this.id) : `../question_bank/viewer.html?subject=${this.id}&type=qb`;
-        const assUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getAssignmentsUrl(this.id) : `../assignments/assignments.html?subject=${this.id}`;
+        const safeSubjId = encodeURIComponent(this.id || '');
+        const safeSubjIdAttr = escapeHTML(this.id || '');
+        const notesUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getNotesUrl(this.id) : `../notes/viewer.html?subject=${safeSubjId}&type=notes`;
+        const qbUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getQuestionBankUrl(this.id) : `../question_bank/viewer.html?subject=${safeSubjId}&type=qb`;
+        const assUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getAssignmentsUrl(this.id) : `../assignments/assignments.html?subject=${safeSubjId}`;
 
         function isResEnabled(val) {
             return val !== false && val !== 'false' && val !== 0 && val !== '0' && val !== undefined;
@@ -353,30 +358,30 @@ class SubjectCard {
 
         if (isNotesEnabled) {
             resourceLinksHTML += `
-                <a href="${notesUrl}" class="btn btn-notes">
+                <a href="${escapeHTML(notesUrl)}" class="btn btn-notes">
                     <i class="fa-solid fa-book-open"></i> Study Notes
                 </a>
             `;
         }
         if (isQbEnabled) {
             resourceLinksHTML += `
-                <a href="${qbUrl}" class="btn btn-qb">
+                <a href="${escapeHTML(qbUrl)}" class="btn btn-qb">
                     <i class="fa-solid fa-circle-question"></i> Question Banks
                 </a>
             `;
         }
         if (isAssEnabled) {
             resourceLinksHTML += `
-                <a href="${assUrl}" class="btn btn-assignments">
+                <a href="${escapeHTML(assUrl)}" class="btn btn-assignments">
                     <i class="fa-solid fa-folder-open"></i> Assignments
                 </a>
             `;
         }
 
         customLinks.forEach(link => {
-            if (link && link.title && link.url) {
+            if (link && link.title && link.url && /^https?:\/\//i.test(String(link.url).trim())) {
                 resourceLinksHTML += `
-                    <a href="${escapeHTML(link.url)}" target="_blank" class="btn btn-notes" style="background: rgba(14, 165, 233, 0.1); color: #0ea5e9; border: 1px solid rgba(14, 165, 233, 0.3);">
+                    <a href="${escapeHTML(link.url.trim())}" target="_blank" rel="noopener noreferrer" class="btn btn-notes" style="background: rgba(14, 165, 233, 0.1); color: #0ea5e9; border: 1px solid rgba(14, 165, 233, 0.3);">
                         <i class="${escapeHTML(link.icon || 'fa-solid fa-link')}"></i> ${escapeHTML(link.title)}
                     </a>
                 `;
@@ -384,7 +389,7 @@ class SubjectCard {
         });
 
         return `
-            <div class="subject-card" data-subject="${this.id}">
+            <div class="subject-card" data-subject="${safeSubjIdAttr}">
                 <div class="card-header" style="position: relative; padding-right: 70px;">
                     <h2>${escapeHTML(this.title)}</h2>
                     <div style="display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap;">
@@ -393,10 +398,10 @@ class SubjectCard {
                     </div>
                     ${isAdmin ? `
                         <div class="card-admin-actions" style="position: absolute; top: 12px; right: 12px; display: flex; gap: 6px;">
-                            <button type="button" class="edit-subject-btn" data-id="${this.id}" style="background: rgba(14, 165, 233, 0.1); border: none; color: #0ea5e9; padding: 6px 8px; border-radius: 6px; cursor: pointer;" title="Edit Subject">
+                            <button type="button" class="edit-subject-btn" data-id="${safeSubjIdAttr}" style="background: rgba(14, 165, 233, 0.1); border: none; color: #0ea5e9; padding: 6px 8px; border-radius: 6px; cursor: pointer;" title="Edit Subject">
                                 <i class="fa-solid fa-pen-to-square"></i>
                             </button>
-                            <button type="button" class="delete-subject-btn" data-id="${this.id}" style="background: rgba(239, 68, 68, 0.1); border: none; color: #ef4444; padding: 6px 8px; border-radius: 6px; cursor: pointer;" title="Delete Subject">
+                            <button type="button" class="delete-subject-btn" data-id="${safeSubjIdAttr}" style="background: rgba(239, 68, 68, 0.1); border: none; color: #ef4444; padding: 6px 8px; border-radius: 6px; cursor: pointer;" title="Delete Subject">
                                 <i class="fa-solid fa-trash"></i>
                             </button>
                         </div>
@@ -810,15 +815,6 @@ window.SubjectCard = SubjectCard;
             if (noResultsMessage) noResultsMessage.style.display = 'none';
         }
 
-        // Debug logging for rendered grid subjects
-        try {
-            console.log('[SYNC DEBUG] Grid Rendered:', {
-                activeBranch: activeBranch,
-                visibleCount: visibleSubjects.length,
-                subjectTitles: visibleSubjects.map(s => s ? (s.title || s.id) : '')
-            });
-        } catch (e) {}
-
         // Render HTML for matching subjects using SubjectCard class
         subjectsContainer.innerHTML = visibleSubjects.map(subj => new SubjectCard(subj).render(isAdmin)).join('');
 
@@ -864,7 +860,7 @@ window.SubjectCard = SubjectCard;
 
         activeDeleteSubjectId = sId;
         if (subjectDeleteModalSubtext) {
-            subjectDeleteModalSubtext.innerHTML = `Subject <strong>"${escapeHTML(title)}"</strong> is currently assigned to <em>${branches.join(', ')}</em>.<br>Do you want to remove it from <strong>${activeBranch}</strong> branch only, or delete it globally across all branches?`;
+            subjectDeleteModalSubtext.innerHTML = `Subject <strong>"${escapeHTML(title)}"</strong> is currently assigned to <em>${branches.map(b => escapeHTML(b)).join(', ')}</em>.<br>Do you want to remove it from <strong>${escapeHTML(activeBranch)}</strong> branch only, or delete it globally across all branches?`;
         }
         if (deleteActiveBranchName) {
             deleteActiveBranchName.textContent = `${activeBranch} Branch`;
@@ -978,7 +974,7 @@ window.SubjectCard = SubjectCard;
         availableBranches.forEach(b => {
             checkboxesHTML += `
                 <label style="display: flex; align-items: center; gap: 4px; cursor: pointer;">
-                    <input type="checkbox" class="branch-checkbox" value="${b.code}" ${selectedBranches.includes(b.code) ? 'checked' : ''}> ${escapeHTML(b.name)}
+                    <input type="checkbox" class="branch-checkbox" value="${escapeHTML(b.code)}" ${selectedBranches.includes(b.code) ? 'checked' : ''}> ${escapeHTML(b.name)}
                 </label>
             `;
         });

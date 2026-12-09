@@ -1,32 +1,113 @@
 const express = require('express');
+const path = require('path');
+const crypto = require('crypto');
 const router = express.Router();
 const multer = require('multer');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { protect, requireAdmin } = require('../middleware/authMiddleware');
 
-// Configure multer memory storage (limit 25MB)
+const ALLOWED_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp']);
+const ALLOWED_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB
+
+/**
+ * Inspect magic bytes to verify actual file format (rejects HTML, SVG, scripts, etc.)
+ */
+function detectSafeFileType(buffer) {
+    if (!Buffer.isBuffer(buffer) || buffer.length < 8) return null;
+
+    // PDF: %PDF-
+    if (buffer.subarray(0, 5).toString('ascii') === '%PDF-') {
+        return { ext: 'pdf', mime: 'application/pdf' };
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+        buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47 &&
+        buffer[4] === 0x0D && buffer[5] === 0x0A && buffer[6] === 0x1A && buffer[7] === 0x0A
+    ) {
+        return { ext: 'png', mime: 'image/png' };
+    }
+    // JPEG: FF D8 FF
+    if (buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF) {
+        return { ext: 'jpg', mime: 'image/jpeg' };
+    }
+    // WEBP: RIFF....WEBP
+    if (
+        buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+        return { ext: 'webp', mime: 'image/webp' };
+    }
+
+    return null;
+}
+
+/**
+ * Build a server-generated, traversal-proof storage path
+ */
+function buildServerStoragePath(body, verifiedExt) {
+    const rawHint = String((body && (body.path || body.storagePath)) || '');
+    const prefixMatch = rawHint.match(/^(notes|question_bank|assignments)\/([a-zA-Z0-9_-]{1,40})\/([a-zA-Z0-9_-]{1,64})(?:\/(questions|answers|solutions|notes))?(?:\/|$)/);
+
+    let folder = 'uploads/general';
+    if (prefixMatch) {
+        const [, category, subjectKey, unitId, docType] = prefixMatch;
+        folder = docType
+            ? `${category}/${subjectKey}/${unitId}/${docType}`
+            : `${category}/${subjectKey}/${unitId}`;
+    } else {
+        const cat = /^(notes|question_bank|assignments)$/.test(String(body?.category || '')) ? body.category : 'uploads';
+        const subj = /^[a-zA-Z0-9_-]{1,40}$/.test(String(body?.subjectKey || '')) ? body.subjectKey : 'general';
+        folder = `${cat}/${subj}`;
+    }
+
+    const uniqueName = `${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${verifiedExt}`;
+    return `${folder}/${uniqueName}`;
+}
+
+// Configure multer memory storage (limit 10MB + strict extension/MIME allowlist)
 const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 25 * 1024 * 1024 }
+    limits: { fileSize: MAX_UPLOAD_BYTES },
+    fileFilter(req, file, cb) {
+        const ext = path.extname(String(file.originalname || '')).toLowerCase();
+        const mime = String(file.mimetype || '').toLowerCase();
+        if (!ALLOWED_EXTENSIONS.has(ext) || !ALLOWED_MIMES.has(mime)) {
+            const err = new Error('Invalid file type. Only PDF, PNG, JPG, and WEBP files are allowed.');
+            err.statusCode = 400;
+            return cb(err);
+        }
+        cb(null, true);
+    }
 });
 
 /**
- * @desc    Upload academic file (PDF/Image) to Supabase Storage
+ * @desc    Upload academic file (PDF/Safe Image) to Supabase Storage
  * @route   POST /api/assignments/upload
  * @access  Protected (Admin only)
  */
 router.post('/upload', protect, requireAdmin, upload.single('file'), async (req, res, next) => {
     try {
-        if (!req.file) {
+        if (!req.file || !req.file.buffer) {
             return res.status(400).json({ success: false, message: 'No file provided' });
         }
-        const storagePath = req.body.path || req.body.storagePath || req.file.originalname;
+
+        const detected = detectSafeFileType(req.file.buffer);
+        if (!detected) {
+            return res.status(400).json({
+                success: false,
+                message: 'File content failed validation. Only valid PDF, PNG, JPG, and WEBP files are allowed.'
+            });
+        }
+
+        const storagePath = buildServerStoragePath(req.body, detected.ext);
 
         const { data, error } = await supabaseAdmin.storage
             .from('academic-files')
             .upload(storagePath, req.file.buffer, {
-                contentType: req.file.mimetype || 'application/pdf',
-                upsert: true
+                contentType: detected.mime,
+                upsert: false
             });
 
         if (error) {
@@ -56,14 +137,14 @@ router.post('/upload', protect, requireAdmin, upload.single('file'), async (req,
  */
 router.post('/delete-file', protect, requireAdmin, async (req, res, next) => {
     try {
-        const { path } = req.body;
-        if (!path) {
-            return res.status(400).json({ success: false, message: 'File path required' });
+        const filePath = String(req.body.path || '').trim();
+        if (!filePath || filePath.includes('..') || !/^(notes|question_bank|assignments|uploads)\//.test(filePath)) {
+            return res.status(400).json({ success: false, message: 'Invalid academic file path' });
         }
 
         const { data, error } = await supabaseAdmin.storage
             .from('academic-files')
-            .remove([path]);
+            .remove([filePath]);
 
         if (error) {
             console.error('[AssignmentRoutes] Supabase storage remove error:', error);

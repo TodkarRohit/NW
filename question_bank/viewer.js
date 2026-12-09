@@ -72,6 +72,14 @@ document.addEventListener('DOMContentLoaded', () => {
         );
     }
 
+    function safeMediaUrl(url) {
+        const val = String(url || '').trim();
+        if (!val) return '';
+        if (/^https?:\/\//i.test(val) || /^blob:/i.test(val)) return val;
+        if (/^data:(application\/pdf|image\/(png|jpeg|jpg|webp));base64,/i.test(val)) return val;
+        return '';
+    }
+
     // Set data-resource on body for scoped theme styling (notes vs qb vs assignments)
     document.body.setAttribute('data-resource', resourceType);
 
@@ -550,7 +558,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     dropdown.innerHTML = uploadedFiles.map(f => `
                         <div style="display: flex; align-items: center; gap: 8px; color: var(--text-muted);">
                             <i class="fa-regular fa-file-pdf" style="color: #ef4444; font-size: 1.1rem;"></i>
-                            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1;" title="${f.name}">${f.name}</span>
+                            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1;" title="${escapeHTML(f.name)}">${escapeHTML(f.name)}</span>
                         </div>
                     `).join('');
                     
@@ -624,12 +632,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     <h3 style="margin-bottom: 0.5rem; color: var(--text-dark);">No Units Currently Available</h3>
                     <p style="margin-bottom: 1.5rem;">There are no units or materials created for this subject yet.</p>
                     ${checkIsAdmin() ? `
-                        <button type="button" class="upload-modal-btn" onclick="openUnitModal()" style="margin: 0 auto; display: inline-flex; align-items: center; gap: 8px;">
+                        <button type="button" class="upload-modal-btn" id="emptyAddUnitBtn" style="margin: 0 auto; display: inline-flex; align-items: center; gap: 8px;">
                             <i class="fa-solid fa-plus"></i> Add First Unit
                         </button>
                     ` : ''}
                 </div>
             `;
+            const emptyAddBtn = document.getElementById('emptyAddUnitBtn');
+            if (emptyAddBtn) emptyAddBtn.addEventListener('click', () => openUnitModal());
             return;
         }
 
@@ -692,26 +702,37 @@ document.addEventListener('DOMContentLoaded', () => {
             const isAdminMode = checkIsAdmin();
             statusText.textContent = isQB ? `${currentQBView === 'questions' ? 'Question' : 'Answer'} PDF Attached` : "Document Attached";
 
+            const safeDocSrc = safeMediaUrl(docData.data);
+            const safeDocName = escapeHTML(docData.name);
+            const safeDocDate = escapeHTML(docData.date);
+            const safeItemTitle = escapeHTML(currentItem.title);
+            const safeItemLabel = escapeHTML(currentItem.name || currentItem.title);
+            const safeSubjTitle = escapeHTML(subjectData.title);
+            const safeSubjSem = escapeHTML(subjectData.semester);
+            const safeTypeLabel = escapeHTML(typeLabel);
+
             notesDocument.innerHTML = `
                 ${qbTabBarHTML}
 
                 <div class="structure-header">
-                    <h2>${currentItem.title} ${isQB ? `(${currentQBView === 'questions' ? 'Question Paper' : 'Answer Key & Solutions'})` : ''}</h2>
-                    <p>${subjectData.title} &bull; ${typeLabel}</p>
+                    <h2>${safeItemTitle} ${isQB ? `(${currentQBView === 'questions' ? 'Question Paper' : 'Answer Key & Solutions'})` : ''}</h2>
+                    <p>${safeSubjTitle} &bull; ${safeTypeLabel}</p>
                 </div>
 
                 <div class="uploaded-document-card">
                     <div class="doc-preview-body">
-                        ${docData.type.startsWith('image/') ? `
-                            <img src="${docData.data}" alt="Document Preview" style="max-width: 100%; max-height: 480px; object-fit: contain; border-radius: 6px;">
-                        ` : docData.type === 'application/pdf' ? `
-                            <iframe src="${docData.data}" title="PDF Preview"></iframe>
-                        ` : `
+                        ${safeDocSrc && String(docData.type || '').startsWith('image/') ? `
+                            <img src="${escapeHTML(safeDocSrc)}" alt="Document Preview" style="max-width: 100%; max-height: 480px; object-fit: contain; border-radius: 6px;">
+                        ` : safeDocSrc && docData.type === 'application/pdf' ? `
+                            <iframe src="${escapeHTML(safeDocSrc)}" title="PDF Preview"></iframe>
+                        ` : safeDocSrc ? `
                             <div style="text-align: center; padding: 2rem; color: #475569;">
-                                <p style="font-size: 1.1rem; font-weight: 600; margin-bottom: 0.5rem;">📄 ${docData.name}</p>
+                                <p style="font-size: 1.1rem; font-weight: 600; margin-bottom: 0.5rem;">📄 ${safeDocName}</p>
                                 <p style="font-size: 0.85rem; color: #64748b; margin-bottom: 1.25rem;">File is ready for viewing and download.</p>
-                                <a href="${docData.data}" download="${docData.name}" class="upload-action-pill" style="text-decoration: none; display: inline-block;">📥 Download Attached File</a>
+                                <a href="${escapeHTML(safeDocSrc)}" download="${safeDocName}" class="upload-action-pill" style="text-decoration: none; display: inline-block;">📥 Download Attached File</a>
                             </div>
+                        ` : `
+                            <div style="text-align: center; padding: 2rem; color: #ef4444;">Invalid or unsafe document URL.</div>
                         `}
                     </div>
 
@@ -719,8 +740,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         <div class="doc-info">
                             <div class="doc-file-icon">📄</div>
                             <div>
-                                <div class="doc-name">${docData.name}</div>
-                                <div class="doc-meta">Uploaded on ${docData.date} &bull; ${(docData.size / 1024).toFixed(1)} KB</div>
+                                <div class="doc-name">${safeDocName}</div>
+                                <div class="doc-meta">Uploaded on ${safeDocDate} &bull; ${(Number(docData.size || 0) / 1024).toFixed(1)} KB</div>
                             </div>
                         </div>
                         <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
@@ -748,10 +769,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="document-outline-card">
                     <h4>📋 ${isQB ? (currentQBView === 'questions' ? 'Question Bank Paper' : 'Answer Key & Solutions') : 'Chapter'} Details</h4>
                     <div class="outline-sections-grid">
-                        <div class="outline-item"><span class="outline-item-num">01</span> ${currentItem.name || currentItem.title}</div>
-                        <div class="outline-item"><span class="outline-item-num">02</span> Subject: ${subjectData.title}</div>
-                        <div class="outline-item"><span class="outline-item-num">03</span> Semester: ${subjectData.semester}</div>
-                        <div class="outline-item"><span class="outline-item-num">04</span> View Mode: ${isQB ? currentQBView.toUpperCase() : 'Study Notes'}</div>
+                        <div class="outline-item"><span class="outline-item-num">01</span> ${safeItemLabel}</div>
+                        <div class="outline-item"><span class="outline-item-num">02</span> Subject: ${safeSubjTitle}</div>
+                        <div class="outline-item"><span class="outline-item-num">03</span> Semester: ${safeSubjSem}</div>
+                        <div class="outline-item"><span class="outline-item-num">04</span> View Mode: ${isQB ? escapeHTML(currentQBView.toUpperCase()) : 'Study Notes'}</div>
                     </div>
                 </div>
             `;
@@ -784,20 +805,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const isAdminMode = checkIsAdmin();
             
+            const safeItemTitle = escapeHTML(currentItem.title);
+            const safeItemLabel = escapeHTML(currentItem.name || currentItem.title);
+            const safeSubjTitle = escapeHTML(subjectData.title);
+            const safeSubjSem = escapeHTML(subjectData.semester);
+
             const paperViewHTML = `
                 <div class="qb-paper-view ${currentQBView === 'questions' ? 'question-paper' : 'answer-paper'}">
                     <div class="paper-header">
                         <div class="paper-badge ${currentQBView === 'questions' ? 'question-badge' : 'answer-badge'}">
                             ${currentQBView === 'questions' ? 'QUESTION PAPER' : 'MODEL SOLUTIONS & ANSWER KEY'}
                         </div>
-                        <h3>${currentItem.title}</h3>
-                        <p class="paper-sub">${subjectData.title} &bull; ${subjectData.semester}</p>
+                        <h3>${safeItemTitle}</h3>
+                        <p class="paper-sub">${safeSubjTitle} &bull; ${safeSubjSem}</p>
                     </div>
                     <div class="paper-section" style="text-align: center; padding: 2.5rem 1rem;">
                         <div style="font-size: 2.5rem; color: var(--text-muted); margin-bottom: 0.75rem;">📄</div>
                         <h4 style="margin-bottom: 0.5rem; color: var(--text-dark);">No ${currentQBView === 'questions' ? 'Question Paper' : 'Answer Key'} PDF Uploaded Yet</h4>
                         <p style="color: var(--text-muted); font-size: 0.9rem; max-width: 450px; margin: 0 auto 1.5rem;">
-                            ${isAdminMode ? `Upload your ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF file for ${currentItem.title} to display it here.` : `The administrator has not uploaded a ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF for this unit yet.`}
+                            ${isAdminMode ? `Upload your ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF file for ${safeItemTitle} to display it here.` : `The administrator has not uploaded a ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF for this unit yet.`}
                         </p>
                         ${isAdminMode ? `
                         <button type="button" class="upload-action-pill" id="stripUploadBtn" style="display: inline-flex; gap: 0.5rem; align-items: center;">
@@ -815,10 +841,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="document-outline-card">
                     <h4>📋 Question Bank Details</h4>
                     <div class="outline-sections-grid">
-                        <div class="outline-item"><span class="outline-item-num">01</span> ${currentItem.name || currentItem.title}</div>
-                        <div class="outline-item"><span class="outline-item-num">02</span> Subject: ${subjectData.title}</div>
-                        <div class="outline-item"><span class="outline-item-num">03</span> Semester: ${subjectData.semester}</div>
-                        <div class="outline-item"><span class="outline-item-num">04</span> Active Tab: ${currentQBView.toUpperCase()}</div>
+                        <div class="outline-item"><span class="outline-item-num">01</span> ${safeItemLabel}</div>
+                        <div class="outline-item"><span class="outline-item-num">02</span> Subject: ${safeSubjTitle}</div>
+                        <div class="outline-item"><span class="outline-item-num">03</span> Semester: ${safeSubjSem}</div>
+                        <div class="outline-item"><span class="outline-item-num">04</span> Active Tab: ${escapeHTML(currentQBView.toUpperCase())}</div>
                     </div>
                 </div>
             `;
@@ -832,10 +858,16 @@ document.addEventListener('DOMContentLoaded', () => {
             statusText.textContent = "No Notes PDF";
             const isAdminMode = checkIsAdmin();
 
+            const safeItemTitle = escapeHTML(currentItem.title);
+            const safeItemLabel = escapeHTML(currentItem.name || currentItem.title);
+            const safeSubjTitle = escapeHTML(subjectData.title);
+            const safeSubjSem = escapeHTML(subjectData.semester);
+            const safeTypeLabel = escapeHTML(typeLabel);
+
             notesDocument.innerHTML = `
                 <div class="structure-header">
-                    <h2>${currentItem.title}</h2>
-                    <p>${subjectData.title} &bull; ${typeLabel}</p>
+                    <h2>${safeItemTitle}</h2>
+                    <p>${safeSubjTitle} &bull; ${safeTypeLabel}</p>
                 </div>
                 ${isAdminMode ? `
                 <!-- Interactive Upload Dropzone Structure -->
@@ -847,8 +879,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             <line x1="12" y1="3" x2="12" y2="15"></line>
                         </svg>
                     </div>
-                    <h3>Upload ${typeLabel} PDF</h3>
-                    <p>Click here or drag & drop your PDF document for <strong>${currentItem.title}</strong>.</p>
+                    <h3>Upload ${safeTypeLabel} PDF</h3>
+                    <p>Click here or drag & drop your PDF document for <strong>${safeItemTitle}</strong>.</p>
                     <div class="upload-action-pill">Choose PDF File</div>
                 </div>
                 ` : `
@@ -862,9 +894,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="document-outline-card">
                     <h4>📋 Chapter Details</h4>
                     <div class="outline-sections-grid">
-                        <div class="outline-item"><span class="outline-item-num">01</span> ${currentItem.name || currentItem.title}</div>
-                        <div class="outline-item"><span class="outline-item-num">02</span> Subject: ${subjectData.title}</div>
-                        <div class="outline-item"><span class="outline-item-num">03</span> Semester: ${subjectData.semester}</div>
+                        <div class="outline-item"><span class="outline-item-num">01</span> ${safeItemLabel}</div>
+                        <div class="outline-item"><span class="outline-item-num">02</span> Subject: ${safeSubjTitle}</div>
+                        <div class="outline-item"><span class="outline-item-num">03</span> Semester: ${safeSubjSem}</div>
                         <div class="outline-item"><span class="outline-item-num">04</span> Status: Ready for Upload</div>
                     </div>
                 </div>
@@ -975,7 +1007,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (qbModalItemSelect) {
             qbModalItemSelect.innerHTML = items.map((item, idx) => `
                 <option value="${idx}" ${idx === activeIndex ? 'selected' : ''}>
-                    ${item.title}
+                    ${escapeHTML(item.title)}
                 </option>
             `).join('');
             qbModalItemSelect.value = activeIndex;

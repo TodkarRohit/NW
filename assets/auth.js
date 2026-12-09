@@ -539,18 +539,6 @@
                     window.loadCustomSubjectsIntoData();
                 }
 
-                // 7. Structured Sync Debug Logging
-                try {
-                    const customList = JSON.parse(localStorage.getItem('custom_subjects_list')) || [];
-                    const customTitles = customList.map(s => s ? (s.title || s.id) : '').filter(Boolean);
-                    console.log('[SYNC DEBUG] Pull successful from central storage.', {
-                        timestamp: new Date().toISOString(),
-                        cloudDeletedSubjects: cloudDeletedSubjects,
-                        customSubjectsCount: customList.length,
-                        customSubjectTitles: customTitles
-                    });
-                } catch (dbgErr) {}
-
                 try {
                     window.dispatchEvent(new CustomEvent('academicStateRefreshed'));
                 } catch (e) {}
@@ -765,33 +753,8 @@
     }
 
     async function createSubjectFolders(subjectId) {
-        if (!subjectId) return;
-        if (typeof window.checkIsAdmin === 'function' && !window.checkIsAdmin()) return;
-
-        const folders = [`notes/${subjectId}`, `question_bank/${subjectId}`, `assignments/${subjectId}`];
-        const dummyContent = new Blob(['Folder initialized'], { type: 'text/plain' });
-
-        for (const folder of folders) {
-            const keepPath = `${folder}/.keep`;
-            try {
-                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-                const formData = new FormData();
-                formData.append('file', dummyContent, '.keep');
-                formData.append('path', keepPath);
-
-                const apiUrl = typeof getApiUrl === 'function' ? getApiUrl('/api/assignments/upload') : '/api/assignments/upload';
-                const res = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: { 'Authorization': 'Bearer ' + (token || '') },
-                    body: formData
-                });
-                if (!res.ok) {
-                    console.warn(`Failed to create keep file for folder "${folder}" via backend (HTTP ${res.status}).`);
-                }
-            } catch (e) {
-                console.warn(`Error creating keep file for folder "${folder}":`, e);
-            }
-        }
+        // Supabase Storage creates path prefixes automatically when PDF/image files are uploaded.
+        return Boolean(subjectId);
     }
 
     async function renameSubjectFolders(oldSubjectId, newSubjectId) {

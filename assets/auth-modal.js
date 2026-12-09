@@ -231,6 +231,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function escapeHtmlLocal(str) {
+        if (!str) return '';
+        return String(str).replace(/[&<>'"]/g,
+            tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
+        );
+    }
+
     if (adminLoginForm) {
         adminLoginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -298,9 +305,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     errorMsgText = baseMsg;
                     
                     if (suggestionContainer) {
-                        suggestionContainer.innerHTML = suggestions.map(s => 
-                            `<span class="username-suggestion-pill" onclick="document.getElementById('adminUsernameInput').value = '${s}'; document.getElementById('usernameSuggestionsContainer').innerHTML = '';">${s}</span>`
+                        suggestionContainer.innerHTML = suggestions.map(s =>
+                            `<button type="button" class="username-suggestion-pill" data-suggestion="${escapeHtmlLocal(s)}">${escapeHtmlLocal(s)}</button>`
                         ).join(' ');
+                        suggestionContainer.querySelectorAll('.username-suggestion-pill').forEach(pill => {
+                            pill.addEventListener('click', () => {
+                                if (usernameInput) usernameInput.value = pill.dataset.suggestion || '';
+                                suggestionContainer.innerHTML = '';
+                                updateCharBadge();
+                            });
+                        });
                     }
                 }
                 

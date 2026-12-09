@@ -11,6 +11,7 @@ if (!process.env.JWT_SECRET || !String(process.env.JWT_SECRET).trim()) {
 
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const authRoutes = require('./routes/authRoutes');
 const assignmentRoutes = require('./routes/assignmentRoutes');
 const subjectRoutes = require('./routes/subjectRoutes');
@@ -20,10 +21,36 @@ const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware'
 const app = express();
 app.set('trust proxy', 1);
 
-// CORS Configuration
-const corsOrigin = process.env.CORS_ORIGIN || '*';
+// Security Headers
+app.use(helmet());
+
+// CORS Configuration (GitHub Pages + local development + explicit env allowlist)
+const defaultAllowedOrigins = [
+    'https://todkarrohit.github.io',
+    'http://localhost:3000',
+    'http://localhost:5000',
+    'http://localhost:5500',
+    'http://localhost:8080',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:5000',
+    'http://127.0.0.1:5500',
+    'http://127.0.0.1:8080'
+];
+const envOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map(o => o.trim())
+    .filter(o => o && o !== '*');
+const allowedOrigins = new Set([...defaultAllowedOrigins, ...envOrigins]);
+
 const corsOptions = {
-    origin: corsOrigin === '*' ? '*' : corsOrigin.split(',').map(o => o.trim()),
+    origin(origin, callback) {
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.has(origin)) return callback(null, true);
+        if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+            return callback(null, true);
+        }
+        return callback(null, false);
+    },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true

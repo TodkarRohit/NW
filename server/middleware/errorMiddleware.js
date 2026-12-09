@@ -32,7 +32,7 @@ const errorHandler = (err, req, res, next) => {
     if (err.name === 'MulterError') {
         statusCode = 400;
         if (err.code === 'LIMIT_FILE_SIZE') {
-            message = 'File size exceeds maximum allowed limit of 25MB';
+            message = 'File size exceeds maximum allowed limit of 10MB';
         } else {
             message = `File upload error: ${err.message}`;
         }

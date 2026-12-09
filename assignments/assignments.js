@@ -368,8 +368,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                     if (suggestionContainer) {
                         suggestionContainer.innerHTML = suggestions.map(s =>
-                            `<span class="username-suggestion-pill" onclick="document.getElementById('adminUsernameInput').value = '${s}'; document.getElementById('usernameSuggestionsContainer').innerHTML = '';">${s}</span>`
+                            `<button type="button" class="username-suggestion-pill" data-suggestion="${escapeHtml(s)}">${escapeHtml(s)}</button>`
                         ).join(' ');
+                        suggestionContainer.querySelectorAll('.username-suggestion-pill').forEach(pill => {
+                            pill.addEventListener('click', () => {
+                                if (usernameInput) usernameInput.value = pill.dataset.suggestion || '';
+                                suggestionContainer.innerHTML = '';
+                                updateCharBadge();
+                            });
+                        });
                     }
                 }
 
@@ -412,7 +419,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             const path = StorageManager.extractPath(urlOrPath);
             if (!path) return;
             try {
-                console.log('Cleaning up old storage file to free space:', path);
                 const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
                 const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/delete-file') : '/api/assignments/delete-file';
                 const res = await fetch(apiUrl, {
@@ -821,7 +827,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             pill.innerHTML = `
                 <i class="fa-solid fa-folder-open"></i>
-                <span class="chapter-pill-title" title="${ch.title}">${displayTitle}</span>
+                <span class="chapter-pill-title" title="${escapeHtml(ch.title)}">${escapeHtml(displayTitle)}</span>
                 <span class="chapter-pill-badge">${count}</span>
             `;
 
@@ -1139,19 +1145,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             card.className = 'assignment-card';
             card.setAttribute('data-id', ass.id);
 
+            const safeAssId = escapeHtml(ass.id);
+            const safeUnitTag = escapeHtml(unitTag);
+            const safeAssNum = escapeHtml(ass.num);
+            const safeChapterId = escapeHtml(ass.chapterId);
+
             const adminDeleteBtnHtml = isAdminMode ? `
-                <button class="action-btn admin-delete-btn" data-id="${ass.id}" title="Delete Assignment (Admin)">
+                <button class="action-btn admin-delete-btn" data-id="${safeAssId}" title="Delete Assignment (Admin)">
                     <i class="fa-solid fa-trash-can"></i> Delete
                 </button>
             ` : '';
 
-            const unitTag = ass.unit || (subjectChapters.find(c => c.id === ass.chapterId) ? subjectChapters.find(c => c.id === ass.chapterId).unit : 'Unit 1');
             const hasAnswer = !!(ass.answerFile || ass.answerDataUrl);
 
             const answerBoxHtml = hasAnswer ? `
                 <div class="qa-box answer-box">
                     <div class="qa-top-bar">
-                        <span class="tag-badge">ASSIGNMENT ${ass.num} • ${unitTag} ANSWER</span>
+                        <span class="tag-badge">ASSIGNMENT ${safeAssNum} • ${safeUnitTag} ANSWER</span>
                         <div class="file-title-bar" title="${escapeHtml(ass.title)}">${escapeHtml(ass.title)}</div>
                     </div>
 
@@ -1160,13 +1170,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <div class="pdf-header-controls">
                             <span><i class="fa-solid fa-file-pdf" style="color:#4ade80"></i> Solution Document Preview</span>
                             <div class="pdf-controls-group">
-                                <button class="pdf-control-btn view-pdf-btn" data-file="${escapeHtml(ass.answerFile)}" data-id="${ass.id}" data-type="answer">
+                                <button class="pdf-control-btn view-pdf-btn" data-file="${escapeHtml(ass.answerFile)}" data-id="${safeAssId}" data-type="answer">
                                     <i class="fa-solid fa-expand"></i> Full View
                                 </button>
                             </div>
                         </div>
                         <div class="pdf-body-content">
-                            ${ass.answerPreview || '<p>Solution Available</p>'}
+                            ${sanitizePreviewHtml(ass.answerPreview) || '<p>Solution Available</p>'}
                         </div>
                     </div>
 
@@ -1177,14 +1187,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                     <!-- Action Toolbar -->
                     <div class="action-toolbar">
-                        <button class="action-btn download-btn" data-id="${ass.id}" data-file="${escapeHtml(ass.answerFile)}" data-type="answer">
+                        <button class="action-btn download-btn" data-id="${safeAssId}" data-file="${escapeHtml(ass.answerFile)}" data-type="answer">
                             <i class="fa-solid fa-download"></i> Download
                         </button>
-                        <button class="action-btn comment-btn" data-id="${ass.id}" data-title="${escapeHtml(ass.title)}">
+                        <button class="action-btn comment-btn" data-id="${safeAssId}" data-title="${escapeHtml(ass.title)}">
                             <i class="fa-solid fa-comment-dots"></i> Comment (${comments.length})
                         </button>
                         ${isAdminMode ? `
-                            <button class="action-btn admin-upload-solution-btn" data-id="${ass.id}" data-chapter="${ass.chapterId}" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.3);">
+                            <button class="action-btn admin-upload-solution-btn" data-id="${safeAssId}" data-chapter="${safeChapterId}" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.3);">
                                 <i class="fa-solid fa-pen-to-square"></i> Update Solution
                             </button>
                         ` : ''}
@@ -1192,7 +1202,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <div class="count-badge">
                             <span><i class="fa-solid fa-eye" style="color:#16a34a"></i> ${counts.views} views</span>
                             <span>•</span>
-                            <span id="dl-count-a-${ass.id}"><i class="fa-solid fa-cloud-arrow-down" style="color:#16a34a"></i> ${counts.downloads} downloads</span>
+                            <span id="dl-count-a-${safeAssId}"><i class="fa-solid fa-cloud-arrow-down" style="color:#16a34a"></i> ${counts.downloads} downloads</span>
                         </div>
                     </div>
                 </div>
@@ -1227,7 +1237,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <!-- Action Toolbar -->
                     <div class="action-toolbar">
                         ${isAdminMode ? `
-                            <button class="action-btn admin-upload-solution-btn" data-id="${ass.id}" data-chapter="${ass.chapterId}" style="background:#16a34a; color:#ffffff; font-weight:600;">
+                            <button class="action-btn admin-upload-solution-btn" data-id="${safeAssId}" data-chapter="${safeChapterId}" style="background:#16a34a; color:#ffffff; font-weight:600;">
                                 <i class="fa-solid fa-cloud-arrow-up"></i> Upload Solution PDF
                             </button>
                         ` : `
@@ -1235,7 +1245,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 <i class="fa-solid fa-clock"></i> Solution Pending
                             </button>
                         `}
-                        <button class="action-btn comment-btn" data-id="${ass.id}" data-title="${escapeHtml(ass.title)}">
+                        <button class="action-btn comment-btn" data-id="${safeAssId}" data-title="${escapeHtml(ass.title)}">
                             <i class="fa-solid fa-comment-dots"></i> Comment (${comments.length})
                         </button>
                         ${adminDeleteBtnHtml}
@@ -1248,7 +1258,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <!-- LEFT BOX: QUESTION BOX -->
                     <div class="qa-box question-box">
                         <div class="qa-top-bar">
-                            <span class="tag-badge">ASSIGNMENT ${ass.num} • ${unitTag} QUESTION</span>
+                            <span class="tag-badge">ASSIGNMENT ${safeAssNum} • ${safeUnitTag} QUESTION</span>
                             <div class="file-title-bar" title="${escapeHtml(ass.title)}">${escapeHtml(ass.title)}</div>
                         </div>
 
@@ -1257,13 +1267,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                             <div class="pdf-header-controls">
                                 <span><i class="fa-solid fa-file-pdf" style="color:#38bdf8"></i> Question Document Preview</span>
                                 <div class="pdf-controls-group">
-                                    <button class="pdf-control-btn view-pdf-btn" data-file="${escapeHtml(ass.questionFile)}" data-id="${ass.id}" data-type="question">
+                                    <button class="pdf-control-btn view-pdf-btn" data-file="${escapeHtml(ass.questionFile)}" data-id="${safeAssId}" data-type="question">
                                         <i class="fa-solid fa-expand"></i> Full View
                                     </button>
                                 </div>
                             </div>
                             <div class="pdf-body-content">
-                                ${ass.questionPreview}
+                                ${sanitizePreviewHtml(ass.questionPreview)}
                             </div>
                         </div>
 
@@ -1274,20 +1284,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                         <!-- Action Toolbar -->
                         <div class="action-toolbar">
-                            <button class="action-btn download-btn" data-id="${ass.id}" data-file="${escapeHtml(ass.questionFile)}" data-type="question">
+                            <button class="action-btn download-btn" data-id="${safeAssId}" data-file="${escapeHtml(ass.questionFile)}" data-type="question">
                                 <i class="fa-solid fa-download"></i> Download
                             </button>
-                            <button class="action-btn comment-btn" data-id="${ass.id}" data-title="${escapeHtml(ass.title)}">
+                            <button class="action-btn comment-btn" data-id="${safeAssId}" data-title="${escapeHtml(ass.title)}">
                                 <i class="fa-solid fa-comment-dots"></i> Comment (${comments.length})
                             </button>
-                            <button class="action-btn share-btn" data-id="${ass.id}">
+                            <button class="action-btn share-btn" data-id="${safeAssId}">
                                 <i class="fa-solid fa-share-nodes"></i> Share
                             </button>
                             ${adminDeleteBtnHtml}
                             <div class="count-badge">
                                 <span><i class="fa-solid fa-eye" style="color:#0284c7"></i> ${counts.views} views</span>
                                 <span>•</span>
-                                <span id="dl-count-q-${ass.id}"><i class="fa-solid fa-cloud-arrow-down" style="color:#2563eb"></i> ${counts.downloads} downloads</span>
+                                <span id="dl-count-q-${safeAssId}"><i class="fa-solid fa-cloud-arrow-down" style="color:#2563eb"></i> ${counts.downloads} downloads</span>
                             </div>
                         </div>
                     </div>
@@ -1536,22 +1546,24 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 if (assObj && ((type === 'question' && assObj.questionDataUrl) || (type === 'answer' && assObj.answerDataUrl))) {
                     const dataUrl = type === 'question' ? assObj.questionDataUrl : assObj.answerDataUrl;
-                    const previewHtml = `
+                    const safeDataUrl = safeMediaUrl(dataUrl);
+                    const safeFile = escapeHtml(fileName);
+                    const previewHtml = safeDataUrl ? `
                         <div class="full-view-pdf-wrapper">
-                            <object data="${dataUrl}" type="application/pdf" width="100%" height="600px">
+                            <object data="${escapeHtml(safeDataUrl)}" type="application/pdf" width="100%" height="600px">
                                 <div style="text-align:center; padding:2rem;">
-                                    <p>PDF preview loaded. <a href="${dataUrl}" download="${fileName}" class="download-action" style="padding:6px 14px; border-radius:6px; background:#2563eb; color:white; text-decoration:none;">Click here to download PDF</a></p>
+                                    <p>PDF preview loaded. <a href="${escapeHtml(safeDataUrl)}" download="${safeFile}" class="download-action" style="padding:6px 14px; border-radius:6px; background:#2563eb; color:white; text-decoration:none;">Click here to download PDF</a></p>
                                 </div>
                             </object>
                         </div>
-                    `;
-                    openFullView(fileName, previewHtml, dataUrl);
+                    ` : `<p>Invalid or unsafe document URL.</p>`;
+                    openFullView(fileName, previewHtml, safeDataUrl);
                     return;
                 }
 
                 const previewBox = btn.closest('.pdf-preview-box');
                 const bodyContent = previewBox ? previewBox.querySelector('.pdf-body-content') : null;
-                const contentHtml = bodyContent ? `<div class="full-view-text-wrapper">${bodyContent.innerHTML}</div>` : `<p>Viewing ${fileName}</p>`;
+                const contentHtml = bodyContent ? `<div class="full-view-text-wrapper">${sanitizePreviewHtml(bodyContent.innerHTML)}</div>` : `<p>Viewing ${escapeHtml(fileName)}</p>`;
                 openFullView(fileName, contentHtml);
             });
         });
@@ -1972,6 +1984,36 @@ function escapeHtml(str) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#039;");
+}
+
+function safeMediaUrl(url) {
+    const val = String(url || '').trim();
+    if (!val) return '';
+    if (/^https?:\/\//i.test(val) || /^blob:/i.test(val)) return val;
+    if (/^data:(application\/pdf|image\/(png|jpeg|jpg|webp));base64,/i.test(val)) return val;
+    return '';
+}
+
+function sanitizePreviewHtml(html) {
+    if (!html) return '';
+    try {
+        const doc = new DOMParser().parseFromString(String(html), 'text/html');
+        doc.querySelectorAll('script, iframe, object, embed, svg, style, link, meta, base, form').forEach(el => el.remove());
+        doc.querySelectorAll('*').forEach(el => {
+            Array.from(el.attributes).forEach(attr => {
+                const name = attr.name.toLowerCase();
+                const val = String(attr.value || '').trim();
+                if (name.startsWith('on') || name === 'srcdoc') {
+                    el.removeAttribute(attr.name);
+                } else if ((name === 'href' || name === 'src') && !safeMediaUrl(val)) {
+                    el.removeAttribute(attr.name);
+                }
+            });
+        });
+        return doc.body ? doc.body.innerHTML : '';
+    } catch {
+        return escapeHtml(String(html));
+    }
 }
 
 // Initial Load & Realtime Sync (Instant local render + background cloud sync)
