@@ -658,33 +658,66 @@ class NavigationManager {
         const isResEnabled = (val) => val !== false && val !== 'false' && val !== 0 && val !== '0' && val !== undefined;
 
         if (notesLink) {
+            notesLink.style.display = 'inline-flex';
             if (isResEnabled(res.notes)) {
-                notesLink.style.display = 'inline-flex';
                 notesLink.href = this.getNotesUrl(subjectKey);
+                notesLink.classList.remove('disabled');
+                notesLink.removeAttribute('aria-disabled');
+                notesLink.style.opacity = '';
+                notesLink.style.pointerEvents = '';
+                notesLink.title = 'Study Notes';
                 if (activeTab === 'notes') notesLink.classList.add('active');
                 else notesLink.classList.remove('active');
             } else {
-                notesLink.style.display = 'none';
+                notesLink.href = '#';
+                notesLink.classList.remove('active');
+                notesLink.classList.add('disabled');
+                notesLink.setAttribute('aria-disabled', 'true');
+                notesLink.style.opacity = '0.55';
+                notesLink.style.pointerEvents = 'none';
+                notesLink.title = 'Study Notes coming soon';
             }
         }
         if (qbLink) {
+            qbLink.style.display = 'inline-flex';
             if (isResEnabled(res.qb)) {
-                qbLink.style.display = 'inline-flex';
                 qbLink.href = this.getQuestionBankUrl(subjectKey);
+                qbLink.classList.remove('disabled');
+                qbLink.removeAttribute('aria-disabled');
+                qbLink.style.opacity = '';
+                qbLink.style.pointerEvents = '';
+                qbLink.title = 'Question Banks';
                 if (activeTab === 'qb') qbLink.classList.add('active');
                 else qbLink.classList.remove('active');
             } else {
-                qbLink.style.display = 'none';
+                qbLink.href = '#';
+                qbLink.classList.remove('active');
+                qbLink.classList.add('disabled');
+                qbLink.setAttribute('aria-disabled', 'true');
+                qbLink.style.opacity = '0.55';
+                qbLink.style.pointerEvents = 'none';
+                qbLink.title = 'Question Banks coming soon';
             }
         }
         if (assLink) {
+            assLink.style.display = 'inline-flex';
             if (isResEnabled(res.assignments)) {
-                assLink.style.display = 'inline-flex';
                 assLink.href = this.getAssignmentsUrl(subjectKey);
+                assLink.classList.remove('disabled');
+                assLink.removeAttribute('aria-disabled');
+                assLink.style.opacity = '';
+                assLink.style.pointerEvents = '';
+                assLink.title = 'Assignments';
                 if (activeTab === 'assignments') assLink.classList.add('active');
                 else assLink.classList.remove('active');
             } else {
-                assLink.style.display = 'none';
+                assLink.href = '#';
+                assLink.classList.remove('active');
+                assLink.classList.add('disabled');
+                assLink.setAttribute('aria-disabled', 'true');
+                assLink.style.opacity = '0.55';
+                assLink.style.pointerEvents = 'none';
+                assLink.title = 'Assignments coming soon';
             }
         }
         if (backBtn && backBtn.tagName === 'A') {

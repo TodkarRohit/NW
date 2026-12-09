@@ -49,6 +49,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const isQB = resourceType === 'qb';
     const isAss = resourceType === 'assignments';
 
+    if (isAss && !isInvalidType && rawSubjectParam) {
+        window.location.replace(`../assignments/assignments.html?subject=${encodeURIComponent(rawSubjectParam)}`);
+        return;
+    }
+
     // Helper function to check if logged in user is Admin
     function checkIsAdmin() {
         if (typeof window.checkIsAdmin === 'function') {
@@ -407,7 +412,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; width: 100%;">
                         <span class="chapter-item-title" style="flex:1; text-align:left;">${escapeHTML(item.title || item.name || '')}</span>
                         <div style="display:flex; align-items:center; gap:4px;">
-                            ${hasDoc ? `<span style="font-size: 0.7rem; background: #dcfce7; color: #15803d; padding: 2px 6px; border-radius: 4px; font-weight: 700; white-space: nowrap;">Uploaded</span>` : ''}
+                            ${hasDoc ? `<span style="font-size: 0.7rem; background: #dcfce7; color: #15803d; padding: 2px 6px; border-radius: 4px; font-weight: 700; white-space: nowrap;">PDF</span>` : `<span style="font-size: 0.68rem; background: rgba(148, 163, 184, 0.18); color: #64748b; padding: 2px 6px; border-radius: 4px; font-weight: 600; white-space: nowrap;">Coming soon</span>`}
                             ${isAdminMode ? `
                                 <button type="button" class="edit-unit-btn" data-index="${index}" style="background:transparent; border:none; color:#0ea5e9; cursor:pointer; padding:2px;" title="Edit Unit"><i class="fa-solid fa-pen-to-square"></i></button>
                                 <button type="button" class="delete-unit-btn" data-index="${index}" style="background:transparent; border:none; color:#ef4444; cursor:pointer; padding:2px;" title="Delete Unit"><i class="fa-solid fa-trash"></i></button>
@@ -803,12 +808,11 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (isQB) {
             // Built-in Question Bank Empty View
             itemUploadStatus.className = "status-indicator";
-            statusText.textContent = currentQBView === 'questions' ? "No Question Paper PDF" : "No Answer Key PDF";
+            statusText.textContent = currentQBView === 'questions' ? "Coming soon — No Question Paper PDF yet" : "Coming soon — No Answer Key PDF yet";
 
             const isAdminMode = checkIsAdmin();
             
             const safeItemTitle = escapeHTML(currentItem.title);
-            const safeItemLabel = escapeHTML(currentItem.name || currentItem.title);
             const safeSubjTitle = escapeHTML(subjectData.title);
             const safeSubjSem = escapeHTML(subjectData.semester);
 
@@ -823,9 +827,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                     <div class="paper-section" style="text-align: center; padding: 2.5rem 1rem;">
                         <div style="font-size: 2.5rem; color: var(--text-muted); margin-bottom: 0.75rem;">📄</div>
-                        <h4 style="margin-bottom: 0.5rem; color: var(--text-dark);">No ${currentQBView === 'questions' ? 'Question Paper' : 'Answer Key'} PDF Uploaded Yet</h4>
+                        <h4 style="margin-bottom: 0.5rem; color: var(--text-dark);">Coming Soon — No ${currentQBView === 'questions' ? 'Question Paper' : 'Answer Key'} PDF Yet</h4>
                         <p style="color: var(--text-muted); font-size: 0.9rem; max-width: 450px; margin: 0 auto 1.5rem;">
-                            ${isAdminMode ? `Upload your ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF file for ${safeItemTitle} to display it here.` : `The administrator has not uploaded a ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF for this unit yet.`}
+                            ${isAdminMode ? `Upload your ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF file for ${safeItemTitle} to display it here.` : `No ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF has been uploaded for this unit yet.`}
                         </p>
                         ${isAdminMode ? `
                         <button type="button" class="upload-action-pill" id="stripUploadBtn" style="display: inline-flex; gap: 0.5rem; align-items: center;">
@@ -839,31 +843,19 @@ document.addEventListener('DOMContentLoaded', () => {
             notesDocument.innerHTML = `
                 ${qbTabBarHTML}
                 ${paperViewHTML}
-
-                <div class="document-outline-card">
-                    <h4>📋 Question Bank Details</h4>
-                    <div class="outline-sections-grid">
-                        <div class="outline-item"><span class="outline-item-num">01</span> ${safeItemLabel}</div>
-                        <div class="outline-item"><span class="outline-item-num">02</span> Subject: ${safeSubjTitle}</div>
-                        <div class="outline-item"><span class="outline-item-num">03</span> Semester: ${safeSubjSem}</div>
-                        <div class="outline-item"><span class="outline-item-num">04</span> Active Tab: ${escapeHTML(currentQBView.toUpperCase())}</div>
-                    </div>
-                </div>
             `;
 
             const stripBtn = document.getElementById('stripUploadBtn');
             if (stripBtn) stripBtn.addEventListener('click', () => openQbUploadModal(currentQBView));
 
         } else {
-            // Clean Upload / Outline Blueprint Structure for Study Notes
+            // Clean Coming Soon Structure for Study Notes
             itemUploadStatus.className = "status-indicator";
-            statusText.textContent = "No Notes PDF";
+            statusText.textContent = "Coming soon — No PDF yet";
             const isAdminMode = checkIsAdmin();
 
             const safeItemTitle = escapeHTML(currentItem.title);
-            const safeItemLabel = escapeHTML(currentItem.name || currentItem.title);
             const safeSubjTitle = escapeHTML(subjectData.title);
-            const safeSubjSem = escapeHTML(subjectData.semester);
             const safeTypeLabel = escapeHTML(typeLabel);
 
             notesDocument.innerHTML = `
@@ -888,20 +880,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 ` : `
                 <div class="upload-dropzone" style="background: var(--bg-surface); border-style: dashed; padding: 25px; text-align: center;">
                     <div style="font-size: 2.5rem; color: var(--text-muted); margin-bottom: 0.75rem;">📚</div>
-                    <h3 style="color: var(--text-main); margin-bottom: 0.5rem;">No Study Notes PDF Uploaded</h3>
-                    <p style="color: var(--text-muted);">The administrator has not uploaded a study notes PDF for this unit yet.</p>
+                    <h3 style="color: var(--text-main); margin-bottom: 0.5rem;">Coming Soon — No PDF Uploaded Yet</h3>
+                    <p style="color: var(--text-muted);">No ${safeTypeLabel.toLowerCase()} PDF has been uploaded for this chapter yet.</p>
                 </div>
                 `}
-                <!-- Structured Outline Layout -->
-                <div class="document-outline-card">
-                    <h4>📋 Chapter Details</h4>
-                    <div class="outline-sections-grid">
-                        <div class="outline-item"><span class="outline-item-num">01</span> ${safeItemLabel}</div>
-                        <div class="outline-item"><span class="outline-item-num">02</span> Subject: ${safeSubjTitle}</div>
-                        <div class="outline-item"><span class="outline-item-num">03</span> Semester: ${safeSubjSem}</div>
-                        <div class="outline-item"><span class="outline-item-num">04</span> Status: Ready for Upload</div>
-                    </div>
-                </div>
             `;
 
             // Dropzone Click & Drag Events
@@ -1230,115 +1212,59 @@ document.addEventListener('DOMContentLoaded', () => {
     const downloadBtnText = document.getElementById('downloadBtnText');
 
     function updateDownloadBtnUI() {
-        if (!downloadBtnText) return;
-        if (isQB) {
-            if (currentQBView === 'questions') {
-                downloadBtnText.textContent = "Download Question PDF";
+        const currentItem = items && items[activeIndex];
+        const storageKey = currentItem ? getStorageKey(activeIndex, isQB ? currentQBView : null) : null;
+        const hasPdf = Boolean(!isSubjectNotFound && !isInvalidType && storageKey && localStorage.getItem(storageKey));
+
+        if (downloadBtnText) {
+            if (isQB) {
+                downloadBtnText.textContent = currentQBView === 'questions' ? "Download Question PDF" : "Download Answer PDF";
+            } else if (isAss) {
+                downloadBtnText.textContent = "Download Assignment PDF";
             } else {
-                downloadBtnText.textContent = "Download Answer PDF";
+                downloadBtnText.textContent = "Download Notes PDF";
             }
-        } else {
-            downloadBtnText.textContent = "Download Notes PDF";
+        }
+        if (downloadFileBtn) {
+            downloadFileBtn.disabled = !hasPdf;
+            downloadFileBtn.style.opacity = hasPdf ? '1' : '0.5';
+            downloadFileBtn.style.cursor = hasPdf ? 'pointer' : 'not-allowed';
+            downloadFileBtn.title = hasPdf ? 'Download active PDF file' : 'Coming soon — No PDF available yet';
+        }
+        if (printBtn) {
+            printBtn.disabled = !hasPdf;
+            printBtn.style.opacity = hasPdf ? '1' : '0.5';
+            printBtn.style.cursor = hasPdf ? 'pointer' : 'not-allowed';
+            printBtn.title = hasPdf ? 'Print this document' : 'No PDF available to print';
         }
         updateUploadBtnUI();
     }
 
     function handleDownloadActiveFile() {
         const currentItem = items[activeIndex];
-        if (!currentItem) return;
+        if (!currentItem || isSubjectNotFound || isInvalidType) return;
 
         const storageKey = getStorageKey(activeIndex, isQB ? currentQBView : null);
         const storedDocJSON = localStorage.getItem(storageKey);
 
-        if (storedDocJSON) {
-            // Download user-uploaded custom file
-            const docData = JSON.parse(storedDocJSON);
-            const a = document.createElement('a');
-            a.href = docData.data;
-            a.download = docData.name;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            showToast(`Downloading ${docData.name}...`);
-        } else {
-            // Generate & download document file for built-in Question/Answer/Notes
-            let fileTitle = "";
-            let contentText = "";
-
-            if (isQB) {
-                if (currentQBView === 'questions') {
-                    fileTitle = `${currentItem.title}_Questions.txt`;
-                    contentText = `========================================================================\n` +
-                                  `${subjectData.title} - QUESTION PAPER\n` +
-                                  `${currentItem.title}\n` +
-                                  `Semester: ${subjectData.semester} | Time: 2 Hours | Max Marks: 50\n` +
-                                  `========================================================================\n\n` +
-                                  `SECTION A: Short Answer Questions (20 Marks)\n` +
-                                  `------------------------------------------------------------------------\n` +
-                                  `Q1. Define ${currentItem.name || 'key concepts'}. Explain memory representation and structural operations with algorithm complexity.\n\n` +
-                                  `Q2. Differentiate between linear and non-linear memory allocation with suitable C++ examples.\n\n\n` +
-                                  `SECTION B: Long Answer Questions & Applications (30 Marks)\n` +
-                                  `------------------------------------------------------------------------\n` +
-                                  `Q3. Write a complete C++ class implementation to solve real-world problem statement for ${currentItem.name || 'the given topic'}. Include constructors, destructors, and member functions.\n\n` +
-                                  `Q4. Analyze best-case, average-case, and worst-case time complexities with step-by-step trace diagrams.\n\n` +
-                                  `========================================================================\n` +
-                                  `Engineering Notes Hub - Built for NMIET Students\n` +
-                                  `========================================================================\n`;
-                } else {
-                    fileTitle = `${currentItem.title}_Model_Solutions.txt`;
-                    contentText = `========================================================================\n` +
-                                  `${subjectData.title} - MODEL SOLUTIONS & ANSWER KEY\n` +
-                                  `${currentItem.title}\n` +
-                                  `Semester: ${subjectData.semester} | Official Answer Key\n` +
-                                  `========================================================================\n\n` +
-                                  `SOLUTION Q1:\n` +
-                                  `------------------------------------------------------------------------\n` +
-                                  `Explanation: ${currentItem.name || 'Concept'} allows structured memory management.\n` +
-                                  `Time Complexity: O(1) for direct lookup, O(N) for sequential traversal.\n\n` +
-                                  `C++ Code Implementation:\n` +
-                                  `#include <iostream>\n` +
-                                  `using namespace std;\n\n` +
-                                  `int main() {\n` +
-                                  `    cout << "Solution for ${currentItem.name || 'Question 1'}" << endl;\n` +
-                                  `    return 0;\n` +
-                                  `}\n\n\n` +
-                                  `SOLUTION Q2:\n` +
-                                  `------------------------------------------------------------------------\n` +
-                                  `Comparison: Contiguous memory allocation vs node-based dynamic references.\n` +
-                                  `Dynamic allocation avoids fixed memory limits but introduces pointer overhead.\n\n` +
-                                  `========================================================================\n` +
-                                  `Engineering Notes Hub - Built for NMIET Students\n` +
-                                  `========================================================================\n`;
-                }
-            } else {
-                fileTitle = `${currentItem.title}_Study_Notes.txt`;
-                contentText = `========================================================================\n` +
-                              `${subjectData.title} - STUDY NOTES\n` +
-                              `${currentItem.title}\n` +
-                              `Semester: ${subjectData.semester}\n` +
-                              `========================================================================\n\n` +
-                              `MODULE OVERVIEW:\n` +
-                              `${currentItem.name || currentItem.title}\n\n` +
-                              `KEY TOPICS & STUDY GUIDELINES:\n` +
-                              `1. Fundamentals & Core Architecture\n` +
-                              `2. Standard Operating Principles & Methods\n` +
-                              `3. Code Implementation & Real-World Examples\n\n` +
-                              `========================================================================\n` +
-                              `Engineering Notes Hub - Built for NMIET Students\n` +
-                              `========================================================================\n`;
-            }
-
-            const blob = new Blob([contentText], { type: 'text/plain;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = fileTitle;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            showToast(`Downloading ${fileTitle}...`);
+        if (!storedDocJSON) {
+            showToast('No PDF uploaded for this unit yet.', true);
+            return;
         }
+
+        const docData = JSON.parse(storedDocJSON);
+        const safeHref = safeMediaUrl(docData.data);
+        if (!safeHref) {
+            showToast('Document URL is invalid or unavailable.', true);
+            return;
+        }
+        const a = document.createElement('a');
+        a.href = safeHref;
+        a.download = docData.name || 'document.pdf';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast(`Downloading ${docData.name || 'PDF'}...`);
     }
 
     if (downloadFileBtn) {
@@ -1412,6 +1338,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 10. Print Control
     printBtn.addEventListener('click', () => {
+        const storageKey = getStorageKey(activeIndex, isQB ? currentQBView : null);
+        if (!localStorage.getItem(storageKey)) {
+            showToast('No PDF available to print.', true);
+            return;
+        }
         window.print();
     });
 

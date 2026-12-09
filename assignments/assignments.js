@@ -1431,7 +1431,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const allAss = getCombinedAssignments(subjectKey);
                 const assObj = allAss.find(a => a.id === assId);
 
-                if (assObj) {
+                const safeUrl = safeMediaUrl(type === 'question' ? assObj?.questionDataUrl : assObj?.answerDataUrl);
+                if (assObj && safeUrl) {
                     const counts = getStoredCounts(assId, assObj.views, assObj.downloads);
                     counts.downloads += 1;
                     saveStoredCounts(assId, counts);
@@ -1441,25 +1442,17 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (qBadge) qBadge.innerHTML = `<i class="fa-solid fa-cloud-arrow-down" style="color:#2563eb"></i> ${counts.downloads} downloads`;
                     if (aBadge) aBadge.innerHTML = `<i class="fa-solid fa-cloud-arrow-down" style="color:#16a34a"></i> ${counts.downloads} downloads`;
 
-                    if (type === 'question' && assObj.questionDataUrl) {
-                        const link = document.createElement('a');
-                        link.href = assObj.questionDataUrl;
-                        link.download = fileName;
-                        link.click();
-                        showToast(`Downloading ${fileName}...`);
-                        return;
-                    } else if (type === 'answer' && assObj.answerDataUrl) {
-                        const link = document.createElement('a');
-                        link.href = assObj.answerDataUrl;
-                        link.download = fileName;
-                        link.click();
-                        showToast(`Downloading ${fileName}...`);
-                        return;
-                    }
+                    const link = document.createElement('a');
+                    link.href = safeUrl;
+                    link.download = fileName || 'assignment.pdf';
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    showToast(`Downloading ${fileName}...`);
+                    return;
                 }
 
-                triggerBlobDownload(fileName);
-                showToast(`Downloading ${fileName}...`);
+                showToast('No PDF uploaded for this assignment yet.', true);
             });
         });
 
@@ -1602,28 +1595,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     if (fullViewDownloadBtn) {
         fullViewDownloadBtn.addEventListener('click', () => {
-            if (activeFullViewDataUrl) {
+            const safeUrl = safeMediaUrl(activeFullViewDataUrl);
+            if (safeUrl) {
                 const link = document.createElement('a');
-                link.href = activeFullViewDataUrl;
+                link.href = safeUrl;
                 link.download = activeFullViewFile || 'assignment.pdf';
+                document.body.appendChild(link);
                 link.click();
+                document.body.removeChild(link);
                 showToast(`Downloading ${activeFullViewFile}...`);
-            } else if (activeFullViewFile) {
-                triggerBlobDownload(activeFullViewFile);
-                showToast(`Downloading ${activeFullViewFile}...`);
+            } else {
+                showToast('No PDF available for download.', true);
             }
         });
-    }
-
-    function triggerBlobDownload(filename) {
-        const dummyContent = `%PDF-1.4\n1 0 obj\n<< /Title (${filename}) /Author (NMIET Hub) >>\nendobj\n... [Sample PDF Content for ${filename}] ...`;
-        const blob = new Blob([dummyContent], { type: 'application/pdf' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
     }
 
     function fileToDataUrl(file) {

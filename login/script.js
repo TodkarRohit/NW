@@ -365,6 +365,12 @@ class SubjectCard {
                     <i class="fa-solid fa-book-open"></i> Study Notes
                 </a>
             `;
+        } else {
+            resourceLinksHTML += `
+                <button type="button" class="btn btn-notes btn-coming-soon" disabled title="Study Notes coming soon" style="opacity: 0.55; cursor: not-allowed;">
+                    <i class="fa-solid fa-book-open"></i> Study Notes (Coming soon)
+                </button>
+            `;
         }
         if (isQbEnabled) {
             resourceLinksHTML += `
@@ -372,12 +378,24 @@ class SubjectCard {
                     <i class="fa-solid fa-circle-question"></i> Question Banks
                 </a>
             `;
+        } else {
+            resourceLinksHTML += `
+                <button type="button" class="btn btn-qb btn-coming-soon" disabled title="Question Banks coming soon" style="opacity: 0.55; cursor: not-allowed;">
+                    <i class="fa-solid fa-circle-question"></i> Question Banks (Coming soon)
+                </button>
+            `;
         }
         if (isAssEnabled) {
             resourceLinksHTML += `
                 <a href="${escapeHTML(assUrl)}" class="btn btn-assignments">
                     <i class="fa-solid fa-folder-open"></i> Assignments
                 </a>
+            `;
+        } else {
+            resourceLinksHTML += `
+                <button type="button" class="btn btn-assignments btn-coming-soon" disabled title="Assignments coming soon" style="opacity: 0.55; cursor: not-allowed;">
+                    <i class="fa-solid fa-folder-open"></i> Assignments (Coming soon)
+                </button>
             `;
         }
 
