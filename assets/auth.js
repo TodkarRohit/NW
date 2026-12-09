@@ -107,6 +107,7 @@
             localStorage.removeItem(TOKEN_KEY);
             localStorage.removeItem(USER_KEY);
             localStorage.removeItem('isAdminMode');
+            localStorage.setItem('user_branch', 'ALL');
             this.updateHeaderUI();
         }
 

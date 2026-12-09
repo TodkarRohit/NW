@@ -119,7 +119,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     class BranchManager {
         getActiveBranch() {
             const activeItem = document.querySelector('.branch-item.active');
-            return activeItem ? activeItem.dataset.branch : (localStorage.getItem('user_branch') || 'CE');
+            return activeItem ? activeItem.dataset.branch : (localStorage.getItem('user_branch') || 'ALL');
         }
 
         renderSidebar() {
@@ -130,20 +130,23 @@ document.addEventListener('DOMContentLoaded', async () => {
                 ? window.getAvailableBranches() 
                 : [{ code: 'CE', name: 'CE' }, { code: 'CSE', name: 'CSE' }, { code: 'IT', name: 'IT' }, { code: 'ECE', name: 'ECE' }, { code: 'AIDS', name: 'AI DS' }];
 
+            const allBranchOption = { code: 'ALL', name: 'All Branches', isAll: true };
+            const sidebarBranches = [allBranchOption, ...availableBranches.filter(b => b && b.code !== 'ALL')];
+
             let activeBranch = localStorage.getItem('user_branch');
-            if (!activeBranch || !availableBranches.some(b => b.code === activeBranch)) {
-                activeBranch = availableBranches[0] ? availableBranches[0].code : 'CE';
+            if (!activeBranch || !sidebarBranches.some(b => b.code === activeBranch)) {
+                activeBranch = 'ALL';
                 localStorage.setItem('user_branch', activeBranch);
             }
 
-            homeBranchList.innerHTML = availableBranches.map(b => {
+            homeBranchList.innerHTML = sidebarBranches.map(b => {
                 const safeCode = escapeHTML(b.code);
                 return `
                 <li style="position: relative; display: flex; align-items: center; justify-content: space-between;">
                     <a href="#" class="branch-item ${b.code === activeBranch ? 'active' : ''}" data-branch="${safeCode}" style="flex: 1;">
                         ${escapeHTML(b.name)}
                     </a>
-                    ${isAdmin ? `
+                    ${isAdmin && !b.isAll ? `
                         <div class="branch-admin-actions" style="display: flex; gap: 4px; padding-right: 6px;">
                             <button type="button" class="edit-branch-btn" data-code="${safeCode}" style="background: transparent; border: none; color: #0ea5e9; cursor: pointer; padding: 4px;" title="Edit Branch">
                                 <i class="fa-solid fa-pen-to-square"></i>
@@ -726,6 +729,37 @@ class SubjectCard {
 }
 window.SubjectCard = SubjectCard;
 
+    const SEARCH_ALIAS_GROUPS = [
+        ['dsa', 'ds', 'data structure', 'data structures', 'data structure and algorithm', 'data structures and algorithms'],
+        ['oop', 'oops', 'object oriented', 'object oriented programming'],
+        ['os', 'operating system', 'operating systems'],
+        ['coa', 'hardware', 'computer organization', 'computer architecture', 'computer hardware'],
+        ['maths', 'math', 'mathematics', 'engineering mathematics', 'computational mathematics', 'oe-1']
+    ];
+
+    function matchesSubjectSearch(subj, searchLower) {
+        const title = (subj.title || '').toLowerCase();
+        const sem = (subj.semester || '').toLowerCase();
+        const id = (subj.id || '').toLowerCase();
+        const code = (subj.code || '').toLowerCase();
+        const branchesStr = (Array.isArray(subj.branches) ? subj.branches.join(' ') : '').toLowerCase();
+
+        if (title.includes(searchLower) || sem.includes(searchLower) || id.includes(searchLower) || code.includes(searchLower) || branchesStr.includes(searchLower)) {
+            return true;
+        }
+
+        if (subj.chapters && subj.chapters.some(c => (c.title && c.title.toLowerCase().includes(searchLower)) || (c.name && c.name.toLowerCase().includes(searchLower)))) {
+            return true;
+        }
+
+        const subjectIdentity = `${id} ${code} ${title}`;
+        return SEARCH_ALIAS_GROUPS.some(group => {
+            const queryMatchesGroup = group.some(term => term === searchLower || (searchLower.length >= 2 && term.includes(searchLower)) || (term.length >= 2 && searchLower.includes(term)));
+            if (!queryMatchesGroup) return false;
+            return group.some(term => subjectIdentity.includes(term));
+        });
+    }
+
     // Dynamic Grid Renderer
     function renderSubjectsGrid(query = '') {
         if (!subjectsContainer) return;
@@ -752,27 +786,18 @@ window.SubjectCard = SubjectCard;
             }
         }
 
-        // Filter by branch
-        const branchSubjects = uniqueSubjects.filter(subj => {
-            const branches = subj.branches || ['ALL'];
-            return branches.includes('ALL') || branches.includes(activeBranch);
-        });
+        // Filter by branch ('ALL' shows every branch's subjects)
+        const branchSubjects = activeBranch === 'ALL'
+            ? uniqueSubjects
+            : uniqueSubjects.filter(subj => {
+                const branches = subj.branches || ['ALL'];
+                return branches.includes('ALL') || branches.includes(activeBranch);
+            });
 
         // Filter by search query
         let visibleSubjects = branchSubjects;
         if (searchLower.length > 0) {
-            visibleSubjects = branchSubjects.filter(subj => {
-                const titleMatch = (subj.title || '').toLowerCase().includes(searchLower);
-                const semMatch = (subj.semester || '').toLowerCase().includes(searchLower);
-                const idMatch = (subj.id || '').toLowerCase().includes(searchLower);
-
-                let chapterMatch = false;
-                if (subj.chapters) {
-                    chapterMatch = subj.chapters.some(c => (c.title && c.title.toLowerCase().includes(searchLower)) || (c.name && c.name.toLowerCase().includes(searchLower)));
-                }
-
-                return titleMatch || semMatch || idMatch || chapterMatch;
-            });
+            visibleSubjects = branchSubjects.filter(subj => matchesSubjectSearch(subj, searchLower));
         }
 
         // Search counter UI

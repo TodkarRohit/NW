@@ -38,8 +38,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 1. Parse URL Parameters
     const urlParams = new URLSearchParams(window.location.search);
-    let subjectKey = urlParams.get('subject') || 'dsa';
-    const rawResType = (urlParams.get('type') || 'notes').toLowerCase();
+    const rawSubjectParam = (urlParams.get('subject') || '').trim();
+    const hasTypeParam = urlParams.has('type');
+    const rawResType = (urlParams.get('type') || 'notes').trim().toLowerCase();
+    const VALID_TYPES = new Set(['notes', 'qb', 'question_bank', 'assignments', 'assignment']);
+    const isInvalidType = hasTypeParam && !VALID_TYPES.has(rawResType);
+
+    let subjectKey = rawSubjectParam;
     const resourceType = (rawResType === 'qb' || rawResType === 'question_bank') ? 'qb' : (rawResType === 'assignments' || rawResType === 'assignment' ? 'assignments' : 'notes');
     const isQB = resourceType === 'qb';
     const isAss = resourceType === 'assignments';
@@ -88,34 +93,31 @@ document.addEventListener('DOMContentLoaded', () => {
         window.loadCustomSubjectsIntoData();
     }
 
-    if (subjectKey === 'math') subjectKey = 'maths';
-    if (subjectKey === 'hardware') subjectKey = 'coa';
+    function resolveSubjectFromData(keyInput) {
+        if (!keyInput) return { key: '', data: null };
+        let k = String(keyInput).trim();
+        const lower = k.toLowerCase();
+        if (lower === 'math') k = 'maths';
+        if (lower === 'ds') k = 'dsa';
+        if (lower === 'coa') k = 'hardware';
 
-    const defaultSubjectTitles = {
-        'dsa': 'Data Structure and Algorithm(C++)',
-        'oop': 'Object Oriented Programming (Using C++)',
-        'maths': 'Engineering Mathematics',
-        'math': 'Engineering Mathematics',
-        'hardware': 'Computer Organization and Architecture',
-        'coa': 'Computer Organization and Architecture',
-        'os': 'Operating System'
-    };
-
-    // 2. Load Subject Data
-    let subjectData = subjectsData[subjectKey];
-    if (!subjectData) {
-        const foundKey = Object.keys(subjectsData).find(k => k.toLowerCase() === subjectKey.toLowerCase());
-        if (foundKey) {
-            subjectKey = foundKey;
-            subjectData = subjectsData[subjectKey];
-        }
+        if (subjectsData[k]) return { key: k, data: subjectsData[k] };
+        const foundKey = Object.keys(subjectsData).find(key => key.toLowerCase() === k.toLowerCase());
+        if (foundKey) return { key: foundKey, data: subjectsData[foundKey] };
+        if (lower === 'hardware' && subjectsData['coa']) return { key: 'coa', data: subjectsData['coa'] };
+        return { key: k, data: null };
     }
+
+    let resolved = resolveSubjectFromData(subjectKey);
+    if (resolved.key) subjectKey = resolved.key;
+    let subjectData = resolved.data;
+    let isSubjectNotFound = !rawSubjectParam || !subjectData;
+
     if (!subjectData) {
-        const resolvedTitle = defaultSubjectTitles[subjectKey.toLowerCase()] || (subjectKey ? subjectKey.toUpperCase() : 'Subject');
         subjectData = {
-            id: subjectKey,
-            title: resolvedTitle,
-            semester: 'Semester 2',
+            id: subjectKey || '',
+            title: isInvalidType ? 'Invalid Resource Type' : 'Subject Not Found',
+            semester: '',
             chapters: [],
             questionBanks: [],
             assignments: []
@@ -1646,15 +1648,63 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function renderInvalidRequestState() {
+        const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
+        const reasonTitle = isInvalidType ? 'Invalid Resource Type' : 'Subject Not Found';
+        const reasonText = isInvalidType
+            ? `The requested resource type "${escapeHTML(rawResType)}" is not valid.`
+            : (rawSubjectParam
+                ? `No subject matching "${escapeHTML(rawSubjectParam)}" was found.`
+                : 'No subject was specified in the URL.');
+
+        if (subjectHeading) subjectHeading.textContent = reasonTitle;
+        if (resourceTypeBadge) resourceTypeBadge.textContent = 'Not Found';
+        if (currentChapterName) currentChapterName.textContent = reasonTitle;
+        if (chapterCount) chapterCount.textContent = '0 Items';
+        if (chapterList) chapterList.innerHTML = '';
+        if (statusText) statusText.textContent = 'Unavailable';
+        if (downloadFileBtn) downloadFileBtn.style.display = 'none';
+        if (printBtn) printBtn.style.display = 'none';
+        document.title = `${reasonTitle} | Engineering Notes Hub`;
+
+        if (notesDocument) {
+            notesDocument.innerHTML = `
+                <div style="padding: 4rem 2rem; text-align: center; color: var(--text-muted);">
+                    <i class="fa-solid fa-circle-exclamation" style="font-size: 3.5rem; color: #f59e0b; margin-bottom: 1rem;"></i>
+                    <h2 style="margin-bottom: 0.75rem; color: var(--text-dark);">${reasonTitle}</h2>
+                    <p style="margin-bottom: 1.75rem; max-width: 460px; margin-left: auto; margin-right: auto;">${reasonText}</p>
+                    <a href="${escapeHTML(homeHref)}" class="upload-action-pill" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px;">
+                        <i class="fa-solid fa-house"></i> Back to Homepage
+                    </a>
+                </div>
+            `;
+        }
+    }
+
     // Initial Load & Synchronous UI Render
     function refreshDataAndUI() {
         if (typeof window.loadCustomSubjectsIntoData === 'function') {
             window.loadCustomSubjectsIntoData();
         }
 
-        const currentSubject = subjectsData[subjectKey] || subjectData;
+        if (isInvalidType || !rawSubjectParam) {
+            renderInvalidRequestState();
+            return;
+        }
+
+        const refreshedResolved = resolveSubjectFromData(rawSubjectParam);
+        if (!refreshedResolved.data) {
+            isSubjectNotFound = true;
+            renderInvalidRequestState();
+            return;
+        }
+        isSubjectNotFound = false;
+        subjectKey = refreshedResolved.key;
+        subjectData = refreshedResolved.data;
+        const currentSubject = subjectData;
         if (subjectHeading && currentSubject) {
             subjectHeading.textContent = currentSubject.title;
+            document.title = `${currentSubject.title} - ${typeLabel} | Engineering Notes Hub`;
         }
 
         // Re-sync items from localStorage if custom items changed
@@ -1676,15 +1726,6 @@ document.addEventListener('DOMContentLoaded', () => {
         items.push(...JSON.parse(JSON.stringify(rawDefaults)));
         if (customItems.length > 0) {
             items.push(...customItems);
-        }
-
-        if (!items || items.length === 0) {
-            items.push(
-                { id: `${subjectKey}-u1`, title: "Unit 1: Fundamentals & Concepts", unit: "Unit 1", name: "Fundamentals & Concepts" },
-                { id: `${subjectKey}-u2`, title: "Unit 2: Core Architecture & Methods", unit: "Unit 2", name: "Core Architecture & Methods" },
-                { id: `${subjectKey}-u3`, title: "Unit 3: Advanced Operations", unit: "Unit 3", name: "Advanced Operations" },
-                { id: `${subjectKey}-u4`, title: "Unit 4: Applications & Implementation", unit: "Unit 4", name: "Applications & Implementation" }
-            );
         }
 
         items.forEach(item => {

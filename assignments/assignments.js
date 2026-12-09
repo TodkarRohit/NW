@@ -100,39 +100,36 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const urlParams = new URLSearchParams(window.location.search);
-    let subjectKey = urlParams.get('subject') || 'dsa';
+    const rawSubjectParam = (urlParams.get('subject') || '').trim();
+    let subjectKey = rawSubjectParam;
 
-    if (subjectKey === 'math') subjectKey = 'maths';
-    if (subjectKey === 'coa') subjectKey = 'hardware';
+    if (subjectKey.toLowerCase() === 'math') subjectKey = 'maths';
+    if (subjectKey.toLowerCase() === 'ds') subjectKey = 'dsa';
+    if (subjectKey.toLowerCase() === 'coa') subjectKey = 'hardware';
 
-    const defaultSubjectTitles = {
-        'dsa': 'Data Structure and Algorithm(C++)',
-        'oop': 'Object Oriented Programming (Using C++)',
-        'maths': 'Engineering Mathematics',
-        'math': 'Engineering Mathematics',
-        'hardware': 'Computer Organization and Architecture',
-        'coa': 'Computer Organization and Architecture',
-        'os': 'Operating System'
-    };
-
-    if (!defaultSubjectAssignments[subjectKey]) {
-        if (typeof subjectsData !== 'undefined' && subjectsData[subjectKey]) {
-            defaultSubjectAssignments[subjectKey] = {
-                title: subjectsData[subjectKey].title,
-                subtitle: (subjectsData[subjectKey].semester || 'Semester 2') + ' • NMIET',
-                assignments: []
-            };
-        } else {
-            const resolvedTitle = defaultSubjectTitles[subjectKey.toLowerCase()] || (subjectKey ? subjectKey.toUpperCase() : 'Subject');
-            defaultSubjectAssignments[subjectKey] = {
-                title: resolvedTitle,
-                subtitle: 'Semester 2 • NMIET',
-                assignments: []
-            };
+    function resolveAssignmentSubject() {
+        if (!rawSubjectParam) return null;
+        if (defaultSubjectAssignments[subjectKey]) return defaultSubjectAssignments[subjectKey];
+        if (typeof subjectsData !== 'undefined') {
+            const matched = subjectsData[subjectKey] || Object.values(subjectsData).find(s => s && s.id && s.id.toLowerCase() === subjectKey.toLowerCase());
+            if (matched) {
+                defaultSubjectAssignments[subjectKey] = {
+                    title: matched.title,
+                    subtitle: (matched.semester || 'Semester 2') + ' • NMIET',
+                    assignments: []
+                };
+                return defaultSubjectAssignments[subjectKey];
+            }
         }
+        return null;
     }
 
-    const currentSubject = defaultSubjectAssignments[subjectKey];
+    let currentSubject = resolveAssignmentSubject() || {
+        title: 'Subject Not Found',
+        subtitle: 'Engineering Notes Hub',
+        assignments: []
+    };
+    let isSubjectNotFound = !rawSubjectParam || !resolveAssignmentSubject();
 
     // Chapters from data.js
     let subjectChapters = [];
@@ -2016,9 +2013,37 @@ function sanitizePreviewHtml(html) {
     }
 }
 
+function renderAssignmentSubjectNotFound() {
+    const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
+    if (subjectTitleEl) subjectTitleEl.textContent = 'Subject Not Found';
+    if (subjectSubtitleEl) subjectSubtitleEl.textContent = 'Engineering Notes Hub';
+    if (totalChaptersBadge) totalChaptersBadge.textContent = '0 Units';
+    if (chapterNavPills) chapterNavPills.innerHTML = '';
+    document.title = 'Subject Not Found | Engineering Notes Hub';
+
+    const assignmentsListEl = document.getElementById('assignmentsList');
+    if (assignmentsListEl) {
+        assignmentsListEl.innerHTML = `
+            <div class="no-assignments-card" style="text-align:center; padding:3rem 1.5rem;">
+                <i class="fa-solid fa-circle-exclamation" style="font-size:3rem; color:#f59e0b; margin-bottom:1rem;"></i>
+                <h3>Subject Not Found</h3>
+                <p style="margin-bottom:1.5rem;">${rawSubjectParam ? `No subject matching "${escapeHtml(rawSubjectParam)}" was found.` : 'No subject was specified in the URL.'}</p>
+                <a href="${escapeHtml(homeHref)}" class="action-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:8px; background:#2563eb; color:#fff; padding:10px 18px; border-radius:8px;">
+                    <i class="fa-solid fa-house"></i> Back to Homepage
+                </a>
+            </div>
+        `;
+    }
+}
+
 // Initial Load & Realtime Sync (Instant local render + background cloud sync)
 async function initAssignmentsPage() {
     updateAdminUI();
+    if (!rawSubjectParam) {
+        renderAssignmentSubjectNotFound();
+        return;
+    }
+
     const assignmentsListEl = document.getElementById('assignmentsList');
     const loadingHTML = (window.LoadingContentManager && typeof window.LoadingContentManager.getLoadingSpinnerHTML === 'function')
         ? window.LoadingContentManager.getLoadingSpinnerHTML('Loading latest assignments from Supabase...')
@@ -2028,8 +2053,10 @@ async function initAssignmentsPage() {
         assignmentsListEl.innerHTML = loadingHTML;
     }
 
-    renderChapterNav();
-    renderAssignments(searchInput ? searchInput.value : '');
+    if (!isSubjectNotFound) {
+        renderChapterNav();
+        renderAssignments(searchInput ? searchInput.value : '');
+    }
 
     if (window.supabaseRealtime && window.supabaseRealtime.pullLatest) {
         try {
@@ -2038,6 +2065,25 @@ async function initAssignmentsPage() {
             console.warn('Initial assignment storage pull:', e);
         }
     }
+
+    if (typeof window.loadCustomSubjectsIntoData === 'function') {
+        window.loadCustomSubjectsIntoData();
+    }
+    const resolvedAfterPull = resolveAssignmentSubject();
+    if (!resolvedAfterPull) {
+        isSubjectNotFound = true;
+        renderAssignmentSubjectNotFound();
+        return;
+    }
+    isSubjectNotFound = false;
+    currentSubject = resolvedAfterPull;
+    if (subjectTitleEl) subjectTitleEl.textContent = currentSubject.title;
+    if (subjectSubtitleEl) subjectSubtitleEl.textContent = currentSubject.subtitle;
+    if (typeof subjectsData !== 'undefined' && subjectsData[subjectKey] && subjectsData[subjectKey].chapters) {
+        subjectChapters = subjectsData[subjectKey].chapters;
+        if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
+    }
+    document.title = `${currentSubject.title} - Assignments | Engineering Notes Hub`;
 
     try {
         await fetchAssignments();
