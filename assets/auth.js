@@ -34,73 +34,23 @@
  */
 
 (function () {
-    // SUPABASE CONFIGURATION - PASTE YOUR URL AND ANON KEY HERE
-    const SUPABASE_URL = 'https://qkasthiyysuussaxtkzi.supabase.co';
-    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrYXN0aGl5eXN1dXNzYXh0a3ppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgzNjA2MDgsImV4cCI6MjEwMzkzNjYwOH0.Plte859APDo38ybU9vhCqxfHGpq4Idzxj7HCX5aXjvA';
-
-    // Initialize Supabase Client safely
-    function getSupabaseClient() {
-        if (window.supabaseClient) return window.supabaseClient;
-        if (typeof window.supabase !== 'undefined' && window.supabase.createClient) {
-            try {
-                window.supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-                return window.supabaseClient;
-            } catch (e) {
-                console.warn('Error initializing Supabase client:', e);
-            }
-        }
-        return null;
-    }
-
-    getSupabaseClient();
-
-    if (typeof window !== 'undefined' && !window.API_BASE_URL) {
-        if (window.location && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-            window.API_BASE_URL = 'http://localhost:5000';
-        } else {
-            window.API_BASE_URL = 'https://nw-o9m7.onrender.com';
-        }
-    }
-
-    function getApiUrl(endpoint) {
-        if (!endpoint) return '';
-        const cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
-        if (typeof window !== 'undefined' && window.API_BASE_URL) {
-            return window.API_BASE_URL.replace(/\/$/, '') + cleanEndpoint;
-        }
-        if (typeof window !== 'undefined' && window.location) {
-            const host = window.location.hostname;
-            if (host === 'localhost' || host === '127.0.0.1') {
-                return 'http://localhost:5000' + cleanEndpoint;
-            }
-        }
-        return 'https://nw-o9m7.onrender.com' + cleanEndpoint;
-    }
-    window.getApiUrl = getApiUrl;
-
-    async function hashSHA256(text) {
-        if (!text) return '';
-        try {
-            if (typeof crypto !== 'undefined' && crypto.subtle) {
-                const encoder = new TextEncoder();
-                const data = encoder.encode(text);
-                const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-                const hashArray = Array.from(new Uint8Array(hashBuffer));
-                return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-            }
-        } catch (e) {}
-        return String(text);
-    }
+    const getSupabaseClient = () => (typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : window.supabaseClient || null);
+    const getApiUrl = (endpoint) => (typeof window.getApiUrl === 'function' ? window.getApiUrl(endpoint) : endpoint);
 
     const TOKEN_KEY = 'enh_auth_token';
     const USER_KEY = 'enh_auth_user';
+    const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,20}$/;
 
     class AuthService {
         constructor() {
             this._verifiedUser = null;
             this._verifyPromise = null;
-            // Never trust legacy client-side admin flags
+            // Never trust legacy client-side admin flags or user directory caches
             localStorage.removeItem('isAdminMode');
+            localStorage.removeItem('nw_users');
+            localStorage.removeItem('currentUser');
+            localStorage.removeItem('authToken');
         }
 
         getToken() {
@@ -248,16 +198,28 @@
             throw new Error('Invalid username or password.');
         }
 
-        async register(username, password, name, email) {
+        async register(username, password, name, email, confirmPassword) {
             const cleanUname = String(username || '').trim();
-            const cleanEmail = String(email || (cleanUname.includes('@') ? cleanUname : `${cleanUname}@gmail.com`)).trim();
-            const cleanName = String(name || cleanUname).trim();
+            const cleanEmail = String(email || '').trim().toLowerCase();
+            const cleanName = String(name || '').trim();
 
             if (!cleanUname) {
                 throw new Error('Username is required.');
             }
-            if (!password || password.length < 6) {
-                throw new Error('Password must be at least 6 characters long.');
+            if (cleanUname.length < 3 || cleanUname.length > 20 || !USERNAME_REGEX.test(cleanUname)) {
+                throw new Error('Username must be 3–20 characters (letters, numbers, underscores only).');
+            }
+            if (!cleanName) {
+                throw new Error('Full name is required.');
+            }
+            if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+                throw new Error('Please enter a valid email address.');
+            }
+            if (!password || password.length < 10) {
+                throw new Error('Password must be at least 10 characters long.');
+            }
+            if (typeof confirmPassword !== 'string' || password !== confirmPassword) {
+                throw new Error('Passwords do not match.');
             }
 
             const apiUrl = getApiUrl('/api/auth/register');
@@ -266,7 +228,13 @@
                 res = await fetch(apiUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username: cleanUname, password, name: cleanName, email: cleanEmail })
+                    body: JSON.stringify({
+                        username: cleanUname,
+                        password,
+                        confirmPassword,
+                        name: cleanName,
+                        email: cleanEmail
+                    })
                 });
             } catch (err) {
                 throw new Error('Registration server is unavailable. Please try again later.');

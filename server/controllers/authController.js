@@ -1,13 +1,26 @@
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { generateToken } = require('../utils/tokenUtils');
 
+const BCRYPT_SALT_ROUNDS = 12;
+
 /**
- * Hash password with SHA-256 matching Supabase RPC verify_user_credentials format
+ * Check if a stored hash is a legacy 64-char hex SHA-256 hash (for transparent migration)
  */
-function hashSHA256(password) {
-    if (!password) return '';
-    return crypto.createHash('sha256').update(String(password)).digest('hex');
+function isLegacySha256Hash(hash) {
+    return typeof hash === 'string' && /^[a-f0-9]{64}$/i.test(hash);
+}
+
+/**
+ * Constant-time verification for legacy SHA-256 hashes during one-time migration to bcrypt
+ */
+function verifyLegacySha256(password, storedHex) {
+    const computedHex = crypto.createHash('sha256').update(String(password)).digest('hex');
+    const a = Buffer.from(computedHex, 'hex');
+    const b = Buffer.from(String(storedHex).toLowerCase(), 'hex');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
 }
 
 /**
@@ -20,35 +33,47 @@ const register = async (req, res, next) => {
         const username = String(req.body.username || '').trim();
         const password = String(req.body.password || '');
         const name = String(req.body.name || req.body.full_name || username).trim();
-        const email = String(req.body.email || '').trim();
-
-        if (!username || !password) {
-            return res.status(400).json({
-                success: false,
-                message: 'Username and password are required.'
-            });
-        }
+        const email = String(req.body.email || '').trim().toLowerCase();
 
         // Check if username already exists in Supabase public.users table
-        const { data: existingUsers, error: checkErr } = await supabaseAdmin
+        const { data: existingByUsername, error: checkUnameErr } = await supabaseAdmin
             .from('users')
             .select('username')
             .eq('username', username);
 
-        if (checkErr) {
-            console.error('[authController] Check existing user error:', checkErr);
+        if (checkUnameErr) {
+            console.error('[authController] Check existing username error:', checkUnameErr.message);
         }
 
-        if (existingUsers && existingUsers.length > 0) {
+        if (existingByUsername && existingByUsername.length > 0) {
             return res.status(409).json({
                 success: false,
-                message: 'Username is already taken. Please choose a different handle.'
+                message: 'Username is already taken. Please choose a different username.'
             });
         }
 
-        const password_hash = hashSHA256(password);
+        // Check if email already exists
+        if (email) {
+            const { data: existingByEmail, error: checkEmailErr } = await supabaseAdmin
+                .from('users')
+                .select('username')
+                .eq('email', email);
 
-        // Insert new user record into public.users
+            if (checkEmailErr) {
+                console.error('[authController] Check existing email error:', checkEmailErr.message);
+            }
+
+            if (existingByEmail && existingByEmail.length > 0) {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Email address is already registered. Please log in instead.'
+                });
+            }
+        }
+
+        const password_hash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
+
+        // Insert new user record into public.users (always non-admin)
         const { data: insertedUsers, error: insertErr } = await supabaseAdmin
             .from('users')
             .insert([{
@@ -63,7 +88,13 @@ const register = async (req, res, next) => {
             .select('username, email, full_name, is_admin');
 
         if (insertErr) {
-            console.error('[authController] User registration insert error:', insertErr);
+            console.error('[authController] User registration insert error:', insertErr.message);
+            if (insertErr.code === '23505') {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Username or email is already registered.'
+                });
+            }
             return res.status(500).json({
                 success: false,
                 message: 'Failed to register user account.'
@@ -94,7 +125,7 @@ const register = async (req, res, next) => {
 };
 
 /**
- * @desc    Authenticate user & get token using verify_user_credentials RPC
+ * @desc    Authenticate user & get token using server-side bcrypt verification
  * @route   POST /api/auth/login
  * @access  Public
  */
@@ -110,21 +141,76 @@ const login = async (req, res, next) => {
             });
         }
 
-        const hashedInput = hashSHA256(password);
+        // Reject client-prehashed payloads if any unexpected hash field is passed
+        if (req.body.password_hash || req.body.passwordHash) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid authentication payload.'
+            });
+        }
 
-        // Call Supabase Postgres RPC function verify_user_credentials
-        const { data: rpcUsers, error: rpcErr } = await supabaseAdmin
-            .rpc('verify_user_credentials', { p_login: cleanId, p_password_hash: hashedInput });
+        // Look up user by username first, then by email (safe parameterized .eq queries)
+        let u = null;
+        const { data: byUsername, error: unameErr } = await supabaseAdmin
+            .from('users')
+            .select('username, email, full_name, is_admin, password_hash')
+            .eq('username', cleanId)
+            .limit(1);
 
-        if (rpcErr || !rpcUsers || rpcUsers.length === 0) {
-            if (rpcErr) console.error('[authController] RPC error:', rpcErr);
+        if (unameErr) {
+            console.error('[authController] Login username lookup error:', unameErr.message);
+            return res.status(500).json({ success: false, message: 'Authentication service error.' });
+        }
+
+        if (byUsername && byUsername.length > 0) {
+            u = byUsername[0];
+        } else {
+            const { data: byEmail, error: emailErr } = await supabaseAdmin
+                .from('users')
+                .select('username, email, full_name, is_admin, password_hash')
+                .eq('email', cleanId.toLowerCase())
+                .limit(1);
+
+            if (emailErr) {
+                console.error('[authController] Login email lookup error:', emailErr.message);
+                return res.status(500).json({ success: false, message: 'Authentication service error.' });
+            }
+            if (byEmail && byEmail.length > 0) {
+                u = byEmail[0];
+            }
+        }
+
+        if (!u || !u.password_hash) {
             return res.status(401).json({
                 success: false,
                 message: 'Invalid username or password.'
             });
         }
 
-        const u = rpcUsers[0];
+        let passwordValid = false;
+        let needsBcryptUpgrade = false;
+
+        if (u.password_hash.startsWith('$2a$') || u.password_hash.startsWith('$2b$') || u.password_hash.startsWith('$2y$')) {
+            passwordValid = await bcrypt.compare(password, u.password_hash);
+        } else if (isLegacySha256Hash(u.password_hash)) {
+            passwordValid = verifyLegacySha256(password, u.password_hash);
+            needsBcryptUpgrade = passwordValid;
+        }
+
+        if (!passwordValid) {
+            return res.status(401).json({
+                success: false,
+                message: 'Invalid username or password.'
+            });
+        }
+
+        // Transparently upgrade legacy SHA-256 password hash to salted bcrypt on successful login
+        const updateFields = { last_login_at: new Date().toISOString() };
+        if (needsBcryptUpgrade) {
+            updateFields.password_hash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
+        }
+        supabaseAdmin.from('users').update(updateFields).eq('username', u.username).then(() => {}).catch(() => {});
+
         const isAdmin = u.is_admin === true || u.is_admin === 'true';
 
         const sessionUser = {
@@ -137,11 +223,6 @@ const login = async (req, res, next) => {
         };
 
         const token = generateToken(sessionUser);
-
-        // Asynchronously update last login timestamp
-        supabaseAdmin.from('users').update({
-            last_login_at: new Date().toISOString()
-        }).eq('username', u.username).then(() => {}).catch(() => {});
 
         res.status(200).json({
             success: true,

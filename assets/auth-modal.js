@@ -40,7 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 <div class="form-group custom-form-group">
                     <i class="fa-solid fa-user-tag"></i>
-                    <input type="text" id="adminUsernameInput" placeholder="Username (Optional if Email is provided)" autocomplete="username" maxlength="20">
+                    <input type="text" id="adminUsernameInput" placeholder="Username (3–20 characters)" autocomplete="username">
                 </div>
                 <div class="auth-hint">
                     <span id="usernameRuleText"></span>
@@ -60,7 +60,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 <div class="form-group custom-form-group">
                     <i class="fa-solid fa-lock"></i>
-                    <input type="password" id="adminPasswordInput" placeholder="Enter password (min. 6 characters)" required autocomplete="current-password">
+                    <input type="password" id="adminPasswordInput" placeholder="Enter password" required autocomplete="current-password">
+                </div>
+
+                <div class="form-group custom-form-group" id="confirmPasswordGroup" style="display:none;">
+                    <i class="fa-solid fa-lock"></i>
+                    <input type="password" id="adminConfirmPasswordInput" placeholder="Confirm password (min. 10 characters)" autocomplete="new-password">
                 </div>
 
                 <div class="custom-login-options">
@@ -69,7 +74,6 @@ document.addEventListener('DOMContentLoaded', () => {
                         <span class="custom-checkmark"></span>
                         Remember me
                     </label>
-                    <a href="#" class="custom-forgot-link">Forgot Password?</a>
                 </div>
 
                 <div id="loginErrorMsg" class="login-error-msg custom-error" style="display:none;">
@@ -120,23 +124,34 @@ document.addEventListener('DOMContentLoaded', () => {
         const branchFormGroup = document.getElementById('branchFormGroup');
         const emailFormGroup = document.getElementById('emailFormGroup');
         const nameFormGroup = document.getElementById('nameFormGroup');
+        const confirmPasswordGroup = document.getElementById('confirmPasswordGroup');
+        const confirmPasswordInput = document.getElementById('adminConfirmPasswordInput');
 
         if (mode === 'register') {
             if (tabModeRegisterBtn) tabModeRegisterBtn.classList.add('active');
             if (tabModeLoginBtn) tabModeLoginBtn.classList.remove('active');
             if (authSubmitBtnText) authSubmitBtnText.textContent = 'Create Account';
-            if (authModeHint) authModeHint.textContent = 'Create a new account.';
+            if (authModeHint) authModeHint.textContent = 'Create a new student account.';
             if (nameFormGroup) nameFormGroup.style.display = 'flex';
             if (emailFormGroup) emailFormGroup.style.display = 'flex';
             if (branchFormGroup) branchFormGroup.style.display = 'flex';
+            if (confirmPasswordGroup) confirmPasswordGroup.style.display = 'flex';
+            if (confirmPasswordInput) confirmPasswordInput.required = true;
+            if (passwordInput) passwordInput.placeholder = 'Create password (min. 10 characters)';
         } else {
             if (tabModeLoginBtn) tabModeLoginBtn.classList.add('active');
             if (tabModeRegisterBtn) tabModeRegisterBtn.classList.remove('active');
             if (authSubmitBtnText) authSubmitBtnText.textContent = 'Login';
-            if (authModeHint) authModeHint.textContent = 'Enter your credentials to access study resources and upload privileges.';
+            if (authModeHint) authModeHint.textContent = 'Enter your credentials to save your preferences and session.';
             if (nameFormGroup) nameFormGroup.style.display = 'none';
-            // email visible on login
+            if (emailFormGroup) emailFormGroup.style.display = 'flex';
             if (branchFormGroup) branchFormGroup.style.display = 'none';
+            if (confirmPasswordGroup) confirmPasswordGroup.style.display = 'none';
+            if (confirmPasswordInput) {
+                confirmPasswordInput.required = false;
+                confirmPasswordInput.value = '';
+            }
+            if (passwordInput) passwordInput.placeholder = 'Enter password';
         }
         updateCharBadge();
     }
@@ -145,15 +160,20 @@ document.addEventListener('DOMContentLoaded', () => {
     if (tabModeRegisterBtn) tabModeRegisterBtn.addEventListener('click', () => setAuthMode('register'));
 
     function updateCharBadge() {
-        if (!usernameInput || !usernameCharBadge) return;
-        const len = usernameInput.value.length;
-        usernameCharBadge.textContent = `${len}/8`;
-        if (len === 8) {
-            usernameCharBadge.className = 'char-counter-badge valid';
-        } else if (len > 0) {
-            usernameCharBadge.className = 'char-counter-badge invalid';
-        } else {
-            usernameCharBadge.className = 'char-counter-badge';
+        const ruleTextEl = document.getElementById('usernameRuleText');
+        if (!usernameInput) return;
+        const len = usernameInput.value.trim().length;
+        if (ruleTextEl) {
+            if (currentAuthMode === 'register') {
+                ruleTextEl.textContent = `Username limit: ${len}/20 characters (3–20, letters/numbers/_)`;
+                ruleTextEl.style.color = (len > 20 || (len > 0 && len < 3)) ? '#fca5a5' : 'rgba(255,255,255,0.85)';
+            } else {
+                ruleTextEl.textContent = '';
+            }
+        }
+        if (usernameCharBadge) {
+            usernameCharBadge.textContent = `${len}/20`;
+            usernameCharBadge.className = (len >= 3 && len <= 20) ? 'char-counter-badge valid' : (len > 0 ? 'char-counter-badge invalid' : 'char-counter-badge');
         }
     }
 
@@ -211,22 +231,15 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    document.querySelectorAll('.custom-forgot-link').forEach(link => {
-        link.addEventListener('click', (e) => {
-            e.preventDefault();
-            const msg = 'Password reset requires admin verification. Please contact your system administrator.';
-            if (typeof showToast === 'function') showToast(msg, true);
-            else alert(msg);
-        });
-    });
-
     if (adminLoginForm) {
         adminLoginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const nameInput = document.getElementById('adminNameInput');
             const emailInput = document.getElementById('adminEmailInput');
+            const confirmPasswordInput = document.getElementById('adminConfirmPasswordInput');
             const userVal = usernameInput ? usernameInput.value.trim() : '';
             const passVal = passwordInput ? passwordInput.value : '';
+            const confirmPassVal = confirmPasswordInput ? confirmPasswordInput.value : '';
             const nameVal = nameInput ? nameInput.value.trim() : '';
             const emailVal = emailInput ? emailInput.value.trim() : '';
 
@@ -238,21 +251,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
             try {
                 if (currentAuthMode === 'register') {
-
-                    if (passVal.length < 6) {
-                        throw new Error('Password must be at least 6 characters long.');
-                    }
                     if (!nameVal) {
                         throw new Error('Please enter your full name.');
                     }
-                    const loginId = userVal || emailVal;
-                    if (!loginId) {
-                        throw new Error('Please enter either your username or email address.');
+                    if (!emailVal || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailVal)) {
+                        throw new Error('Please enter a valid email address.');
                     }
-                    if (userVal && (userVal.includes('@') || userVal.includes(' '))) {
-                        throw new Error('Username must not contain @ or spaces. Please enter a simple handle.');
+                    if (!userVal) {
+                        throw new Error('Please enter a username (3–20 characters).');
                     }
-                    await window.authService.register(userVal, passVal, nameVal, emailVal);
+                    if (userVal.length < 3 || userVal.length > 20 || !/^[a-zA-Z0-9_]{3,20}$/.test(userVal)) {
+                        throw new Error('Username must be 3–20 characters (letters, numbers, underscores only).');
+                    }
+                    if (passVal.length < 10) {
+                        throw new Error('Password must be at least 10 characters long.');
+                    }
+                    if (passVal !== confirmPassVal) {
+                        throw new Error('Passwords do not match.');
+                    }
+                    await window.authService.register(userVal, passVal, nameVal, emailVal, confirmPassVal);
                     const branchSelect = document.getElementById('userBranchSelect');
                     if (branchSelect) localStorage.setItem('user_branch', branchSelect.value);
                     closeLoginModal();

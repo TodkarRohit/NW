@@ -18,6 +18,7 @@ const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware'
 
 // Initialize Express App
 const app = express();
+app.set('trust proxy', 1);
 
 // CORS Configuration
 const corsOrigin = process.env.CORS_ORIGIN || '*';
