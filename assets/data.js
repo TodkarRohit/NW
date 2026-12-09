@@ -546,7 +546,7 @@ const defaultBranchesList = [
     { code: "CSE", name: "CSE" },
     { code: "IT", name: "IT" },
     { code: "ECE", name: "ECE" },
-    { code: "AIDS", name: "AI DS" }
+    { code: "AIDS", name: "AI & DS" }
 ];
 
 function getAvailableBranches() {

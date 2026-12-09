@@ -128,7 +128,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const isAdmin = checkAdminState();
             const availableBranches = typeof window.getAvailableBranches === 'function' 
                 ? window.getAvailableBranches() 
-                : [{ code: 'CE', name: 'CE' }, { code: 'CSE', name: 'CSE' }, { code: 'IT', name: 'IT' }, { code: 'ECE', name: 'ECE' }, { code: 'AIDS', name: 'AI DS' }];
+                : [{ code: 'CE', name: 'CE' }, { code: 'CSE', name: 'CSE' }, { code: 'IT', name: 'IT' }, { code: 'ECE', name: 'ECE' }, { code: 'AIDS', name: 'AI & DS' }];
 
             const allBranchOption = { code: 'ALL', name: 'All Branches', isAll: true };
             const sidebarBranches = [allBranchOption, ...availableBranches.filter(b => b && b.code !== 'ALL')];

@@ -2093,5 +2093,39 @@ footer {
     }
 }
 
+/* Auth Modal Labeled Inputs & Disabled/Loading States */
+.custom-labeled-group {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    margin-bottom: 14px;
+}
+
+.custom-field-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+    padding-left: 6px;
+    margin: 0;
+    display: block;
+    letter-spacing: 0.2px;
+}
+
+.custom-input-wrap {
+    position: relative;
+    width: 100%;
+}
+
+.custom-submit-btn:disabled,
+.auth-tab-btn:disabled,
+.custom-close-btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+    transform: none !important;
+    box-shadow: none !important;
+}
+
+
 
 

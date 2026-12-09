@@ -53,8 +53,16 @@
             localStorage.removeItem('authToken');
         }
 
+        _getStorageItem(key) {
+            return localStorage.getItem(key) ?? sessionStorage.getItem(key);
+        }
+
+        _isPersistentSession() {
+            return localStorage.getItem(TOKEN_KEY) !== null;
+        }
+
         getToken() {
-            return localStorage.getItem(TOKEN_KEY);
+            return this._getStorageItem(TOKEN_KEY);
         }
 
         getUser() {
@@ -62,11 +70,11 @@
                 return this._verifiedUser;
             }
             try {
-                const userJson = localStorage.getItem(USER_KEY);
+                const userJson = this._getStorageItem(USER_KEY);
                 if (!userJson) return null;
                 const parsed = JSON.parse(userJson);
                 if (!parsed || typeof parsed !== 'object') return null;
-                // Only expose cached display fields; never trust admin/role from localStorage
+                // Only expose cached display fields; never trust admin/role from storage
                 return {
                     username: parsed.username || '',
                     name: parsed.name || parsed.username || ''
@@ -88,16 +96,21 @@
             );
         }
 
-        saveSession(token, user) {
+        saveSession(token, user, rememberMe = true) {
             localStorage.removeItem('isAdminMode');
-            if (token) localStorage.setItem(TOKEN_KEY, token);
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(USER_KEY);
+            sessionStorage.removeItem(TOKEN_KEY);
+            sessionStorage.removeItem(USER_KEY);
+            const storage = rememberMe === false ? sessionStorage : localStorage;
+            if (token) storage.setItem(TOKEN_KEY, token);
             if (user) {
                 this._verifiedUser = user;
                 const displayProfile = {
                     username: user.username || '',
                     name: user.name || user.full_name || user.username || ''
                 };
-                localStorage.setItem(USER_KEY, JSON.stringify(displayProfile));
+                storage.setItem(USER_KEY, JSON.stringify(displayProfile));
             }
             this.updateHeaderUI();
         }
@@ -106,6 +119,8 @@
             this._verifiedUser = null;
             localStorage.removeItem(TOKEN_KEY);
             localStorage.removeItem(USER_KEY);
+            sessionStorage.removeItem(TOKEN_KEY);
+            sessionStorage.removeItem(USER_KEY);
             localStorage.removeItem('isAdminMode');
             localStorage.setItem('user_branch', 'ALL');
             this.updateHeaderUI();
@@ -137,7 +152,8 @@
                         const data = await res.json();
                         if (data && data.success && data.user) {
                             this._verifiedUser = data.user;
-                            localStorage.setItem(USER_KEY, JSON.stringify({
+                            const profileStorage = this._isPersistentSession() ? localStorage : sessionStorage;
+                            profileStorage.setItem(USER_KEY, JSON.stringify({
                                 username: data.user.username || '',
                                 name: data.user.name || data.user.full_name || data.user.username || ''
                             }));
@@ -165,7 +181,7 @@
             return this._verifyPromise;
         }
 
-        async login(usernameOrEmail, password) {
+        async login(usernameOrEmail, password, rememberMe = true) {
             const cleanId = String(usernameOrEmail || '').trim();
 
             if (!cleanId) {
@@ -192,7 +208,7 @@
                 throw new Error((data && data.message) || 'Invalid username or password.');
             }
             if (data && data.success && data.token && data.user) {
-                this.saveSession(data.token, data.user);
+                this.saveSession(data.token, data.user, rememberMe);
                 return data;
             }
 
@@ -304,12 +320,14 @@
             if (adminToggleBtn) {
                 if (token && user && user.username) {
                     adminToggleBtn.classList.add('active');
-                    adminToggleBtn.innerHTML = `<i class="fa-solid fa-user-check"></i> <span id="adminBtnText">${escapeHTML(user.username)} (Logout)</span>`;
-                    adminToggleBtn.title = `Logged in as ${user.username}. Click to Logout.`;
+                    adminToggleBtn.innerHTML = `<i class="fa-solid fa-user-check"></i> <span id="adminBtnText">${escapeHTML(user.username)}</span>`;
+                    adminToggleBtn.title = `Signed in as ${user.username}. Click for account / logout.`;
+                    adminToggleBtn.setAttribute('aria-label', `Signed in as ${user.username}. Click to log out`);
                 } else {
                     adminToggleBtn.classList.remove('active');
                     adminToggleBtn.innerHTML = `<i class="fa-solid fa-right-to-bracket"></i> <span id="adminBtnText">Login / Register</span>`;
                     adminToggleBtn.title = 'Click to login or create a student account';
+                    adminToggleBtn.setAttribute('aria-label', 'Login or Register');
                 }
             }
 
