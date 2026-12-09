@@ -498,19 +498,6 @@ function removeSubjectFromDeletedTombstones(idOrTitle) {
             sessionStorage.setItem(key, JSON.stringify(cleanList2));
         } catch (e) {}
     });
-
-    const client = window.supabaseClient || (typeof getSupabaseClient === 'function' ? getSupabaseClient() : null);
-    if (client) {
-        try {
-            const curList = JSON.parse(localStorage.getItem('deleted_subjects_list')) || [];
-            client.from('assignments').upsert({
-                id: '__deleted_subjects__',
-                title: 'Deleted Subjects List Backup',
-                unit: 'system',
-                question_data_url: JSON.stringify(curList)
-            }).then(() => {}).catch(e => console.warn('Tombstone DB purge update warning:', e));
-        } catch (e) {}
-    }
 }
 window.removeSubjectFromDeletedTombstones = removeSubjectFromDeletedTombstones;
 

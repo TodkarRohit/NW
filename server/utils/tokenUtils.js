@@ -1,6 +1,9 @@
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'enh_jwt_secret_key_development_only';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || !String(JWT_SECRET).trim()) {
+    throw new Error('[FATAL] JWT_SECRET environment variable is required. Set a strong JWT_SECRET in your server environment before starting the server.');
+}
 
 /**
  * Generate a signed JWT token for a user

@@ -689,7 +689,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (storedDocJSON) {
             const docData = JSON.parse(storedDocJSON);
             itemUploadStatus.className = "status-indicator uploaded";
-            const isAdminMode = localStorage.getItem('isAdminMode') === 'true';
+            const isAdminMode = checkIsAdmin();
             statusText.textContent = isQB ? `${currentQBView === 'questions' ? 'Question' : 'Answer'} PDF Attached` : "Document Attached";
 
             notesDocument.innerHTML = `
@@ -782,7 +782,7 @@ document.addEventListener('DOMContentLoaded', () => {
             itemUploadStatus.className = "status-indicator";
             statusText.textContent = currentQBView === 'questions' ? "No Question Paper PDF" : "No Answer Key PDF";
 
-            const isAdminMode = localStorage.getItem('isAdminMode') === 'true';
+            const isAdminMode = checkIsAdmin();
             
             const paperViewHTML = `
                 <div class="qb-paper-view ${currentQBView === 'questions' ? 'question-paper' : 'answer-paper'}">
@@ -830,7 +830,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Clean Upload / Outline Blueprint Structure for Study Notes
             itemUploadStatus.className = "status-indicator";
             statusText.textContent = "No Notes PDF";
-            const isAdminMode = localStorage.getItem('isAdminMode') === 'true';
+            const isAdminMode = checkIsAdmin();
 
             notesDocument.innerHTML = `
                 <div class="structure-header">
@@ -936,13 +936,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const uploadBtnText = document.getElementById('uploadBtnText');
 
     function updateUploadBtnUI() {
-        const user = window.authService ? window.authService.getUser() : null;
-        const uname = user ? String(user.username || '').toLowerCase() : '';
-        const uemail = user ? String(user.email || '').toLowerCase() : '';
-        const isAdminMode = (
-            localStorage.getItem('isAdminMode') === 'true' ||
-            (user && (user.is_admin === true || user.is_admin === 'true' || user.role === 'admin' || uname === 'rohittodkar92' || uname === 'admin' || uname.includes('rohittodkar') || uemail.includes('rohittodkar')))
-        );
+        const isAdminMode = checkIsAdmin();
 
         const addUnitBtn = document.getElementById('addUnitBtn');
         if (addUnitBtn) {
@@ -1015,8 +1009,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (uploadFileBtn) {
         uploadFileBtn.addEventListener('click', () => {
-            if (localStorage.getItem('isAdminMode') !== 'true') {
-                alert("Only administrators can upload files.");
+            if (!requireAdmin('upload files')) {
                 return;
             }
             if (isQB) {
@@ -1407,7 +1400,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const addUnitBtn = document.getElementById('addUnitBtn');
     if (addUnitBtn) {
         addUnitBtn.addEventListener('click', () => {
-            if (localStorage.getItem('isAdminMode') !== 'true') {
+            if (!checkIsAdmin()) {
                 if (document.getElementById('adminToggleBtn')) {
                     document.getElementById('adminToggleBtn').click();
                 } else {
@@ -1816,6 +1809,9 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('auth_state_changed', () => {
         updateUploadBtnUI();
         renderItemList(chapterSearchInput ? chapterSearchInput.value : '');
+        if (items && items.length > 0 && typeof loadItemContent === 'function') {
+            loadItemContent(activeIndex);
+        }
     });
     
     init();

@@ -415,11 +415,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (!res.ok) {
                     const errJson = await res.json().catch(() => ({ message: 'Storage file deletion failed' }));
                     console.warn('Storage file deletion API failed:', res.status, errJson.message || '');
-                    const client = window.supabaseClient;
-                    if (client) {
-                        const { error } = await client.storage.from('academic-files').remove([path]);
-                        if (error) console.warn('Direct Supabase storage deletion failed:', error);
-                    }
                 }
             } catch (e) {
                 console.warn('Storage file deletion error:', path, e);
@@ -439,56 +434,27 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (typeof window.requireAdmin === 'function' ? !window.requireAdmin('upload files') : !checkIsAdmin()) {
                 throw new Error('Admin access required for file upload.');
             }
-            try {
-                const formData = new FormData();
-                formData.append('path', path);
-                formData.append('file', file);
-                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
+            const formData = new FormData();
+            formData.append('path', path);
+            formData.append('file', file);
+            const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
 
-                const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/upload') : '/api/assignments/upload';
-                const res = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': 'Bearer ' + (token || '')
-                    },
-                    body: formData
-                });
+            const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/upload') : '/api/assignments/upload';
+            const res = await fetch(apiUrl, {
+                method: 'POST',
+                headers: {
+                    'Authorization': 'Bearer ' + (token || '')
+                },
+                body: formData
+            });
 
-                if (res.ok) {
-                    const resJson = await res.json();
-                    if (resJson.publicUrl) return resJson.publicUrl;
-                }
-            } catch (e) {
-                console.warn('Backend upload API unavailable or failed:', e);
+            if (res.ok) {
+                const resJson = await res.json();
+                if (resJson.publicUrl) return resJson.publicUrl;
             }
 
-            // 1. Try direct Supabase Storage upload
-            const client = window.supabaseClient;
-            if (client) {
-                try {
-                    const { data, error } = await client.storage
-                        .from('academic-files')
-                        .upload(path, file, { contentType: file.type || 'application/pdf', upsert: true });
-                    if (!error) {
-                        const { data: urlData } = client.storage.from('academic-files').getPublicUrl(path);
-                        if (urlData && urlData.publicUrl) {
-                            return urlData.publicUrl;
-                        }
-                    } else {
-                        console.warn('Direct Supabase upload error:', error);
-                    }
-                } catch (supErr) {
-                    console.warn('Direct Supabase upload exception:', supErr);
-                }
-            }
-
-            // 2. Base64 Data URL fallback as absolute last resort (check 2MB size limit first)
-            const MAX_OFFLINE_SIZE = 2 * 1024 * 1024; // 2MB
-            if (file && file.size > MAX_OFFLINE_SIZE) {
-                throw new Error("File too large to save without cloud storage — please try again once connection is restored");
-            }
-
-            return await StorageManager.fileToDataUrl(file);
+            const errJson = await res.json().catch(() => null);
+            throw new Error((errJson && errJson.message) || `Upload failed (HTTP ${res.status})`);
         }
     }
 
@@ -873,7 +839,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
         if (openUploadModalBtn) {
-            openUploadModalBtn.style.display = 'inline-flex';
+            openUploadModalBtn.style.display = isAdminMode ? 'inline-flex' : 'none';
         }
 
         renderAdminUploadSection();
@@ -1162,7 +1128,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             card.className = 'assignment-card';
             card.setAttribute('data-id', ass.id);
 
-            const adminDeleteBtnHtml = (isAdminMode || ass.isCustom) ? `
+            const adminDeleteBtnHtml = isAdminMode ? `
                 <button class="action-btn admin-delete-btn" data-id="${ass.id}" title="Delete Assignment (Admin)">
                     <i class="fa-solid fa-trash-can"></i> Delete
                 </button>
@@ -2032,6 +1998,11 @@ async function initAssignmentsPage() {
 }
 
 initAssignmentsPage();
+
+window.addEventListener('auth_state_changed', () => {
+    isAdminMode = checkIsAdmin();
+    updateAdminUI();
+});
 
 window.addEventListener('academicStateRefreshed', () => {
     if (typeof window.loadCustomSubjectsIntoData === 'function') {

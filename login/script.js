@@ -643,7 +643,7 @@ class SubjectCard {
             localStorage.setItem('modified_subjects_data', JSON.stringify(modifiedSubjects));
         } catch (e) {}
 
-        // 1. Direct Supabase Storage folder cleanup
+        // 1. Storage folder cleanup via protected backend
         if (window.supabaseRealtime) {
             if (typeof window.supabaseRealtime.deleteSubjectFolders === 'function') {
                 await window.supabaseRealtime.deleteSubjectFolders(sId);
@@ -654,26 +654,7 @@ class SubjectCard {
             }
         }
 
-        // 2. Direct Supabase DB Table Deletion (if tables exist)
-        const spClient = window.supabaseClient || (typeof getSupabaseClient === 'function' ? getSupabaseClient() : null);
-        if (spClient) {
-            for (const t of targetsArray) {
-                try {
-                    const { data, error } = await spClient.from('subjects').delete().eq('id', t);
-                    if (error && error.code !== 'PGRST205') {
-                        console.error('[SubjectCard] Supabase subjects table delete error:', error);
-                    }
-                } catch (e) {}
-                try {
-                    const { data, error } = await spClient.from('assignments').delete().eq('subject_key', t);
-                    if (error && error.code !== 'PGRST205') {
-                        console.error('[SubjectCard] Supabase assignments table delete error:', error);
-                    }
-                } catch (e) {}
-            }
-        }
-
-        // 3. Optional backend proxy API endpoint call
+        // 2. Backend proxy API endpoint call (protected + admin-only)
         try {
             const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
             const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/subjects/delete') : '/api/subjects/delete';

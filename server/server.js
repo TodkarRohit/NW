@@ -4,6 +4,11 @@ const dotenv = require('dotenv');
 // Load environment variables from .env file
 dotenv.config({ path: path.join(__dirname, '.env') });
 
+if (!process.env.JWT_SECRET || !String(process.env.JWT_SECRET).trim()) {
+    console.error('[FATAL] Missing JWT_SECRET environment variable. Please configure JWT_SECRET in your server environment (.env / Render).');
+    process.exit(1);
+}
+
 const express = require('express');
 const cors = require('cors');
 const authRoutes = require('./routes/authRoutes');

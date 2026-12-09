@@ -810,10 +810,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                         body: JSON.stringify({ path: relativePath })
                                     });
                                     if (!res.ok) {
-                                        const client = window.supabaseClient;
-                                        if (client && client.storage) {
-                                            await client.storage.from('academic-files').remove([relativePath]);
-                                        }
+                                        console.warn('Backend storage delete returned HTTP', res.status);
                                     }
                                 }
                             } catch (err) {
@@ -1902,6 +1899,9 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('auth_state_changed', () => {
         updateUploadBtnUI();
         renderItemList(chapterSearchInput ? chapterSearchInput.value : '');
+        if (items && items.length > 0 && typeof loadItemContent === 'function') {
+            loadItemContent(activeIndex);
+        }
     });
 
     init();

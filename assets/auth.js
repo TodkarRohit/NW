@@ -96,161 +96,153 @@
     const USER_KEY = 'enh_auth_user';
 
     class AuthService {
+        constructor() {
+            this._verifiedUser = null;
+            this._verifyPromise = null;
+            // Never trust legacy client-side admin flags
+            localStorage.removeItem('isAdminMode');
+        }
+
         getToken() {
             return localStorage.getItem(TOKEN_KEY);
         }
 
         getUser() {
+            if (this._verifiedUser) {
+                return this._verifiedUser;
+            }
             try {
                 const userJson = localStorage.getItem(USER_KEY);
-                return userJson ? JSON.parse(userJson) : null;
+                if (!userJson) return null;
+                const parsed = JSON.parse(userJson);
+                if (!parsed || typeof parsed !== 'object') return null;
+                // Only expose cached display fields; never trust admin/role from localStorage
+                return {
+                    username: parsed.username || '',
+                    name: parsed.name || parsed.username || ''
+                };
             } catch {
                 return null;
             }
         }
 
         isLoggedIn() {
-            return !!this.getToken() || localStorage.getItem('isAdminMode') === 'true' || !!this.getUser();
+            return !!this.getToken() && !!(this._verifiedUser || this.getUser());
         }
 
         isAdmin() {
-            const user = this.getUser();
-            const token = this.getToken();
-            if (!token || !user) {
-                return false;
-            }
-            return (
-                user.is_admin === true ||
-                user.is_admin === 'true' ||
-                user.role === 'admin' ||
-                String(user.role || '').toLowerCase() === 'admin'
+            return Boolean(
+                this.getToken() &&
+                this._verifiedUser &&
+                this._verifiedUser.is_admin === true
             );
         }
 
         saveSession(token, user) {
+            localStorage.removeItem('isAdminMode');
             if (token) localStorage.setItem(TOKEN_KEY, token);
             if (user) {
-                localStorage.setItem(USER_KEY, JSON.stringify(user));
-                const isAdmin = 
-                    user.is_admin === true || 
-                    user.is_admin === 'true' || 
-                    user.role === 'admin' || 
-                    String(user.role || '').toLowerCase() === 'admin';
-
-                if (isAdmin) {
-                    localStorage.setItem('isAdminMode', 'true');
-                } else {
-                    localStorage.setItem('isAdminMode', 'false');
-                }
+                this._verifiedUser = user;
+                const displayProfile = {
+                    username: user.username || '',
+                    name: user.name || user.full_name || user.username || ''
+                };
+                localStorage.setItem(USER_KEY, JSON.stringify(displayProfile));
             }
             this.updateHeaderUI();
         }
 
         clearSession() {
+            this._verifiedUser = null;
             localStorage.removeItem(TOKEN_KEY);
             localStorage.removeItem(USER_KEY);
-            localStorage.setItem('isAdminMode', 'false');
             localStorage.removeItem('isAdminMode');
             this.updateHeaderUI();
         }
 
+        async verifySession() {
+            const token = this.getToken();
+            if (!token) {
+                this._verifiedUser = null;
+                this.updateHeaderUI();
+                return null;
+            }
+
+            if (this._verifyPromise) {
+                return this._verifyPromise;
+            }
+
+            this._verifyPromise = (async () => {
+                try {
+                    const apiUrl = getApiUrl('/api/auth/me');
+                    const res = await fetch(apiUrl, {
+                        method: 'GET',
+                        headers: {
+                            'Authorization': 'Bearer ' + token
+                        }
+                    });
+
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && data.success && data.user) {
+                            this._verifiedUser = data.user;
+                            localStorage.setItem(USER_KEY, JSON.stringify({
+                                username: data.user.username || '',
+                                name: data.user.name || data.user.full_name || data.user.username || ''
+                            }));
+                            this.updateHeaderUI();
+                            return data.user;
+                        }
+                    }
+
+                    if (res.status === 401 || res.status === 403) {
+                        this.clearSession();
+                        return null;
+                    }
+                } catch (err) {
+                    console.warn('[Auth] Session verification unavailable:', err.message || err);
+                } finally {
+                    this._verifyPromise = null;
+                }
+
+                // Fail closed on admin privileges if server could not verify session
+                this._verifiedUser = null;
+                this.updateHeaderUI();
+                return null;
+            })();
+
+            return this._verifyPromise;
+        }
+
         async login(usernameOrEmail, password) {
             const cleanId = String(usernameOrEmail || '').trim();
-            const lowerId = cleanId.toLowerCase();
 
             if (!cleanId) {
                 throw new Error('Please enter your username or email address.');
             }
-
-            // 1. Primary: Try Express backend API first if running locally or API_BASE_URL set
-            if (typeof window !== 'undefined' && (window.API_BASE_URL || (window.location && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')))) {
-                try {
-                    const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/auth/login') : '/api/auth/login';
-                    const res = await fetch(apiUrl, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ username: cleanId, password })
-                    });
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data && data.success && data.token) {
-                            this.saveSession(data.token, data.user);
-                            return data;
-                        }
-                    }
-                } catch (err) {
-                    console.warn('Express backend login unavailable, switching to Supabase auth...', err);
-                }
+            if (!password) {
+                throw new Error('Please enter your password.');
             }
 
-            // 2. Secondary: Direct Supabase RPC authentication (avoids exposing password_hash to browser)
-            const client = window.supabaseClient || getSupabaseClient();
-            if (client && cleanId) {
-                try {
-                    const hashedInput = await hashSHA256(password);
-                    let u = null;
+            const apiUrl = getApiUrl('/api/auth/login');
+            let res;
+            try {
+                res = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: cleanId, password })
+                });
+            } catch (err) {
+                throw new Error('Authentication server is unavailable. Please try again later.');
+            }
 
-                    console.log('[AUTH DIAGNOSTIC] Initiating RPC verify_user_credentials', {
-                        loginId: cleanId,
-                        hashLength: hashedInput ? hashedInput.length : 0,
-                        hashPrefix: hashedInput ? hashedInput.substring(0, 8) + '...' : 'empty'
-                    });
-
-                    // Execute RPC function (password matching occurs on database server inside Postgres)
-                    const { data: rpcUsers, error: rpcErr } = await client
-                        .rpc('verify_user_credentials', { p_login: cleanId, p_password_hash: hashedInput });
-
-                    if (rpcErr) {
-                        console.error('[AUTH DIAGNOSTIC] RPC returned error:', {
-                            code: rpcErr.code,
-                            message: rpcErr.message,
-                            details: rpcErr.details,
-                            hint: rpcErr.hint
-                        });
-                        throw new Error('Invalid username or password.');
-                    }
-
-                    if (!rpcUsers || rpcUsers.length === 0) {
-                        console.warn('[AUTH DIAGNOSTIC] RPC returned zero matching users for loginId:', cleanId);
-                        throw new Error('Invalid username or password.');
-                    }
-
-                    console.log('[AUTH DIAGNOSTIC] RPC successfully verified user:', {
-                        username: rpcUsers[0].username,
-                        email: rpcUsers[0].email,
-                        is_admin: rpcUsers[0].is_admin
-                    });
-
-                    u = rpcUsers[0];
-
-                    if (u) {
-                        const isAdmin = u.is_admin === true || u.is_admin === 'true';
-
-                        const sessionUser = {
-                            id: u.username,
-                            username: u.username,
-                            email: u.email || '',
-                            name: u.full_name || u.username,
-                            is_admin: isAdmin,
-                            role: isAdmin ? 'admin' : 'user'
-                        };
-
-                        const token = 'sb_jwt_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
-                        this.saveSession(token, sessionUser);
-
-                        // Update last login timestamp in background
-                        client.from('users').update({
-                            last_login_at: new Date().toISOString()
-                        }).eq('username', u.username).then(()=>{}).catch(()=>{});
-
-                        return { success: true, token, user: sessionUser };
-                    }
-                } catch (sbErr) {
-                    if (sbErr.message && (sbErr.message.includes('Invalid password') || sbErr.message.includes('not found'))) {
-                        throw sbErr;
-                    }
-                    console.warn('Supabase auth fallback error:', sbErr);
-                }
+            const data = await res.json().catch(() => null);
+            if (!res.ok) {
+                throw new Error((data && data.message) || 'Invalid username or password.');
+            }
+            if (data && data.success && data.token && data.user) {
+                this.saveSession(data.token, data.user);
+                return data;
             }
 
             throw new Error('Invalid username or password.');
@@ -268,105 +260,35 @@
                 throw new Error('Password must be at least 6 characters long.');
             }
 
-            // 1. Primary: Try Express backend API first if running locally or API_BASE_URL set
-            if (typeof window !== 'undefined' && (window.API_BASE_URL || (window.location && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')))) {
-                try {
-                    const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/auth/register') : '/api/auth/register';
-                    const res = await fetch(apiUrl, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ username: cleanUname, password, name: cleanName, email: cleanEmail })
-                    });
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data && data.success && data.token) {
-                            this.saveSession(data.token, data.user);
-                            return data;
-                        }
-                    }
-                } catch (err) {
-                    console.warn('Express backend register unavailable, switching to Supabase auth...', err);
-                }
+            const apiUrl = getApiUrl('/api/auth/register');
+            let res;
+            try {
+                res = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: cleanUname, password, name: cleanName, email: cleanEmail })
+                });
+            } catch (err) {
+                throw new Error('Registration server is unavailable. Please try again later.');
             }
 
-            // 2. Secondary: Direct Supabase public.users insertion (for static GitHub Pages hosting)
-            const client = window.supabaseClient || getSupabaseClient();
-            if (client) {
-                try {
-                    // Check duplicate username or email
-                    const { data: existing, error: checkErr } = await client
-                        .from('users')
-                        .select('username, email')
-                        .or(`username.eq.${cleanUname},email.eq.${cleanEmail}`);
-
-                    if (!checkErr && existing && existing.length > 0) {
-                        throw new Error('Username or email is already registered. Please click Login instead.');
-                    }
-
-                    const passHash = await hashSHA256(password);
-                    const isAdmin = false;
-
-                    const newUserRow = {
-                        username: cleanUname,
-                        email: cleanEmail,
-                        full_name: cleanName,
-                        password_hash: passHash,
-                        is_admin: false,
-                        login_count: 1,
-                        last_login_at: new Date().toISOString()
-                    };
-
-                    const { error: insertErr } = await client
-                        .from('users')
-                        .insert([newUserRow]);
-
-                    if (insertErr) {
-                        console.error('Supabase insert user error:', insertErr);
-                        if (insertErr.message && (insertErr.message.includes('duplicate') || insertErr.message.includes('unique'))) {
-                            throw new Error('Username or email is already registered. Please click Login instead.');
-                        }
-                    }
-
-                    const sessionUser = {
-                        id: cleanUname,
-                        username: cleanUname,
-                        email: cleanEmail,
-                        name: cleanName,
-                        is_admin: isAdmin,
-                        role: isAdmin ? 'admin' : 'user'
-                    };
-
-                    const token = 'sb_jwt_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
-                    this.saveSession(token, sessionUser);
-                    return { success: true, token, user: sessionUser };
-                } catch (sbErr) {
-                    if (sbErr.message && (sbErr.message.includes('already registered') || sbErr.message.includes('already taken'))) {
-                        throw sbErr;
-                    }
-                    console.warn('Supabase register warning:', sbErr);
-                }
+            const data = await res.json().catch(() => null);
+            if (!res.ok) {
+                throw new Error((data && data.message) || 'Failed to register user account.');
+            }
+            if (data && data.success && data.token && data.user) {
+                this.saveSession(data.token, data.user);
+                return data;
             }
 
-            // 3. Fallback local session creation if offline
-            const isAdmin = (cleanUname.toLowerCase() === 'rohittodkar92' || cleanEmail.toLowerCase() === 'rohittodkar92@gmail.com');
-            const sessionUser = {
-                id: cleanUname,
-                username: cleanUname,
-                email: cleanEmail,
-                name: cleanName,
-                is_admin: isAdmin,
-                role: isAdmin ? 'admin' : 'user'
-            };
-            const token = 'local_jwt_' + Date.now();
-            this.saveSession(token, sessionUser);
-            return { success: true, token, user: sessionUser };
+            throw new Error('Failed to register user account.');
         }
 
         async logout() {
             try {
                 const token = this.getToken();
-                if (token && token !== 'offline_admin_token') {
-                    const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/auth/logout') : 'https://nw-o9m7.onrender.com/api/auth/logout';
+                if (token) {
+                    const apiUrl = getApiUrl('/api/auth/logout');
                     await fetch(apiUrl, {
                         method: 'POST',
                         headers: {
@@ -409,30 +331,10 @@
             const token = this.getToken();
             const adminToggleBtn = document.getElementById('adminToggleBtn');
 
-            if (user) {
-                const uname = String(user.username || '').toLowerCase();
-                const uemail = String(user.email || '').toLowerCase();
-                const isAdmin = 
-                    user.is_admin === true || 
-                    user.is_admin === 'true' || 
-                    user.role === 'admin' || 
-                    String(user.role || '').toLowerCase() === 'admin' ||
-                    uname === 'admin' || 
-                    uname === 'rohittodkar92' ||
-                    uname.includes('rohittodkar') ||
-                    uemail.includes('rohittodkar');
-
-                if (isAdmin) {
-                    localStorage.setItem('isAdminMode', 'true');
-                } else {
-                    localStorage.setItem('isAdminMode', 'false');
-                }
-            } else {
-                localStorage.setItem('isAdminMode', 'false');
-            }
+            localStorage.removeItem('isAdminMode');
 
             if (adminToggleBtn) {
-                if (token && user) {
+                if (token && user && user.username) {
                     adminToggleBtn.classList.add('active');
                     adminToggleBtn.innerHTML = `<i class="fa-solid fa-user-check"></i> <span id="adminBtnText">${escapeHTML(user.username)} (Logout)</span>`;
                     adminToggleBtn.title = `Logged in as ${user.username}. Click to Logout.`;
@@ -459,6 +361,9 @@
     // Expose AuthService class and singleton instance globally
     window.AuthService = AuthService;
     window.authService = new AuthService();
+    if (window.authService.getToken()) {
+        window.authService.verifySession();
+    }
 
     window.checkIsAdmin = function () {
         if (window.authService) return window.authService.isAdmin();
@@ -768,60 +673,18 @@
             } else {
                 const errJson = await res.json().catch(() => ({ message: 'Publish failed' }));
                 console.warn(`[Publish State] Server returned HTTP ${res.status}:`, errJson.message);
+                if (typeof showToast === 'function') {
+                    showToast(errJson.message || `Publish failed (HTTP ${res.status})`, true);
+                }
             }
         } catch (backendErr) {
             console.warn('[Publish State] Network error:', backendErr);
-        }
-
-        // Direct Supabase Storage Client fallback if backend proxy API is unavailable or returns non-200
-        if (!publishSuccess) {
-            const client = window.supabaseClient || getSupabaseClient();
-            if (client) {
-                try {
-                    const jsonString = JSON.stringify(exportData, null, 2);
-                    const blob = new Blob([jsonString], { type: 'application/json' });
-                    const { error: uploadErr } = await client.storage
-                        .from('academic-files')
-                        .upload('published_state/app_data.json', blob, {
-                            contentType: 'application/json',
-                            upsert: true
-                        });
-
-                    if (!uploadErr) {
-                        publishSuccess = true;
-                    } else {
-                        console.error('[Publish State] Direct Supabase upload error:', uploadErr.message);
-                        if (typeof showToast === 'function') {
-                            showToast(`Supabase upload error: ${uploadErr.message}`, true);
-                        }
-                    }
-                } catch (spErr) {
-                    console.error('[Publish State] Direct Supabase exception:', spErr);
-                }
-            }
         }
 
         if (!publishSuccess) {
             console.warn('[Publish State] Cloud sync could not be completed.');
             if (typeof showToast === 'function') {
                 showToast('Cloud sync failed: Changes saved locally only. Please check connection.', true);
-            }
-        }
-
-        // Backup deleted subjects list into Supabase DB table public.assignments for 100% permanent persistence
-        const backupClient = window.supabaseClient || getSupabaseClient();
-        if (backupClient && exportData['deleted_subjects_list']) {
-            try {
-                await backupClient
-                    .from('assignments')
-                    .upsert({
-                        id: '__deleted_subjects__',
-                        title: 'Deleted Subjects List Backup',
-                        unit: 'system',
-                        question_data_url: exportData['deleted_subjects_list']
-                    });
-            } catch (e) {
-                console.warn('[Publish State] DB deletion backup error:', e);
             }
         }
 
@@ -888,6 +751,7 @@
     async function deleteSupabaseFolder(folderPath) {
         const client = window.supabaseClient || getSupabaseClient();
         if (!client || !folderPath) return;
+        if (typeof window.checkIsAdmin === 'function' && !window.checkIsAdmin()) return;
         try {
             const listAllFiles = async (path) => {
                 const { data: items } = await client.storage
@@ -921,15 +785,10 @@
                         body: JSON.stringify({ path: fileP })
                     });
                     if (!res.ok) {
-                        if (client && client.storage) {
-                            await client.storage.from('academic-files').remove([fileP]);
-                        }
+                        console.warn(`Failed to delete file "${fileP}" via backend (HTTP ${res.status}).`);
                     }
                 } catch (e) {
                     console.warn(`Error deleting file "${fileP}":`, e);
-                    if (client && client.storage) {
-                        try { await client.storage.from('academic-files').remove([fileP]); } catch (e2) {}
-                    }
                 }
             }
         } catch (err) {
@@ -939,6 +798,7 @@
 
     async function createSubjectFolders(subjectId) {
         if (!subjectId) return;
+        if (typeof window.checkIsAdmin === 'function' && !window.checkIsAdmin()) return;
 
         const folders = [`notes/${subjectId}`, `question_bank/${subjectId}`, `assignments/${subjectId}`];
         const dummyContent = new Blob(['Folder initialized'], { type: 'text/plain' });
@@ -958,10 +818,7 @@
                     body: formData
                 });
                 if (!res.ok) {
-                    const client = window.supabaseClient || getSupabaseClient();
-                    if (client && client.storage) {
-                        await client.storage.from('academic-files').upload(keepPath, dummyContent, { upsert: true });
-                    }
+                    console.warn(`Failed to create keep file for folder "${folder}" via backend (HTTP ${res.status}).`);
                 }
             } catch (e) {
                 console.warn(`Error creating keep file for folder "${folder}":`, e);
@@ -971,8 +828,10 @@
 
     async function renameSubjectFolders(oldSubjectId, newSubjectId) {
         if (!oldSubjectId || !newSubjectId || oldSubjectId === newSubjectId) return;
+        if (typeof window.checkIsAdmin === 'function' && !window.checkIsAdmin()) return;
         const client = window.supabaseClient || getSupabaseClient();
         const categories = ['notes', 'question_bank', 'assignments'];
+        const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
 
         for (const cat of categories) {
             const oldPath = `${cat}/${oldSubjectId}`;
@@ -987,11 +846,21 @@
                                 const fromFile = `${oldPath}/${item.name}`;
                                 const toFile = `${newPath}/${item.name}`;
                                 try {
-                                    if (typeof client.storage.from('academic-files').move === 'function') {
-                                        await client.storage.from('academic-files').move(fromFile, toFile);
-                                    } else if (typeof client.storage.from('academic-files').copy === 'function') {
-                                        await client.storage.from('academic-files').copy(fromFile, toFile);
-                                        await client.storage.from('academic-files').remove([fromFile]);
+                                    const { data: urlData } = client.storage.from('academic-files').getPublicUrl(fromFile);
+                                    if (urlData && urlData.publicUrl) {
+                                        const fileRes = await fetch(urlData.publicUrl);
+                                        if (fileRes.ok) {
+                                            const fileBlob = await fileRes.blob();
+                                            const formData = new FormData();
+                                            formData.append('file', fileBlob, item.name);
+                                            formData.append('path', toFile);
+                                            const apiUrl = typeof getApiUrl === 'function' ? getApiUrl('/api/assignments/upload') : '/api/assignments/upload';
+                                            await fetch(apiUrl, {
+                                                method: 'POST',
+                                                headers: { 'Authorization': 'Bearer ' + (token || '') },
+                                                body: formData
+                                            });
+                                        }
                                     }
                                 } catch (err) {}
                             }
@@ -1030,6 +899,7 @@
     // Initialize once DOM is ready
     document.addEventListener('DOMContentLoaded', async () => {
         authService.updateHeaderUI();
+        await authService.verifySession();
         initSupabaseRealtime();
         updateUnpublishedBanner();
 
