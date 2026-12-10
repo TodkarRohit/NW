@@ -359,56 +359,58 @@ class SubjectCard {
         const qbUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getQuestionBankUrl(this.id) : `../question_bank/viewer.html?subject=${safeSubjId}&type=qb`;
         const assUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getAssignmentsUrl(this.id) : `../assignments/assignments.html?subject=${safeSubjId}`;
 
-        function isResEnabled(val) {
-            return val !== false && val !== 'false' && val !== 0 && val !== '0' && val !== undefined;
-        }
+        const isResEnabled = (val) => val !== false && val !== 'false' && val !== 0 && val !== '0';
 
-        const isNotesEnabled = !this.comingSoon && isResEnabled(res.notes);
-        const isQbEnabled = !this.comingSoon && isResEnabled(res.qb);
-        const isAssEnabled = !this.comingSoon && isResEnabled(res.assignments);
+        const resourceSpecs = [
+            {
+                key: 'notes',
+                label: 'Study Notes',
+                icon: 'fa-solid fa-book-open',
+                btnClass: 'btn-notes',
+                url: notesUrl,
+                publicEnabled: !this.comingSoon && isResEnabled(res.notes)
+            },
+            {
+                key: 'qb',
+                label: 'Question Banks',
+                icon: 'fa-solid fa-circle-question',
+                btnClass: 'btn-qb',
+                url: qbUrl,
+                publicEnabled: !this.comingSoon && isResEnabled(res.qb)
+            },
+            {
+                key: 'assignments',
+                label: 'Assignments',
+                icon: 'fa-solid fa-folder-open',
+                btnClass: 'btn-assignments',
+                url: assUrl,
+                publicEnabled: !this.comingSoon && isResEnabled(res.assignments)
+            }
+        ];
 
-        if (isNotesEnabled) {
-            resourceLinksHTML += `
-                <a href="${escapeHTML(notesUrl)}" class="btn btn-notes">
-                    <i class="fa-solid fa-book-open"></i> <span>Study Notes</span>
-                </a>
-            `;
-        } else {
-            resourceLinksHTML += `
-                <button type="button" class="btn btn-coming-soon" disabled title="Study Notes coming soon">
-                    <span class="btn-label"><i class="fa-solid fa-book-open"></i> Study Notes</span>
-                    <span class="btn-soon-pill">Coming Soon</span>
-                </button>
-            `;
-        }
-        if (isQbEnabled) {
-            resourceLinksHTML += `
-                <a href="${escapeHTML(qbUrl)}" class="btn btn-qb">
-                    <i class="fa-solid fa-circle-question"></i> <span>Question Banks</span>
-                </a>
-            `;
-        } else {
-            resourceLinksHTML += `
-                <button type="button" class="btn btn-coming-soon" disabled title="Question Banks coming soon">
-                    <span class="btn-label"><i class="fa-solid fa-circle-question"></i> Question Banks</span>
-                    <span class="btn-soon-pill">Coming Soon</span>
-                </button>
-            `;
-        }
-        if (isAssEnabled) {
-            resourceLinksHTML += `
-                <a href="${escapeHTML(assUrl)}" class="btn btn-assignments">
-                    <i class="fa-solid fa-folder-open"></i> <span>Assignments</span>
-                </a>
-            `;
-        } else {
-            resourceLinksHTML += `
-                <button type="button" class="btn btn-coming-soon" disabled title="Assignments coming soon">
-                    <span class="btn-label"><i class="fa-solid fa-folder-open"></i> Assignments</span>
-                    <span class="btn-soon-pill">Coming Soon</span>
-                </button>
-            `;
-        }
+        resourceSpecs.forEach((spec) => {
+            if (spec.publicEnabled) {
+                resourceLinksHTML += `
+                    <a href="${escapeHTML(spec.url)}" class="btn ${spec.btnClass}">
+                        <i class="${spec.icon}"></i> <span>${spec.label}</span>
+                    </a>
+                `;
+            } else if (isAdmin) {
+                resourceLinksHTML += `
+                    <a href="${escapeHTML(spec.url)}" class="btn btn-coming-soon btn-admin-manage" title="${spec.label} is Coming Soon to public — Click to add/edit/publish as Admin">
+                        <span class="btn-label"><i class="${spec.icon}"></i> ${spec.label}</span>
+                        <span class="btn-soon-pill btn-soon-admin-pill">Coming soon &bull; Admin</span>
+                    </a>
+                `;
+            } else {
+                resourceLinksHTML += `
+                    <button type="button" class="btn btn-coming-soon" disabled title="${spec.label} coming soon">
+                        <span class="btn-label"><i class="${spec.icon}"></i> ${spec.label}</span>
+                        <span class="btn-soon-pill">Coming Soon</span>
+                    </button>
+                `;
+            }
+        });
 
         customLinks.forEach(link => {
             if (link && link.title && link.url && /^https?:\/\//i.test(String(link.url).trim())) {
@@ -425,23 +427,25 @@ class SubjectCard {
 
         return `
             <article class="subject-card" data-subject="${safeSubjIdAttr}" style="--stagger:${safeStagger};">
-                <div class="card-header" style="position: relative; padding-right: ${isAdmin ? '125px' : '0'};">
-                    <div class="subject-eyebrow">
-                        ${this.code ? `<span class="subject-code-badge">${escapeHTML(this.code)}</span>` : ''}
-                        <span class="semester-tag">${escapeHTML(this.semester || 'Semester 2')}</span>
-                        <span class="branch-meta-pill">${escapeHTML(branchesDisplay)}</span>
-                        ${countLabel ? `<span class="count-meta-pill">${escapeHTML(countLabel)}</span>` : ''}
-                        ${this.comingSoon ? `<span class="coming-soon-badge">Coming Soon</span>` : ''}
+                <div class="card-header">
+                    <div class="card-header-top">
+                        <div class="subject-eyebrow">
+                            ${this.code ? `<span class="subject-code-badge">${escapeHTML(this.code)}</span>` : ''}
+                            <span class="semester-tag">${escapeHTML(this.semester || 'Semester 2')}</span>
+                            <span class="branch-meta-pill">${escapeHTML(branchesDisplay)}</span>
+                            ${countLabel ? `<span class="count-meta-pill">${escapeHTML(countLabel)}</span>` : ''}
+                            ${this.comingSoon ? `<span class="coming-soon-badge">Coming Soon</span>` : ''}
+                        </div>
+                        ${isAdmin ? `
+                            <div class="card-admin-actions">
+                                <button type="button" class="reorder-btn move-subject-up-btn" data-id="${safeSubjIdAttr}" title="Move Up" aria-label="Move subject up"><i class="fa-solid fa-arrow-up"></i></button>
+                                <button type="button" class="reorder-btn move-subject-down-btn" data-id="${safeSubjIdAttr}" title="Move Down" aria-label="Move subject down"><i class="fa-solid fa-arrow-down"></i></button>
+                                <button type="button" class="edit-subject-btn" data-id="${safeSubjIdAttr}" title="Edit Subject" aria-label="Edit subject"><i class="fa-solid fa-pen-to-square"></i></button>
+                                <button type="button" class="delete-subject-btn" data-id="${safeSubjIdAttr}" title="Delete Subject" aria-label="Delete subject"><i class="fa-solid fa-trash"></i></button>
+                            </div>
+                        ` : ''}
                     </div>
                     <h2>${escapeHTML(this.title)}</h2>
-                    ${isAdmin ? `
-                        <div class="card-admin-actions" style="position: absolute; top: 0; right: 0; display: flex; gap: 4px;">
-                            <button type="button" class="reorder-btn move-subject-up-btn" data-id="${safeSubjIdAttr}" title="Move Up" aria-label="Move subject up"><i class="fa-solid fa-arrow-up"></i></button>
-                            <button type="button" class="reorder-btn move-subject-down-btn" data-id="${safeSubjIdAttr}" title="Move Down" aria-label="Move subject down"><i class="fa-solid fa-arrow-down"></i></button>
-                            <button type="button" class="edit-subject-btn" data-id="${safeSubjIdAttr}" title="Edit Subject"><i class="fa-solid fa-pen-to-square"></i></button>
-                            <button type="button" class="delete-subject-btn" data-id="${safeSubjIdAttr}" title="Delete Subject"><i class="fa-solid fa-trash"></i></button>
-                        </div>
-                    ` : ''}
                 </div>
                 <div class="resource-links">
                     ${resourceLinksHTML}
@@ -1074,8 +1078,18 @@ window.SubjectCard = SubjectCard;
     }
 
 
-    // Search Input Listeners
+    // Search Input Listeners & Responsive Placeholder
+    function updateSearchPlaceholder() {
+        if (!searchInput) return;
+        const isNarrow = window.innerWidth <= 640;
+        searchInput.placeholder = isNarrow
+            ? 'Search subjects, units, codes...'
+            : 'Search by subject, topic, or code (e.g. DSA, OOP)...';
+    }
+
     if (searchInput) {
+        updateSearchPlaceholder();
+        window.addEventListener('resize', updateSearchPlaceholder);
         searchInput.addEventListener('input', (e) => renderSubjectsGrid(e.target.value));
 
         document.addEventListener('keydown', (e) => {

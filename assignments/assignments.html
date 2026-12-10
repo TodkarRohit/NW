@@ -18,8 +18,8 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="../assets/styles.css?v=3.6">
-    <link rel="stylesheet" href="assignments.css?v=3.6">
+    <link rel="stylesheet" href="../assets/styles.css?v=3.7">
+    <link rel="stylesheet" href="assignments.css?v=3.7">
 </head>
 
 <body>
@@ -125,6 +125,9 @@
             </div>
         </div>
 
+        <!-- 4. Admin Assignment Management Toolbar (Admin Only) -->
+        <section id="adminUploadPortalSection" class="admin-ass-toolbar" style="display: none;"></section>
+
         <!-- 5. Assignments Container (Two Sections Format per Chapter) -->
         <section class="assignments-container" id="assignmentsList">
             <!-- Dynamic Assignment Cards rendered via JS -->
@@ -150,17 +153,18 @@
         </div>
     </div>
 
-    <!-- Admin PDF Upload Modal (Popup alternative) -->
+    <!-- Admin PDF Upload / Edit Modal -->
     <div class="admin-upload-backdrop" id="uploadModalBackdrop">
         <div class="admin-upload-card">
             <div class="upload-modal-header">
                 <div class="modal-title-group">
                     <i class="fa-solid fa-file-circle-plus"></i>
-                    <h3>Upload New Assignment (Admin)</h3>
+                    <h3 id="uploadModalTitle">Upload New Assignment (Admin)</h3>
                 </div>
                 <button class="close-modal-btn" id="closeUploadModalBtn"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <form id="adminUploadForm" class="upload-modal-body">
+                <input type="hidden" id="uploadEditingAssId" value="">
                 <div class="form-row-2">
                     <div class="form-group">
                         <label for="uploadSubjectSelect"><i class="fa-solid fa-book"></i> Select Subject</label>
@@ -194,8 +198,9 @@
                         <div class="file-dropzone" id="qDropzone">
                             <i class="fa-solid fa-cloud-arrow-up"></i>
                             <span class="file-name-display" id="qPdfName">Choose Question PDF...</span>
-                            <input type="file" id="uploadQuestionPdf" accept=".pdf" required>
+                            <input type="file" id="uploadQuestionPdf" accept=".pdf">
                         </div>
+                        <span id="qPdfCurrentHint" style="display:none; font-size:0.76rem; color:var(--text-muted); margin-top:4px;"></span>
                     </div>
                     <div class="form-group">
                         <label for="uploadAnswerPdf"><i class="fa-solid fa-file-pdf" style="color:#16a34a"></i> Answer / Solution PDF File (Optional)</label>
@@ -219,9 +224,42 @@
 
                 <div class="modal-actions">
                     <button type="button" class="cancel-btn" id="cancelUploadBtn">Cancel</button>
-                    <button type="submit" class="submit-upload-btn"><i class="fa-solid fa-cloud-arrow-up"></i> Save & Publish Assignment</button>
+                    <button type="submit" id="uploadSubmitBtn" class="submit-upload-btn"><i class="fa-solid fa-cloud-arrow-up"></i> Save &amp; Publish Assignment</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Admin Unit / Chapter Manager Modal -->
+    <div class="admin-upload-backdrop" id="assUnitModalBackdrop">
+        <div class="admin-upload-card" style="max-width: 560px;">
+            <div class="upload-modal-header">
+                <div class="modal-title-group">
+                    <i class="fa-solid fa-folder-tree"></i>
+                    <h3>Manage Chapters / Units</h3>
+                </div>
+                <button type="button" class="close-modal-btn" id="closeAssUnitModalBtn"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="upload-modal-body">
+                <form id="assUnitForm" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--element-border);">
+                    <input type="hidden" id="assEditingUnitId" value="">
+                    <div class="form-row-2">
+                        <div class="form-group">
+                            <label for="assUnitLabelInput">Unit Label (e.g. Unit 1)</label>
+                            <input type="text" id="assUnitLabelInput" placeholder="Unit 1" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="assUnitTitleInput">Chapter / Topic Name</label>
+                            <input type="text" id="assUnitTitleInput" placeholder="e.g. Arrays & Linked Lists" required>
+                        </div>
+                    </div>
+                    <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                        <button type="button" class="cancel-btn" id="cancelEditAssUnitBtn" style="display:none;">Cancel Edit</button>
+                        <button type="submit" class="submit-upload-btn" id="saveAssUnitBtn"><i class="fa-solid fa-plus"></i> Save Unit</button>
+                    </div>
+                </form>
+                <div id="assUnitsManagerList" style="display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto;"></div>
+            </div>
         </div>
     </div>
 
@@ -287,11 +325,11 @@
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"
         integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5"
         crossorigin="anonymous"></script>
-    <script defer src="../assets/config.js?v=3.6"></script>
-    <script defer src="../assets/data.js?v=3.6"></script>
-    <script defer src="../assets/auth.js?v=3.6"></script>
-    <script defer src="../assets/loading-content.js?v=3.6"></script>
-    <script defer src="assignments.js?v=3.6"></script>
-    <script defer src="../assets/auth-modal.js?v=3.6"></script>
+    <script defer src="../assets/config.js?v=3.7"></script>
+    <script defer src="../assets/data.js?v=3.7"></script>
+    <script defer src="../assets/auth.js?v=3.7"></script>
+    <script defer src="../assets/loading-content.js?v=3.7"></script>
+    <script defer src="assignments.js?v=3.7"></script>
+    <script defer src="../assets/auth-modal.js?v=3.7"></script>
 </body>
 </html>

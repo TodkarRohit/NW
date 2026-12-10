@@ -308,6 +308,28 @@ body {
     box-shadow: 0 6px 16px rgba(37, 99, 235, 0.45);
 }
 
+#downloadFileBtn:disabled,
+body[data-resource="notes"] #downloadFileBtn:disabled,
+body[data-resource="qb"] #downloadFileBtn:disabled,
+.action-btn.primary-btn:disabled {
+    background: #e5e5ea !important;
+    border-color: #d1d1d6 !important;
+    color: #6e6e73 !important;
+    box-shadow: none !important;
+    transform: none !important;
+    opacity: 0.85 !important;
+    cursor: not-allowed !important;
+}
+
+body[data-theme="dark"] #downloadFileBtn:disabled,
+body[data-resource="notes"][data-theme="dark"] #downloadFileBtn:disabled,
+body[data-resource="qb"][data-theme="dark"] #downloadFileBtn:disabled,
+body[data-theme="dark"] .action-btn.primary-btn:disabled {
+    background: #2c2c2e !important;
+    border-color: #3a3a3c !important;
+    color: #8e8e93 !important;
+}
+
 .mobile-toggle-btn {
     display: none;
     background: transparent;

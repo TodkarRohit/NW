@@ -30,8 +30,23 @@
         });
     }
 
+    function normalizeSubjectResources(rawRes) {
+        const src = (rawRes && typeof rawRes === 'object') ? rawRes : {};
+        return {
+            notes: src.notes !== false && src.notes !== 'false' && src.notes !== 0 && src.notes !== '0',
+            qb: src.qb !== false && src.qb !== 'false' && src.qb !== 0 && src.qb !== '0',
+            assignments: src.assignments !== false && src.assignments !== 'false' && src.assignments !== 0 && src.assignments !== '0'
+        };
+    }
+
     function setCatalogState(nextCatalog) {
         if (!nextCatalog || typeof nextCatalog !== 'object') return catalogState;
+        const normalizedSubjects = Array.isArray(nextCatalog.subjects)
+            ? nextCatalog.subjects
+                .filter(Boolean)
+                .map((s) => ({ ...s, resources: normalizeSubjectResources(s.resources) }))
+                .sort((a, b) => (a.order || 0) - (b.order || 0))
+            : [];
         catalogState = {
             schema_version: 2,
             catalog_version: Number(nextCatalog.catalog_version || 0),
@@ -39,7 +54,7 @@
             updated_by: nextCatalog.updated_by || null,
             branches: Array.isArray(nextCatalog.branches) ? [...nextCatalog.branches].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
             semesters: Array.isArray(nextCatalog.semesters) ? [...nextCatalog.semesters].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
-            subjects: Array.isArray(nextCatalog.subjects) ? [...nextCatalog.subjects].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
+            subjects: normalizedSubjects,
             assignments: Array.isArray(nextCatalog.assignments) ? nextCatalog.assignments : [],
             docs: (nextCatalog.docs && typeof nextCatalog.docs === 'object') ? nextCatalog.docs : {},
             deleted_keys_global: Array.isArray(nextCatalog.deleted_keys_global) ? nextCatalog.deleted_keys_global : []
@@ -157,7 +172,8 @@
 
     function getCatalogAssignments(subjectKeyOrSlug) {
         const all = Array.isArray(catalogState.assignments) ? catalogState.assignments : [];
-        if (!subjectKeyOrSlug) return all;
+        const sorted = [...all].sort((a, b) => (Number(a && a.order) || 0) - (Number(b && b.order) || 0));
+        if (!subjectKeyOrSlug) return sorted;
         const subj = findCatalogSubject(subjectKeyOrSlug);
         const keys = new Set([String(subjectKeyOrSlug).toLowerCase()]);
         if (subj) {
@@ -166,8 +182,10 @@
             if (subj.code) keys.add(String(subj.code).toLowerCase());
             (subj.aliases || []).forEach(a => keys.add(String(a).toLowerCase()));
         }
-        return all.filter(a => a && keys.has(String(a.subject_key || a.subjectKey || '').toLowerCase()));
+        return sorted.filter(a => a && keys.has(String(a.subject_key || a.subjectKey || '').toLowerCase()));
     }
+
+    window.normalizeSubjectResources = normalizeSubjectResources;
 
     window.getCatalogState = getCatalogState;
     window.setCatalogState = setCatalogState;
@@ -202,8 +220,10 @@ window.customConfirm = function (message) {
 
         if (msgEl) msgEl.textContent = message;
         backdrop.style.display = 'flex';
+        backdrop.classList.add('active');
 
         const cleanup = () => {
+            backdrop.classList.remove('active');
             backdrop.style.display = 'none';
             okBtn.removeEventListener('click', onOk);
             cancelBtn.removeEventListener('click', onCancel);
@@ -274,24 +294,31 @@ class NavigationManager {
         const backBtn = document.getElementById('backToHome') || document.querySelector('.back-btn');
 
         const subj = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(subjectKey) : null;
-        const res = (subj && subj.resources) ? subj.resources : { notes: true, qb: true, assignments: true };
+        const res = typeof window.normalizeSubjectResources === 'function'
+            ? window.normalizeSubjectResources(subj && subj.resources)
+            : { notes: true, qb: true, assignments: true };
         const targetId = (subj && (subj.slug || subj.id)) || subjectKey;
-        const isResEnabled = (val) => val !== false && val !== 'false' && val !== 0 && val !== '0' && val !== undefined && !(subj && subj.comingSoon);
+        const isAdmin = typeof window.checkIsAdmin === 'function' ? window.checkIsAdmin() : false;
+        const isPublicResEnabled = (val) => val !== false && val !== 'false' && val !== 0 && val !== '0' && !(subj && subj.comingSoon);
 
-        const setupTab = (el, enabled, url, title, isActive) => {
+        const setupTab = (el, publicEnabled, url, title, isActive) => {
             if (!el) return;
             el.style.display = 'inline-flex';
-            if (enabled && targetId) {
+            const canOpen = Boolean((publicEnabled || isAdmin) && targetId);
+            if (canOpen) {
                 el.href = url;
                 el.classList.remove('disabled');
+                el.classList.toggle('admin-coming-soon', Boolean(isAdmin && !publicEnabled));
                 el.removeAttribute('aria-disabled');
                 el.style.opacity = '';
                 el.style.pointerEvents = '';
-                el.title = title;
+                el.title = (isAdmin && !publicEnabled)
+                    ? `${title} (Coming soon to public — Admin manage)`
+                    : title;
                 el.classList.toggle('active', isActive);
             } else {
                 el.href = '#';
-                el.classList.remove('active');
+                el.classList.remove('active', 'admin-coming-soon');
                 el.classList.add('disabled');
                 el.setAttribute('aria-disabled', 'true');
                 el.style.opacity = '0.55';
@@ -300,9 +327,9 @@ class NavigationManager {
             }
         };
 
-        setupTab(notesLink, isResEnabled(res.notes), this.getNotesUrl(targetId), 'Study Notes', activeTab === 'notes');
-        setupTab(qbLink, isResEnabled(res.qb), this.getQuestionBankUrl(targetId), 'Question Banks', activeTab === 'qb');
-        setupTab(assLink, isResEnabled(res.assignments), this.getAssignmentsUrl(targetId), 'Assignments', activeTab === 'assignments');
+        setupTab(notesLink, isPublicResEnabled(res.notes), this.getNotesUrl(targetId), 'Study Notes', activeTab === 'notes');
+        setupTab(qbLink, isPublicResEnabled(res.qb), this.getQuestionBankUrl(targetId), 'Question Banks', activeTab === 'qb');
+        setupTab(assLink, isPublicResEnabled(res.assignments), this.getAssignmentsUrl(targetId), 'Assignments', activeTab === 'assignments');
 
         if (backBtn && backBtn.tagName === 'A') {
             backBtn.href = this.getHomeUrl();

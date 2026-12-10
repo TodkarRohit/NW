@@ -129,6 +129,10 @@ function parseAliases(rawAliases, subjId, code) {
     return list;
 }
 
+function normalizeResourceFlag(val) {
+    return val !== false && val !== 'false' && val !== 0 && val !== '0';
+}
+
 function normalizeSubject(raw, idx = 0) {
     if (!raw || typeof raw !== 'object') return null;
     const id = String(raw.id || raw.slug || raw.code || '').trim();
@@ -141,11 +145,11 @@ function normalizeSubject(raw, idx = 0) {
         ? Array.from(new Set(raw.branches.map(b => String(b).trim().toUpperCase()).filter(Boolean)))
         : ['ALL'];
 
-    const resObj = raw.resources || {};
+    const resObj = (raw.resources && typeof raw.resources === 'object') ? raw.resources : {};
     const resources = {
-        notes: resObj.notes !== false,
-        qb: resObj.qb !== false,
-        assignments: resObj.assignments !== false
+        notes: normalizeResourceFlag(resObj.notes),
+        qb: normalizeResourceFlag(resObj.qb),
+        assignments: normalizeResourceFlag(resObj.assignments)
     };
 
     const chapters = (Array.isArray(raw.chapters) ? raw.chapters : [])
@@ -431,7 +435,10 @@ function normalizeCatalogV2(input) {
             branches,
             semesters,
             subjects,
-            assignments: Array.isArray(input.assignments) ? input.assignments : [],
+            assignments: (Array.isArray(input.assignments) ? input.assignments : [])
+                .filter(Boolean)
+                .map((a, i) => ({ ...a, order: Number.isFinite(Number(a.order)) ? Number(a.order) : (i + 1) }))
+                .sort((a, b) => (a.order || 0) - (b.order || 0)),
             docs,
             deleted_keys_global: Array.isArray(input.deleted_keys_global) ? input.deleted_keys_global : []
         };

@@ -252,7 +252,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const matches = displayTitle.toLowerCase().includes(searchLower) || displayName.toLowerCase().includes(searchLower);
 
             if (matches) {
-                const isItemComingSoon = Boolean(item.comingSoon || subjectData.comingSoon);
+                const isAdminMode = checkIsAdmin();
+                const isPublicComingSoon = Boolean(item.comingSoon || subjectData.comingSoon);
+                const isBlockedComingSoon = !isAdminMode && isPublicComingSoon;
                 let uploadedFiles = [];
                 if (isQB || isAss) {
                     const qFile = getItemDocFile(index, 'questions');
@@ -263,7 +265,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     const nFile = getItemDocFile(index, 'notes');
                     if (nFile) uploadedFiles.push(nFile);
                 }
-                const hasDoc = !isItemComingSoon && uploadedFiles.length > 0;
+                const hasDoc = !isBlockedComingSoon && uploadedFiles.length > 0;
+                const statusBadgeHtml = hasDoc
+                    ? (isAdminMode && isPublicComingSoon
+                        ? `<span style="font-size: 0.68rem; background: rgba(245, 158, 11, 0.16); color: #d97706; padding: 2px 6px; border-radius: 4px; font-weight: 700; white-space: nowrap;">Soon &bull; PDF</span>`
+                        : `<span style="font-size: 0.7rem; background: #dcfce7; color: #15803d; padding: 2px 6px; border-radius: 4px; font-weight: 700; white-space: nowrap;">PDF</span>`)
+                    : `<span style="font-size: 0.68rem; background: rgba(148, 163, 184, 0.18); color: #64748b; padding: 2px 6px; border-radius: 4px; font-weight: 600; white-space: nowrap;">Coming soon</span>`;
 
                 const itemBtn = document.createElement('li');
                 itemBtn.style.setProperty('--stagger', String(Math.min(index, 6)));
@@ -276,13 +283,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 btnInner.setAttribute('type', 'button');
                 btnInner.style.width = '100%';
 
-                const isAdminMode = checkIsAdmin();
-
                 btnInner.innerHTML = `
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; width: 100%;">
                         <span class="chapter-item-title" style="flex:1; text-align:left;">${escapeHTML(displayTitle)}</span>
                         <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
-                            ${hasDoc ? `<span style="font-size: 0.7rem; background: #dcfce7; color: #15803d; padding: 2px 6px; border-radius: 4px; font-weight: 700; white-space: nowrap;">PDF</span>` : `<span style="font-size: 0.68rem; background: rgba(148, 163, 184, 0.18); color: #64748b; padding: 2px 6px; border-radius: 4px; font-weight: 600; white-space: nowrap;">Coming soon</span>`}
+                            ${statusBadgeHtml}
                             ${isAdminMode ? `
                                 <button type="button" class="reorder-btn move-unit-up-btn" data-index="${index}" ${index === 0 ? 'disabled' : ''} title="Move Unit Up" style="width:22px;height:22px;"><i class="fa-solid fa-arrow-up"></i></button>
                                 <button type="button" class="reorder-btn move-unit-down-btn" data-index="${index}" ${index === items.length - 1 ? 'disabled' : ''} title="Move Unit Down" style="width:22px;height:22px;"><i class="fa-solid fa-arrow-down"></i></button>
@@ -520,14 +525,17 @@ document.addEventListener('DOMContentLoaded', () => {
             `;
         }
 
-        // Check if an uploaded document exists for current view in DB catalog
-        const isItemComingSoon = Boolean(currentItem.comingSoon || subjectData.comingSoon);
-        const docData = isItemComingSoon ? null : getItemDocFile(index, isQB ? currentQBView : 'notes');
+        // Check if an uploaded document exists for current view in DB catalog (Admin always sees/manages coming-soon docs)
+        const isAdminMode = checkIsAdmin();
+        const isPublicComingSoon = Boolean(currentItem.comingSoon || subjectData.comingSoon);
+        const isBlockedComingSoon = !isAdminMode && isPublicComingSoon;
+        const docData = isBlockedComingSoon ? null : getItemDocFile(index, isQB ? currentQBView : 'notes');
 
-        if (docData && !isItemComingSoon) {
+        if (docData && !isBlockedComingSoon) {
             itemUploadStatus.className = "status-indicator uploaded";
-            const isAdminMode = checkIsAdmin();
-            statusText.textContent = isQB ? `${currentQBView === 'questions' ? 'Question' : 'Answer'} PDF Attached` : "Document Attached";
+            statusText.textContent = isPublicComingSoon
+                ? `Coming Soon (Admin Preview — ${isQB ? (currentQBView === 'questions' ? 'Question' : 'Answer') : 'Document'} Attached)`
+                : (isQB ? `${currentQBView === 'questions' ? 'Question' : 'Answer'} PDF Attached` : "Document Attached");
 
             const safeDocSrc = safeMediaUrl(docData.url || docData.data);
             const rawDisplayDocName = getDisplayFileName(docData.name, safeDocSrc);
@@ -1085,8 +1093,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateDownloadBtnUI() {
         const currentItem = items && items[activeIndex];
-        const isBlockedComingSoon = Boolean(!currentItem || currentItem.comingSoon || subjectData.comingSoon);
-        const docFile = isBlockedComingSoon ? null : getItemDocFile(activeIndex, isQB ? currentQBView : 'notes');
+        const isAdminMode = checkIsAdmin();
+        const isBlockedComingSoon = !isAdminMode && Boolean(!currentItem || currentItem.comingSoon || subjectData.comingSoon);
+        const docFile = (!currentItem || isBlockedComingSoon) ? null : getItemDocFile(activeIndex, isQB ? currentQBView : 'notes');
         const hasPdf = Boolean(!isSubjectNotFound && !isInvalidType && docFile && (docFile.url || docFile.data));
 
         if (downloadBtnText) {
@@ -1100,13 +1109,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (downloadFileBtn) {
             downloadFileBtn.disabled = !hasPdf;
-            downloadFileBtn.style.opacity = hasPdf ? '1' : '0.5';
+            downloadFileBtn.style.opacity = '';
             downloadFileBtn.style.cursor = hasPdf ? 'pointer' : 'not-allowed';
             downloadFileBtn.title = hasPdf ? 'Download active PDF file' : 'Coming soon — No PDF available yet';
         }
         if (printBtn) {
             printBtn.disabled = !hasPdf;
-            printBtn.style.opacity = hasPdf ? '1' : '0.5';
+            printBtn.style.opacity = '';
             printBtn.style.cursor = hasPdf ? 'pointer' : 'not-allowed';
             printBtn.title = hasPdf ? 'Print this document' : 'No PDF available to print';
         }
@@ -1115,7 +1124,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function handleDownloadActiveFile() {
         const currentItem = items[activeIndex];
-        if (!currentItem || isSubjectNotFound || isInvalidType || currentItem.comingSoon || subjectData.comingSoon) return;
+        const isAdminMode = checkIsAdmin();
+        if (!currentItem || isSubjectNotFound || isInvalidType || (!isAdminMode && (currentItem.comingSoon || subjectData.comingSoon))) return;
 
         const docData = getItemDocFile(activeIndex, isQB ? currentQBView : 'notes');
 
@@ -1221,7 +1231,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // 10. Print Control
     printBtn.addEventListener('click', () => {
         const currentItem = items && items[activeIndex];
-        const docData = (currentItem && !currentItem.comingSoon && !subjectData.comingSoon)
+        const isAdminMode = checkIsAdmin();
+        const docData = (currentItem && (isAdminMode || (!currentItem.comingSoon && !subjectData.comingSoon)))
             ? getItemDocFile(activeIndex, isQB ? currentQBView : 'notes')
             : null;
         if (!docData) {
@@ -1661,10 +1672,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     window.addEventListener('auth_state_changed', () => {
         updateUploadBtnUI();
+        if (typeof NavigationManager !== 'undefined' && subjectKey) {
+            NavigationManager.connectHeaderTabs(subjectKey, isQB ? 'qb' : 'notes');
+        }
         renderItemList(chapterSearchInput ? chapterSearchInput.value : '');
         if (items && items.length > 0 && typeof loadItemContent === 'function') {
             loadItemContent(activeIndex);
         }
+        updateDownloadBtnUI();
     });
 
     init();
