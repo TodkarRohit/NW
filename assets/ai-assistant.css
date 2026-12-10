@@ -1,0 +1,533 @@
+/**
+ * Engineering Notes Hub - Study AI Assistant (Phase 1 UI-Only)
+ * Apple-inspired surfaces, single restrained accent, GPU-only transform/opacity motion.
+ */
+
+:root {
+    --ai-surface: #ffffff;
+    --ai-surface-secondary: #f5f5f7;
+    --ai-border: rgba(0, 0, 0, 0.09);
+    --ai-text: #1d1d1f;
+    --ai-muted: #6e6e73;
+    --ai-accent: #0071e3;
+    --ai-accent-hover: #0066cc;
+    --ai-accent-subtle: rgba(0, 113, 227, 0.1);
+    --ai-warn-bg: rgba(245, 158, 11, 0.12);
+    --ai-warn-border: rgba(245, 158, 11, 0.32);
+    --ai-warn-text: #b45309;
+    --ai-shadow: 0 24px 60px rgba(0, 0, 0, 0.18), 0 4px 16px rgba(0, 0, 0, 0.08);
+}
+
+html[data-theme="dark"],
+body[data-theme="dark"] {
+    --ai-surface: #1c1c1e;
+    --ai-surface-secondary: #2c2c2e;
+    --ai-border: rgba(255, 255, 255, 0.13);
+    --ai-text: #f5f5f7;
+    --ai-muted: #a1a1a6;
+    --ai-accent: #0a84ff;
+    --ai-accent-hover: #0077ed;
+    --ai-accent-subtle: rgba(10, 132, 255, 0.16);
+    --ai-warn-bg: rgba(245, 158, 11, 0.15);
+    --ai-warn-border: rgba(245, 158, 11, 0.35);
+    --ai-warn-text: #fbbf24;
+    --ai-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.study-ai-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1900;
+    background: rgba(0, 0, 0, 0.28);
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 20px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+    box-sizing: border-box;
+}
+
+.study-ai-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.study-ai-panel {
+    width: min(440px, calc(100vw - 40px));
+    height: min(690px, calc(100dvh - 40px));
+    background: var(--ai-surface);
+    color: var(--ai-text);
+    border: 1px solid var(--ai-border);
+    border-radius: 22px;
+    box-shadow: var(--ai-shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", sans-serif;
+    transform: translateY(16px) scale(0.97);
+    opacity: 0;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.study-ai-backdrop.open .study-ai-panel {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+}
+
+/* Header */
+.study-ai-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--ai-border);
+    background: var(--ai-surface);
+    flex-shrink: 0;
+}
+
+.study-ai-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.study-ai-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    background: var(--ai-accent-subtle);
+    color: var(--ai-accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    flex-shrink: 0;
+}
+
+.study-ai-title-text h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ai-text);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.study-ai-phase-pill {
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    background: var(--ai-warn-bg);
+    color: var(--ai-warn-text);
+    border: 1px solid var(--ai-warn-border);
+}
+
+.study-ai-title-text p {
+    margin: 2px 0 0 0;
+    font-size: 0.75rem;
+    color: var(--ai-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.study-ai-close-btn {
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 9999px;
+    border: 1px solid var(--ai-border);
+    background: var(--ai-surface-secondary);
+    color: var(--ai-text);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    flex-shrink: 0;
+    transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.study-ai-close-btn:hover {
+    border-color: var(--ai-accent);
+    color: var(--ai-accent);
+}
+
+.study-ai-close-btn:active {
+    transform: scale(0.94);
+}
+
+/* Segmented Navigation */
+.study-ai-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin: 10px 14px 0 14px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--ai-surface-secondary);
+    border: 1px solid var(--ai-border);
+    flex-shrink: 0;
+}
+
+.study-ai-tab-btn {
+    min-height: 36px;
+    padding: 6px 6px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ai-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: background-color 0.18s ease, color 0.18s ease, transform 0.15s ease;
+    white-space: nowrap;
+}
+
+.study-ai-tab-btn.active {
+    background: var(--ai-surface);
+    color: var(--ai-text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+/* Honest Coming Soon Banner & Context Bar */
+.study-ai-status-bar {
+    margin: 10px 14px 0 14px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: var(--ai-warn-bg);
+    border: 1px solid var(--ai-warn-border);
+    color: var(--ai-warn-text);
+    font-size: 0.78rem;
+    line-height: 1.4;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.study-ai-context-chip {
+    margin: 8px 14px 0 14px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: var(--ai-surface-secondary);
+    border: 1px solid var(--ai-border);
+    font-size: 0.78rem;
+    color: var(--ai-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.study-ai-context-chip i {
+    color: var(--ai-accent);
+    flex-shrink: 0;
+}
+
+.study-ai-context-value {
+    color: var(--ai-text);
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Main Body */
+.study-ai-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.study-ai-quick-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+
+.study-ai-action-chip {
+    min-height: 36px;
+    padding: 7px 12px;
+    border-radius: 9999px;
+    border: 1px solid var(--ai-border);
+    background: var(--ai-surface-secondary);
+    color: var(--ai-text);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease, transform 0.15s ease;
+}
+
+.study-ai-action-chip:hover {
+    border-color: var(--ai-accent);
+    background: var(--ai-accent-subtle);
+    color: var(--ai-accent);
+}
+
+.study-ai-action-chip:active {
+    transform: scale(0.97);
+}
+
+.study-ai-thread {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.study-ai-msg {
+    padding: 11px 13px;
+    border-radius: 14px;
+    font-size: 0.84rem;
+    line-height: 1.5;
+    border: 1px solid var(--ai-border);
+}
+
+.study-ai-msg.user {
+    align-self: flex-end;
+    max-width: 86%;
+    background: var(--ai-accent);
+    color: #ffffff;
+    border-color: transparent;
+}
+
+.study-ai-msg.system {
+    background: var(--ai-surface-secondary);
+    color: var(--ai-text);
+}
+
+.study-ai-msg-meta {
+    font-size: 0.72rem;
+    color: var(--ai-muted);
+    margin-top: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+/* Compose Bar */
+.study-ai-compose {
+    padding: 10px 14px 12px 14px;
+    border-top: 1px solid var(--ai-border);
+    background: var(--ai-surface);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.study-ai-compose input {
+    flex: 1;
+    min-width: 0;
+    min-height: 42px;
+    padding: 9px 14px;
+    border-radius: 9999px;
+    border: 1px solid var(--ai-border);
+    background: var(--ai-surface-secondary);
+    color: var(--ai-text);
+    font-size: 0.88rem;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.study-ai-compose input:focus {
+    border-color: var(--ai-accent);
+    box-shadow: 0 0 0 3px var(--ai-accent-subtle);
+}
+
+.study-ai-send-btn {
+    min-width: 42px;
+    min-height: 42px;
+    padding: 0 14px;
+    border-radius: 9999px;
+    border: none;
+    background: var(--ai-accent);
+    color: #ffffff;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background-color 0.16s ease, transform 0.14s ease;
+}
+
+.study-ai-send-btn:hover {
+    background: var(--ai-accent-hover);
+}
+
+.study-ai-send-btn:active {
+    transform: scale(0.95);
+}
+
+/* Flashcards Preview */
+.ai-deck-card {
+    background: var(--ai-surface-secondary);
+    border: 1px solid var(--ai-border);
+    border-radius: 16px;
+    padding: 18px 16px;
+    min-height: 170px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    cursor: pointer;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease;
+}
+
+.ai-deck-card:hover {
+    border-color: var(--ai-accent);
+}
+
+.ai-deck-card.is-flipped {
+    background: var(--ai-accent-subtle);
+    border-color: var(--ai-accent);
+}
+
+.ai-deck-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ai-accent);
+}
+
+.ai-deck-content {
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.45;
+    margin: 12px 0;
+}
+
+.ai-deck-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ai-mini-btn {
+    min-height: 38px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--ai-border);
+    background: var(--ai-surface);
+    color: var(--ai-text);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ai-mini-btn:hover:not(:disabled) {
+    border-color: var(--ai-accent);
+    color: var(--ai-accent);
+}
+
+.ai-mini-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Quiz Preview */
+.ai-quiz-box {
+    background: var(--ai-surface-secondary);
+    border: 1px solid var(--ai-border);
+    border-radius: 16px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.ai-quiz-option {
+    width: 100%;
+    text-align: left;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--ai-border);
+    background: var(--ai-surface);
+    color: var(--ai-text);
+    font-size: 0.84rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.ai-quiz-option.selected {
+    border-color: var(--ai-accent);
+    background: var(--ai-accent-subtle);
+    font-weight: 600;
+}
+
+.ai-placeholder-card {
+    background: var(--ai-surface-secondary);
+    border: 1px solid var(--ai-border);
+    border-radius: 14px;
+    padding: 14px;
+    font-size: 0.83rem;
+    line-height: 1.5;
+}
+
+.ai-placeholder-card h4 {
+    margin: 0 0 6px 0;
+    font-size: 0.9rem;
+    color: var(--ai-text);
+}
+
+@media (max-width: 640px) {
+    .study-ai-backdrop {
+        padding: 0;
+        align-items: flex-end;
+        justify-content: stretch;
+    }
+
+    .study-ai-panel {
+        width: 100vw;
+        max-width: 100vw;
+        height: 92dvh;
+        max-height: 92dvh;
+        border-radius: 20px 20px 0 0;
+        border-bottom: none;
+        padding-bottom: env(safe-area-inset-bottom, 0);
+    }
+
+    .study-ai-tab-btn {
+        font-size: 0.74rem;
+        gap: 4px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .study-ai-backdrop,
+    .study-ai-panel,
+    .study-ai-action-chip,
+    .ai-deck-card {
+        transition: none !important;
+    }
+}
