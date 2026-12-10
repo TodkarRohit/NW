@@ -635,12 +635,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 8. Update Admin Upload Section UI
     // ---------------------------------------------------------
     function updateAdminUI() {
-        if (window.authService && typeof window.authService.updateHeaderUI === 'function') {
-            window.authService.updateHeaderUI();
-        } else if (adminToggleBtn) {
-            adminToggleBtn.classList.remove('active');
-            adminToggleBtn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> <span id="adminBtnText">Login / Register</span>';
-        }
+        isAdminMode = checkIsAdmin();
         if (openUploadModalBtn) {
             openUploadModalBtn.style.display = isAdminMode ? 'inline-flex' : 'none';
         }

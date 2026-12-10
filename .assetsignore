@@ -1,0 +1,21 @@
+# Exclude backend server code, secrets, SQL scripts, docs & configs from Cloudflare Workers static assets
+.git
+.git/**
+.github
+.github/**
+.env
+.env.*
+*.env
+*.sql
+*.md
+*.json
+*.jsonc
+*.log
+.gitignore
+.assetsignore
+node_modules
+node_modules/**
+server
+server/**
+scripts
+scripts/**
