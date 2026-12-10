@@ -408,8 +408,14 @@
         localStorage.setItem(CATALOG_SYNCED_KEY, 'true');
     }
 
+    function hasHydratedCatalogData() {
+        if (typeof window.getCatalogState !== 'function') return false;
+        const st = window.getCatalogState();
+        return Boolean(st && ((Array.isArray(st.subjects) && st.subjects.length > 0) || (Array.isArray(st.branches) && st.branches.length > 0)));
+    }
+
     function hasSyncedCatalog() {
-        return localStorage.getItem(CATALOG_SYNCED_KEY) === 'true';
+        return localStorage.getItem(CATALOG_SYNCED_KEY) === 'true' && hasHydratedCatalogData();
     }
 
     function formatShortTime(isoOrMs) {
@@ -497,71 +503,56 @@
         updateUnpublishedBanner();
     };
 
-    function applyPublishedCatalogPayload(publishedData, serverVersion, serverUpdatedAt) {
-        if (!publishedData || typeof publishedData !== 'object') return false;
+    function applyPublishedCatalogPayload(payload, serverVersion, serverUpdatedAt, serverUpdatedBy) {
+        if (!payload || typeof payload !== 'object') return false;
 
         window.lastCloudSyncTime = Date.now();
-        const syncPrefixes = [
-            'doc_upload_',
-            'custom_items_',
-            'modified_items_',
-            'modified_units_',
-            'deleted_units_',
-            'custom_assignments_',
-            'deleted_keys_',
-            'custom_subjects_',
-            'modified_subjects_',
-            'deleted_subjects_',
-            'custom_branches_',
-            'modified_branches_',
-            'deleted_branches_'
-        ];
+        let nextCatalog = payload;
 
-        // 1. Purge existing local sync keys so server snapshot is authoritative
-        const allKeys = Object.keys(localStorage);
-        allKeys.forEach(k => {
-            if (syncPrefixes.some(p => k.startsWith(p))) {
-                localStorage.removeItem(k);
-            }
-        });
+        // If older app_data.json legacy map is received from fallback storage, accept cleanly
+        if (Number(payload.schema_version) < 2 || !Array.isArray(payload.subjects)) {
+            const branches = [];
+            try {
+                const delBr = new Set((JSON.parse(payload.deleted_branches_list || '[]') || []).map(x => String(x).toUpperCase()));
+                const custBr = JSON.parse(payload.custom_branches_list || '[]') || [];
+                custBr.forEach((cb, i) => {
+                    if (cb && cb.code && !delBr.has(String(cb.code).toUpperCase())) {
+                        branches.push({ code: String(cb.code).toUpperCase(), name: cb.name || cb.code, order: i + 1, active: true });
+                    }
+                });
+            } catch (e) {}
 
-        // 2. Apply authoritative server keys
-        for (const key in publishedData) {
-            if (syncPrefixes.some(p => key.startsWith(p))) {
-                if (publishedData[key] !== null && publishedData[key] !== undefined) {
-                    localStorage.setItem(key, publishedData[key]);
-                }
-            }
+            let subjList = [];
+            try { subjList = JSON.parse(payload.custom_subjects_list || '[]') || []; } catch (e) {}
+
+            nextCatalog = {
+                schema_version: 2,
+                catalog_version: serverVersion || payload.__catalog_version || 1,
+                updated_at: serverUpdatedAt || payload.__updated_at || new Date().toISOString(),
+                updated_by: serverUpdatedBy || payload.__updated_by || 'admin',
+                branches,
+                semesters: Array.from({ length: 8 }, (_, idx) => ({ id: `Semester ${idx + 1}`, name: `Semester ${idx + 1}`, order: idx + 1 })),
+                subjects: subjList,
+                assignments: [],
+                docs: {}
+            };
         }
 
-        // 3. Authoritative deleted_subjects_list & deleted_keys_global
-        let cloudDeletedSubjects = [];
-        try {
-            cloudDeletedSubjects = JSON.parse(publishedData['deleted_subjects_list'] || '[]');
-        } catch (e) {}
+        const resolvedVer = Number(serverVersion || nextCatalog.catalog_version || getCatalogVersion() || 1);
+        const resolvedUpdated = serverUpdatedAt || nextCatalog.updated_at || new Date().toISOString();
+        nextCatalog.catalog_version = resolvedVer;
+        nextCatalog.updated_at = resolvedUpdated;
+        if (serverUpdatedBy || nextCatalog.updated_by) {
+            nextCatalog.updated_by = serverUpdatedBy || nextCatalog.updated_by;
+        }
 
-        localStorage.setItem('deleted_subjects_list', JSON.stringify(cloudDeletedSubjects));
-        sessionStorage.setItem('deleted_subjects_list', JSON.stringify(cloudDeletedSubjects));
-        localStorage.setItem('enh_permanent_deleted_subjects', JSON.stringify(cloudDeletedSubjects));
+        if (typeof window.setCatalogState === 'function') {
+            window.setCatalogState(nextCatalog);
+        }
 
-        let cloudDeletedKeys = [];
-        try {
-            cloudDeletedKeys = JSON.parse(publishedData['deleted_keys_global'] || '[]');
-        } catch (e) {}
-        cloudDeletedKeys.forEach(delKey => localStorage.removeItem(delKey));
-
-        // 4. Record authoritative version & timestamps
-        const resolvedVer = Number(serverVersion || publishedData.__catalog_version || getCatalogVersion() || 1);
-        const resolvedUpdated = serverUpdatedAt || publishedData.__updated_at || new Date().toISOString();
         setVersionMeta(resolvedVer, resolvedUpdated);
-
         localStorage.setItem('hasUnpublishedChanges', 'false');
         updateUnpublishedBanner();
-
-        if (typeof window.loadCustomSubjectsIntoData === 'function') {
-            window.loadCustomSubjectsIntoData();
-        }
-
         updateSyncStatusUI('synced');
 
         try {
@@ -597,6 +588,8 @@
             updateSyncStatusUI('syncing');
 
             const localVer = getCatalogVersion();
+            const hasHydrated = hasHydratedCatalogData();
+            const effectiveSince = (force || !hasHydrated) ? 0 : localVer;
             let publishedData = null;
             let resolvedVer = localVer;
             let resolvedUpdatedAt = null;
@@ -604,7 +597,7 @@
 
             // 1. Primary authoritative backend API (no-store + ?sinceVersion=)
             try {
-                const apiUrl = getApiUrl(`/api/catalog?sinceVersion=${force ? 0 : localVer}&v=${localVer || 0}&t=${Date.now()}`);
+                const apiUrl = getApiUrl(`/api/catalog?sinceVersion=${effectiveSince}&v=${localVer || 0}&t=${Date.now()}`);
                 const controller = new AbortController();
                 const timeoutId = setTimeout(() => controller.abort(), 4500);
                 const res = await fetch(apiUrl, {
@@ -614,7 +607,7 @@
                 });
                 clearTimeout(timeoutId);
 
-                if (res.status === 304) {
+                if (res.status === 304 && hasHydrated) {
                     reachedSource = true;
                     localStorage.setItem(CATALOG_SYNCED_KEY, 'true');
                     updateSyncStatusUI('synced');
@@ -623,69 +616,54 @@
                 if (res.ok) {
                     reachedSource = true;
                     const json = await res.json();
-                    if (json && json.unchanged) {
+                    if (json && json.unchanged && hasHydrated) {
                         setVersionMeta(json.catalog_version || localVer, json.updated_at);
                         updateSyncStatusUI('synced');
                         return false;
                     }
-                    if (json && json.data && typeof json.data === 'object' && Object.keys(json.data).length > 0) {
-                        publishedData = json.data;
-                        resolvedVer = json.catalog_version || json.data.__catalog_version || localVer || 1;
-                        resolvedUpdatedAt = json.updated_at || json.data.__updated_at;
+                    if (json && (json.catalog || (json.data && typeof json.data === 'object'))) {
+                        const catObj = json.catalog || json.data;
+                        if (Object.keys(catObj).length > 0) {
+                            publishedData = catObj;
+                            resolvedVer = json.catalog_version || catObj.catalog_version || catObj.__catalog_version || localVer || 1;
+                            resolvedUpdatedAt = json.updated_at || catObj.updated_at || catObj.__updated_at;
+                        }
                     }
                 }
             } catch (apiErr) {
                 // Backend might be sleeping or offline; fall back cleanly to Supabase direct read
             }
 
-            // 2. Fallback to Supabase Storage (cache-busted public CDN + Storage API download)
+            // 2. Fallback to Supabase Storage (catalog.json first, then app_data.json)
             if (!publishedData) {
                 const client = window.supabaseClient || getSupabaseClient();
                 if (client) {
-                    const fetchViaPublicUrl = async () => {
+                    const fetchStoragePath = async (storagePath) => {
                         try {
-                            const { data: urlData } = client.storage
-                                .from('academic-files')
-                                .getPublicUrl('published_state/app_data.json');
+                            const { data: urlData } = client.storage.from('academic-files').getPublicUrl(storagePath);
                             if (urlData && urlData.publicUrl) {
-                                const controller = new AbortController();
-                                const timeoutId = setTimeout(() => controller.abort(), 3500);
-                                const res = await fetch(`${urlData.publicUrl}?v=${localVer || 0}&t=${Date.now()}`, {
-                                    cache: 'no-store',
-                                    signal: controller.signal
-                                });
-                                clearTimeout(timeoutId);
+                                const res = await fetch(`${urlData.publicUrl}?v=${localVer || 0}&t=${Date.now()}`, { cache: 'no-store' });
                                 if (res.ok) return await res.json();
                             }
                         } catch (e) {}
                         return null;
                     };
 
-                    const fetchViaStorageApi = async () => {
-                        try {
-                            const { data: blobData, error: downloadErr } = await client.storage
-                                .from('academic-files')
-                                .download(`published_state/app_data.json?t=${Date.now()}`);
-                            if (!downloadErr && blobData) {
-                                const text = await blobData.text();
-                                return JSON.parse(text);
-                            }
-                        } catch (e) {}
-                        return null;
-                    };
-
-                    try {
-                        const results = await Promise.allSettled([fetchViaPublicUrl(), fetchViaStorageApi()]);
-                        for (const r of results) {
-                            if (r.status === 'fulfilled' && r.value && typeof r.value === 'object') {
-                                reachedSource = true;
-                                publishedData = r.value;
-                                resolvedVer = r.value.__catalog_version || localVer || 1;
-                                resolvedUpdatedAt = r.value.__updated_at || null;
-                                break;
-                            }
+                    const catJson = await fetchStoragePath('published_state/catalog.json');
+                    if (catJson && typeof catJson === 'object') {
+                        reachedSource = true;
+                        publishedData = catJson;
+                        resolvedVer = catJson.catalog_version || localVer || 1;
+                        resolvedUpdatedAt = catJson.updated_at || null;
+                    } else {
+                        const legacyJson = await fetchStoragePath('published_state/app_data.json');
+                        if (legacyJson && typeof legacyJson === 'object') {
+                            reachedSource = true;
+                            publishedData = legacyJson;
+                            resolvedVer = legacyJson.__catalog_version || localVer || 1;
+                            resolvedUpdatedAt = legacyJson.__updated_at || null;
                         }
-                    } catch (e) {}
+                    }
                 }
             }
 
@@ -738,17 +716,14 @@
                 if (res.ok) {
                     const meta = await res.json();
                     const serverVer = Number(meta && meta.catalog_version ? meta.catalog_version : 0);
-                    if (serverVer > 0 && serverVer > localVer) {
-                        if (isAdminUnpublished) {
+                    if (!hasSyncedCatalog() || (serverVer > 0 && serverVer > localVer)) {
+                        if (isAdminUnpublished && serverVer > localVer) {
                             updateSyncStatusUI('error', `Newer catalog v${serverVer} available on server`);
                             return false;
                         }
                         return await pullLatestStateFromSupabase(true);
                     }
-                    if (!hasSyncedCatalog()) {
-                        return await pullLatestStateFromSupabase(true);
-                    }
-                    if (meta && meta.updated_at) {
+                    if (meta && meta.updated_at && hasSyncedCatalog()) {
                         setVersionMeta(serverVer || localVer, meta.updated_at);
                     }
                     updateSyncStatusUI('synced');
@@ -833,92 +808,73 @@
         }
     }
 
-    async function pushAndBroadcastStateChange(options = {}) {
-        if (typeof window.requireAdmin === 'function' && !window.requireAdmin('publish changes')) {
-            console.warn('[Publish State] Blocked: User is not an authenticated admin.');
-            return false;
+    async function apiPost(endpoint, payload = {}, options = {}) {
+        if (typeof window.requireAdmin === 'function' && !window.requireAdmin('modify catalog')) {
+            return { ok: false, message: 'Admin login required.' };
         }
-        window.lastLocalSaveTime = Date.now();
         updateSyncStatusUI('syncing');
+        const token = window.authService ? window.authService.getToken() : '';
+        const expectedVersion = (options && options.expectedVersion) ? Number(options.expectedVersion) : getCatalogVersion();
+        const apiUrl = getApiUrl(endpoint);
 
-        const exportData = {};
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (
-                key.startsWith('doc_upload_') ||
-                key.startsWith('custom_items_') ||
-                key.startsWith('modified_items_') ||
-                key.startsWith('modified_units_') ||
-                key.startsWith('deleted_units_') ||
-                key.startsWith('custom_assignments_') ||
-                key.startsWith('deleted_keys_') ||
-                key.startsWith('custom_subjects_') ||
-                key.startsWith('modified_subjects_') ||
-                key.startsWith('deleted_subjects_') ||
-                key.startsWith('custom_branches_') ||
-                key.startsWith('modified_branches_') ||
-                key.startsWith('deleted_branches_')
-            ) {
-                exportData[key] = localStorage.getItem(key);
-            }
-        }
-
-        const expectedVersion = getCatalogVersion();
-        let publishSuccess = false;
-        let publishedMeta = null;
-
+        let res;
         try {
-            const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-            const apiUrl = typeof getApiUrl === 'function' ? getApiUrl('/api/assignments/publish-state') : '/api/assignments/publish-state';
-            const res = await fetch(apiUrl, {
+            res = await fetch(apiUrl, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': 'Bearer ' + (token || '')
                 },
                 body: JSON.stringify({
-                    data: exportData,
+                    ...payload,
                     expectedVersion: expectedVersion > 0 ? expectedVersion : undefined,
                     forceOverwrite: Boolean(options.forceOverwrite)
                 })
             });
-
-            if (res.status === 409) {
-                const errJson = await res.json().catch(() => ({}));
-                await handleVersionConflict(errJson);
-                return false;
-            }
-
-            if (res.ok) {
-                publishSuccess = true;
-                publishedMeta = await res.json().catch(() => null);
-                if (publishedMeta && publishedMeta.catalog_version) {
-                    setVersionMeta(publishedMeta.catalog_version, publishedMeta.updated_at);
-                }
-            } else {
-                const errJson = await res.json().catch(() => ({ message: 'Publish failed' }));
-                console.warn(`[Publish State] Server returned HTTP ${res.status}:`, errJson.message);
-                if (typeof showToast === 'function') {
-                    showToast(errJson.message || `Publish failed (HTTP ${res.status})`, true);
-                }
-            }
-        } catch (backendErr) {
-            console.warn('[Publish State] Network error:', backendErr);
+        } catch (netErr) {
+            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error', netErr.message);
+            return { ok: false, message: netErr.message || 'Network error' };
         }
 
-        if (!publishSuccess) {
-            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error');
-            console.warn('[Publish State] Cloud sync could not be completed.');
-            if (typeof showToast === 'function') {
-                showToast('Cloud sync failed: Changes saved locally only. Please check connection.', true);
+        if (res.status === 409) {
+            const conflictJson = await res.json().catch(() => ({}));
+            await handleVersionConflict(conflictJson);
+            return { ok: false, conflict: true, message: conflictJson.message || 'Catalog version conflict' };
+        }
+
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error', json.message);
+            return { ok: false, status: res.status, message: json.message || `Request failed (HTTP ${res.status})` };
+        }
+
+        if (json.catalog) {
+            applyPublishedCatalogPayload(json.catalog, json.catalog_version, json.updated_at, json.updated_by);
+            await broadcastUpdate(json);
+        } else if (json.catalog_version) {
+            await broadcastUpdate(json);
+            await pullLatestStateFromSupabase(true);
+        }
+        return { ok: true, ...json };
+    }
+
+    async function pushAndBroadcastStateChange(options = {}) {
+        if (typeof window.requireAdmin === 'function' && !window.requireAdmin('publish changes')) {
+            return false;
+        }
+        const catalogObj = typeof window.getCatalogState === 'function' ? window.getCatalogState() : null;
+        if (!catalogObj) return false;
+        try {
+            await apiPost('/api/catalog/publish', { catalog: catalogObj }, options);
+            localStorage.setItem('hasUnpublishedChanges', 'false');
+            updateUnpublishedBanner();
+            return true;
+        } catch (err) {
+            if (!err.isConflict && typeof showToast === 'function') {
+                showToast(err.message || 'Publish failed', true);
             }
             return false;
         }
-
-        await broadcastUpdate(publishedMeta);
-        localStorage.setItem('hasUnpublishedChanges', 'false');
-        updateUnpublishedBanner();
-        return true;
     }
 
     async function cleanOrphansStorage() {
@@ -955,6 +911,8 @@
                     checkForCatalogUpdates(true);
                 };
                 realtimeChannel
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'branches' }, handleDbChange)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'semesters' }, handleDbChange)
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'subjects' }, handleDbChange)
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'assignments' }, handleDbChange)
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'catalog_meta' }, handleDbChange);
@@ -1103,6 +1061,7 @@
                 registeredRealtimeCallbacks.push(callback);
             }
         },
+        apiPost: apiPost,
         pushAndBroadcast: pushAndBroadcastStateChange,
         broadcastUpdate: broadcastUpdate,
         cleanOrphans: cleanOrphansStorage,
@@ -1121,8 +1080,11 @@
 
     // Initialize once DOM is ready
     document.addEventListener('DOMContentLoaded', async () => {
+        if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+            navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister())).catch(() => {});
+        }
         authService.updateHeaderUI();
-        updateSyncStatusUI(navigator.onLine === false ? 'offline' : (hasSyncedCatalog() ? 'syncing' : 'syncing'));
+        updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'syncing');
         await authService.verifySession();
         initSupabaseRealtime();
         updateUnpublishedBanner();

@@ -16,53 +16,64 @@ router.post('/upsert', protect, requireAdmin, async (req, res, next) => {
             return res.status(400).json({ success: false, message: 'Invalid subject payload' });
         }
 
-        // 1. Check conflict & sync global state app_data.json if state payload provided
-        let meta = null;
+        const actor = (req.user && req.user.username) || 'admin';
+        const expectedVersion = req.body.expectedVersion;
+        const forceOverwrite = Boolean(req.body.forceOverwrite);
+
+        let result;
         if (req.body.exportData) {
-            const stateResult = await catalogStore.saveCatalogState({
+            result = await catalogStore.saveCatalogState({
                 data: req.body.exportData,
-                expectedVersion: req.body.expectedVersion,
-                forceOverwrite: Boolean(req.body.forceOverwrite)
+                expectedVersion,
+                forceOverwrite,
+                updatedBy: actor
             });
-            if (stateResult.conflict) {
-                return res.status(409).json({
-                    success: false,
-                    code: 'VERSION_CONFLICT',
-                    message: `Catalog updated to v${stateResult.serverVersion} by another session. Reload latest changes first.`,
-                    serverVersion: stateResult.serverVersion,
-                    updatedAt: stateResult.updatedAt,
-                    latestData: stateResult.latestData
-                });
-            }
-            if (stateResult.error) {
-                console.warn('[SubjectRoutes] Warning publishing state to storage:', stateResult.error.message);
-            } else {
-                meta = { catalog_version: stateResult.catalog_version, updated_at: stateResult.updated_at };
-            }
+        } else {
+            result = await catalogStore.saveSubject(subjectData, {
+                expectedVersion,
+                forceOverwrite,
+                updatedBy: actor
+            });
         }
 
-        // 2. Optionally upsert into public.subjects table if created in DB
-        let dbData = null;
+        if (result && result.validationError) {
+            return res.status(400).json({ success: false, message: result.validationError });
+        }
+        if (result && result.conflict) {
+            return res.status(409).json({
+                success: false,
+                code: 'VERSION_CONFLICT',
+                message: `Catalog updated to v${result.serverVersion} by ${result.updatedBy || 'another session'}. Reload latest changes first.`,
+                serverVersion: result.serverVersion,
+                updatedAt: result.updatedAt,
+                updatedBy: result.updatedBy,
+                latestData: result.latestCatalog
+            });
+        }
+        if (result && result.error) {
+            return res.status(500).json({ success: false, message: result.error.message });
+        }
+
         try {
-            const { data, error } = await supabaseAdmin
-                .from('subjects')
-                .upsert(subjectData)
-                .select();
-            if (!error) dbData = data;
+            await supabaseAdmin.from('subjects').upsert({
+                id: subjectData.id || subjectData.code,
+                title: subjectData.title,
+                semester: subjectData.semester,
+                branches: subjectData.branches,
+                resources: subjectData.resources
+            });
         } catch {
-            // Ignore if subjects table does not exist in DB schema
-        }
-
-        if (!meta) {
-            meta = await catalogStore.bumpMetaVersion();
+            // Best-effort sync
         }
 
         res.status(200).json({
             success: true,
-            message: 'Subject saved successfully through backend proxy.',
-            catalog_version: meta.catalog_version,
-            updated_at: meta.updated_at,
-            data: dbData || subjectData
+            message: 'Subject saved successfully.',
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at,
+            updated_by: result.updated_by,
+            catalog: result.catalog,
+            data: subjectData
         });
     } catch (err) {
         next(err);
@@ -76,55 +87,60 @@ router.post('/upsert', protect, requireAdmin, async (req, res, next) => {
  */
 router.post('/delete', protect, requireAdmin, async (req, res, next) => {
     try {
-        const { id, subjectId } = req.body;
+        const { id, subjectId, branchCode } = req.body;
         const targetId = id || subjectId;
 
         if (!targetId) {
             return res.status(400).json({ success: false, message: 'Subject ID required' });
         }
 
-        // 1. Check conflict & sync global state app_data.json if state payload provided
-        let meta = null;
+        const actor = (req.user && req.user.username) || 'admin';
+        const expectedVersion = req.body.expectedVersion;
+        const forceOverwrite = Boolean(req.body.forceOverwrite);
+
+        let result;
         if (req.body.exportData) {
-            const stateResult = await catalogStore.saveCatalogState({
+            result = await catalogStore.saveCatalogState({
                 data: req.body.exportData,
-                expectedVersion: req.body.expectedVersion,
-                forceOverwrite: Boolean(req.body.forceOverwrite)
+                expectedVersion,
+                forceOverwrite,
+                updatedBy: actor
             });
-            if (stateResult.conflict) {
-                return res.status(409).json({
-                    success: false,
-                    code: 'VERSION_CONFLICT',
-                    message: `Catalog updated to v${stateResult.serverVersion} by another session. Reload latest changes first.`,
-                    serverVersion: stateResult.serverVersion,
-                    updatedAt: stateResult.updatedAt,
-                    latestData: stateResult.latestData
-                });
-            }
-            if (!stateResult.error) {
-                meta = { catalog_version: stateResult.catalog_version, updated_at: stateResult.updated_at };
-            }
+        } else {
+            result = await catalogStore.deleteSubject({ id: targetId, branchCode }, {
+                expectedVersion,
+                forceOverwrite,
+                updatedBy: actor
+            });
         }
 
-        // 2. Delete from subjects table if exists
+        if (result && result.conflict) {
+            return res.status(409).json({
+                success: false,
+                code: 'VERSION_CONFLICT',
+                message: `Catalog updated to v${result.serverVersion} by ${result.updatedBy || 'another session'}. Reload latest changes first.`,
+                serverVersion: result.serverVersion,
+                updatedAt: result.updatedAt,
+                updatedBy: result.updatedBy,
+                latestData: result.latestCatalog
+            });
+        }
+
         try {
-            await supabaseAdmin
-                .from('subjects')
-                .delete()
-                .eq('id', targetId);
+            if (!branchCode || branchCode === 'ALL') {
+                await supabaseAdmin.from('subjects').delete().eq('id', targetId);
+            }
         } catch {
-            // Ignore if subjects table does not exist
-        }
-
-        if (!meta) {
-            meta = await catalogStore.bumpMetaVersion();
+            // Ignore if subjects table missing
         }
 
         res.status(200).json({
             success: true,
-            message: 'Subject deleted successfully through backend proxy.',
-            catalog_version: meta.catalog_version,
-            updated_at: meta.updated_at,
+            message: 'Subject deleted successfully.',
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at,
+            updated_by: result.updated_by,
+            catalog: result.catalog,
             id: targetId
         });
     } catch (err) {

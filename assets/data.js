@@ -1,393 +1,194 @@
-// Engineering Notes Hub - Subject Data Normalizer & Domain Helpers
-function normalizeUnitItem(data = {}) {
-    return {
-        id: data.id || '',
-        title: data.title || '',
-        unit: data.unit || 'Unit 1',
-        name: data.name || data.title || '',
-        ...(data.document ? { document: data.document } : {})
-    };
-}
+// Engineering Notes Hub - Dynamic Catalog State Store & Navigation Helpers
+// All subjects, branches, semesters, chapters, files, and aliases come from Supabase/backend catalog.
 
-class Subject {
-    constructor(data = {}) {
-        this.id = data.id || data.code || '';
-        this.title = data.title || '';
-        this.semester = data.semester || 'Semester 2';
-        this.typeName = data.typeName || 'Study Notes';
-        this.branches = Array.isArray(data.branches) ? data.branches : ['ALL'];
-        this.resources = data.resources || { notes: true, qb: true, assignments: true };
-        this.customLinks = Array.isArray(data.customLinks) ? data.customLinks : [];
-        this.chapters = (data.chapters || []).map(ch => normalizeUnitItem(ch));
-        this.questionBanks = (data.questionBanks || []).map(qb => normalizeUnitItem(qb));
-        this.assignments = Array.isArray(data.assignments) ? data.assignments : [];
-    }
+(function () {
+    const CATALOG_CACHE_KEY = 'enh_catalog_v2_cache';
 
-    static fromData(data) {
-        if (!data) return null;
-        if (data instanceof Subject) return data;
-        return new Subject(data);
-    }
-}
-
-window.Subject = Subject;
-
-// Engineering Notes Hub - Study Notes & Question Banks Data
-const subjectsData = {
-    "dsa": Subject.fromData({
-        id: "dsa",
-        title: "Data Structure and Algorithm (C++)",
-        semester: "Semester 2",
-        typeName: "Study Notes",
-        chapters: [
-            { id: "dsa-u1", title: "Unit 1: Introduction to Data Structures and Memory Representation", unit: "Unit 1", name: "Introduction to Data Structures and Memory Representation" },
-            { id: "dsa-u2", title: "Unit 2: Searching and Sorting Techniques", unit: "Unit 2", name: "Searching and Sorting Techniques" },
-            { id: "dsa-u3", title: "Unit 3: Stack", unit: "Unit 3", name: "Stack" },
-            { id: "dsa-u4", title: "Unit 4: Queue", unit: "Unit 4", name: "Queue" }
-        ],
-        questionBanks: [
-            { id: "dsa-qb1", title: "Unit 1 Question Bank: Data Structures Basics & Arrays", unit: "Unit 1", name: "Arrays, Pointers & Memory Allocation Question Bank" },
-            { id: "dsa-qb2", title: "Unit 2 Question Bank: Searching & Sorting Algorithms", unit: "Unit 2", name: "Linear/Binary Search, Quick/Merge/Bubble Sort Questions" },
-            { id: "dsa-qb3", title: "Unit 3 Question Bank: Stacks & Applications", unit: "Unit 3", name: "Infix to Postfix, Recursion & Expression Trees" },
-            { id: "dsa-qb4", title: "Unit 4 Question Bank: Queues, Deque & Circular Queue", unit: "Unit 4", name: "Priority Queue, BFS & Circular Queue Questions" }
-        ]
-    }),
-    "oop": Subject.fromData({
-        id: "oop",
-        title: "Object Oriented Programming (Using C++)",
-        semester: "Semester 2",
-        typeName: "Study Notes",
-        chapters: [
-            { id: "oop-u1", title: "Unit 1: Fundamentals of Object-Oriented Programming", unit: "Unit 1", name: "Fundamentals of Object-Oriented Programming" },
-            { id: "oop-u2", title: "Unit 2: Inheritance and Polymorphism", unit: "Unit 2", name: "Inheritance and Polymorphism" },
-            { id: "oop-u3", title: "Unit 3: Exception Handling and Pointers", unit: "Unit 3", name: "Exception Handling and Pointers" },
-            { id: "oop-u4", title: "Unit 4: File Handling", unit: "Unit 4", name: "File Handling" }
-        ],
-        questionBanks: [
-            { id: "oop-qb1", title: "Unit 1 Question Bank: Classes, Objects & Constructors", unit: "Unit 1", name: "Constructors, Destructors & Encapsulation" },
-            { id: "oop-qb2", title: "Unit 2 Question Bank: Inheritance & Virtual Functions", unit: "Unit 2", name: "Polymorphism, Abstract Classes & Overriding" },
-            { id: "oop-qb3", title: "Unit 3 Question Bank: Exception Handling & Templates", unit: "Unit 3", name: "Try-Catch Blocks, Custom Exceptions & Generic Functions" },
-            { id: "oop-qb4", title: "Unit 4 Question Bank: Streams & File I/O", unit: "Unit 4", name: "File Pointers, Binary/Text Files & Serialization" }
-        ]
-    }),
-    "hardware": Subject.fromData({
-        id: "hardware",
-        title: "Computer Organization and Architecture",
-        semester: "Semester 2",
-        typeName: "Study Notes",
-        chapters: [
-            { id: "coa-u1", title: "Unit 1: Data representation", unit: "Unit 1", name: "Data representation" },
-            { id: "coa-u2", title: "Unit 2: Basic Computer Organization and Design", unit: "Unit 2", name: "Basic Computer Organization and Design" },
-            { id: "coa-u3", title: "Unit 3: Pipelining", unit: "Unit 3", name: "Pipelining" },
-            { id: "coa-u4", title: "Unit 4: Input-output Organization", unit: "Unit 4", name: "Input-output Organization" }
-        ],
-        questionBanks: [
-            { id: "coa-qb1", title: "Unit 1 Question Bank: Data Representation & Number Systems", unit: "Unit 1", name: "Binary Arithmetic, Floating Point & 2's Complement" },
-            { id: "coa-qb2", title: "Unit 2 Question Bank: Register Transfer & Microoperations", unit: "Unit 2", name: "ALU Design, Control Memory & Instruction Cycles" },
-            { id: "coa-qb3", title: "Unit 3 Question Bank: Pipelining & Vector Processing", unit: "Unit 3", name: "Instruction Pipelining, Hazards & Branch Prediction" },
-            { id: "coa-qb4", title: "Unit 4 Question Bank: Memory Hierarchy & I/O Organization", unit: "Unit 4", name: "Cache Mapping, DMA Controller & Interrupts" }
-        ]
-    }),
-    "maths": Subject.fromData({
-        id: "maths",
-        title: "Engineering Mathematics",
-        semester: "Semester 2",
-        typeName: "Study Notes",
-        chapters: [
-            { id: "math-u1", title: "Unit 1: Logic, Proof Techniques & Sets", unit: "Unit 1", name: "Logic, Proof Techniques & Sets" },
-            { id: "math-u2", title: "Unit 2: Relations, Recurrence & Combinatorics", unit: "Unit 2", name: "Relations, Recurrence & Combinatorics" },
-            { id: "math-u3", title: "Unit 3: Fourier and Z-Transforms", unit: "Unit 3", name: "Fourier and Z-Transforms" },
-            { id: "math-u4", title: "Unit 4: Statistics & Probability", unit: "Unit 4", name: "Statistics & Probability" },
-            { id: "math-u5", title: "Unit 5: Numerical Methods", unit: "Unit 5", name: "Numerical Methods" }
-        ],
-        questionBanks: [
-            { id: "math-qb1", title: "Unit 1 Question Bank: Propositional Logic & Set Theory", unit: "Unit 1", name: "Truth Tables, Proofs by Induction & Set Operations" },
-            { id: "math-qb2", title: "Unit 2 Question Bank: Recurrence Relations & Combinatorics", unit: "Unit 2", name: "Generating Functions, Permutations & Combinations" },
-            { id: "math-qb3", title: "Unit 3 Question Bank: Fourier Series & Transforms", unit: "Unit 3", name: "Fourier Integrals, Half-range Series & Z-Transforms" },
-            { id: "math-qb4", title: "Unit 4 Question Bank: Probability Distributions & Statistics", unit: "Unit 4", name: "Normal, Binomial, Poisson & Hypothesis Testing" },
-            { id: "math-qb5", title: "Unit 5 Question Bank: Numerical Differentiation & Integration", unit: "Unit 5", name: "Newton-Raphson, Simpson's Rules & Runge-Kutta" }
-        ]
-    }),
-    "os": Subject.fromData({
-        id: "os",
-        title: "Operating System",
-        semester: "Semester 2",
-        typeName: "Study Notes",
-        chapters: [
-            { id: "os-u1", title: "Unit 1: Introduction to Operating Systems and Process", unit: "Unit 1", name: "Introduction to Operating Systems and Process" },
-            { id: "os-u2", title: "Unit 2: Inter Process Communication and Deadlock", unit: "Unit 2", name: "Inter Process Communication and Deadlock" },
-            { id: "os-u3", title: "Unit 3: Memory Management", unit: "Unit 3", name: "Memory Management" },
-            { id: "os-u4", title: "Unit 4: File Management and Administration", unit: "Unit 4", name: "File Management and Administration" }
-        ],
-        questionBanks: [
-            { id: "os-qb1", title: "Unit 1 Question Bank: Process Management & CPU Scheduling", unit: "Unit 1", name: "FCFS, SJF, Round Robin & Process Lifecycle" },
-            { id: "os-qb2", title: "Unit 2 Question Bank: Synchronization, IPC & Deadlocks", unit: "Unit 2", name: "Semaphores, Banker's Algorithm & Deadlock Avoidance" },
-            { id: "os-qb3", title: "Unit 3 Question Bank: Memory Management & Paging", unit: "Unit 3", name: "Virtual Memory, Page Replacement (LRU/FIFO) & TLB" },
-            { id: "os-qb4", title: "Unit 4 Question Bank: File Systems & Disk Scheduling", unit: "Unit 4", name: "FCFS, SSTF, SCAN, LOOK & File Allocation Methods" }
-        ]
-    })
-};
-
-// Aliases for compatibility
-subjectsData["math"] = subjectsData["maths"];
-subjectsData["coa"] = subjectsData["hardware"];
-
-function loadCustomSubjectsIntoData() {
-    try {
-        const l1 = JSON.parse(localStorage.getItem('deleted_subjects_list')) || [];
-        const l2 = JSON.parse(sessionStorage.getItem('deleted_subjects_list')) || [];
-        const l3 = JSON.parse(localStorage.getItem('enh_permanent_deleted_subjects')) || [];
-        const deletedList = Array.from(new Set([...l1, ...l2, ...l3])).filter(Boolean);
-
-        localStorage.setItem('deleted_subjects_list', JSON.stringify(deletedList));
-        sessionStorage.setItem('deleted_subjects_list', JSON.stringify(deletedList));
-        localStorage.setItem('enh_permanent_deleted_subjects', JSON.stringify(deletedList));
-
-        // Create lowercased normalized Set for fast, case-insensitive tombstone matching
-        const deletedSet = new Set();
-        deletedList.forEach(item => {
-            if (!item) return;
-            const str = String(item).toLowerCase().trim();
-            deletedSet.add(str);
-            deletedSet.add(str.replace(/_/g, '-'));
-            deletedSet.add(str.replace(/-/g, '_'));
-        });
-
-        // 1. Purge from subjectsData in memory
-        for (const k in subjectsData) {
-            const s = subjectsData[k];
-            const kLower = k.toLowerCase().trim();
-            const normK = kLower.replace(/_/g, '-');
-            const altK = kLower.replace(/-/g, '_');
-            const sId = s && s.id ? String(s.id).toLowerCase().trim() : '';
-            const sTitle = s && s.title ? String(s.title).toLowerCase().trim() : '';
-
-            if (deletedSet.has(kLower) || deletedSet.has(normK) || deletedSet.has(altK) || (sId && deletedSet.has(sId)) || (sTitle && deletedSet.has(sTitle))) {
-                delete subjectsData[k];
-            }
-        }
-
-        // 2. Filter out custom_subjects_list
-        let customList = JSON.parse(localStorage.getItem('custom_subjects_list')) || [];
-        customList = customList.filter(subj => {
-            if (!subj) return false;
-            const sId = String(subj.id || subj.code || '').toLowerCase().trim();
-            const sTitle = String(subj.title || '').toLowerCase().trim();
-            const normId = sId.replace(/_/g, '-');
-            const altId = sId.replace(/-/g, '_');
-            return !deletedSet.has(sId) && !deletedSet.has(sTitle) && !deletedSet.has(normId) && !deletedSet.has(altId);
-        });
-        localStorage.setItem('custom_subjects_list', JSON.stringify(customList));
-
-        customList.forEach(subj => {
-            if (subj) {
-                const sId = subj.id || subj.code || '';
-                const sIdLower = String(sId).toLowerCase().trim();
-                const sTitleLower = String(subj.title || '').toLowerCase().trim();
-                if (sId && !deletedSet.has(sIdLower) && !deletedSet.has(sTitleLower)) {
-                    subj.id = sId;
-                    const subjectInstance = Subject.fromData(subj);
-                    subjectsData[sId] = subjectInstance;
-                    const normId = sId.replace(/_/g, '-');
-                    const altId = sId.replace(/-/g, '_');
-                    if (!deletedSet.has(normId.toLowerCase())) subjectsData[normId] = subjectInstance;
-                    if (!deletedSet.has(altId.toLowerCase())) subjectsData[altId] = subjectInstance;
-                }
-            }
-        });
-
-        // 3. Filter out modified_subjects_data
-        const modifiedData = JSON.parse(localStorage.getItem('modified_subjects_data')) || {};
-        for (const id in modifiedData) {
-            const modObj = modifiedData[id];
-            if (!modObj) continue;
-            const idLower = String(id).toLowerCase().trim();
-            const mTitleLower = modObj.title ? String(modObj.title).toLowerCase().trim() : '';
-            const normId = idLower.replace(/_/g, '-');
-            const altId = idLower.replace(/-/g, '_');
-
-            if (deletedSet.has(idLower) || deletedSet.has(mTitleLower) || deletedSet.has(normId) || deletedSet.has(altId)) {
-                delete modifiedData[id];
-                continue;
-            }
-
-            const targetKeys = new Set([id, normId, altId]);
-            if (idLower === 'math' || idLower === 'maths') { targetKeys.add('math'); targetKeys.add('maths'); }
-            if (idLower === 'coa' || idLower === 'hardware') { targetKeys.add('coa'); targetKeys.add('hardware'); }
-
-            targetKeys.forEach(key => {
-                const keyLower = String(key).toLowerCase().trim();
-                if (deletedSet.has(keyLower)) return;
-                if (!subjectsData[key]) {
-                    subjectsData[key] = Subject.fromData({ id: key, ...modObj });
-                } else {
-                    Object.assign(subjectsData[key], modObj);
-                }
-                if (!subjectsData[key].id) subjectsData[key].id = key;
-            });
-        }
-        localStorage.setItem('modified_subjects_data', JSON.stringify(modifiedData));
-
-        // Purge deleted units across all subjects with alias key support
-        for (const key in subjectsData) {
-            const subj = subjectsData[key];
-            if (!subj) continue;
-
-            const targetKeys = new Set([
-                key,
-                key.replace(/_/g, '-'),
-                key.replace(/-/g, '_')
-            ]);
-            if (key === 'math' || key === 'maths') { targetKeys.add('math'); targetKeys.add('maths'); }
-            if (key === 'coa' || key === 'hardware') { targetKeys.add('coa'); targetKeys.add('hardware'); }
-
-            let allDelUnits = [];
-            targetKeys.forEach(tKey => {
-                ['notes', 'question_bank', 'qb', 'assignments'].forEach(rType => {
-                    const delKey = `deleted_units_${tKey}_${rType}`;
-                    try {
-                        const list = JSON.parse(localStorage.getItem(delKey)) || [];
-                        allDelUnits.push(...list);
-                    } catch (e) {}
-                });
-            });
-
-            if (allDelUnits.length > 0) {
-                if (subj.chapters) subj.chapters = subj.chapters.filter(u => u && (!u.id || !allDelUnits.includes(u.id)) && (!u.title || !allDelUnits.includes(u.title)));
-                if (subj.questionBanks) subj.questionBanks = subj.questionBanks.filter(u => u && (!u.id || !allDelUnits.includes(u.id)) && (!u.title || !allDelUnits.includes(u.title)));
-                if (subj.assignments) subj.assignments = subj.assignments.filter(u => u && (!u.id || !allDelUnits.includes(u.id)) && (!u.title || !allDelUnits.includes(u.title)));
-            }
-        }
-
-        // Ensure all subjects have branches property and purge deleted ones
-        for (const key in subjectsData) {
-            const kLower = key.toLowerCase().trim();
-            if (deletedSet.has(kLower) || deletedSet.has(kLower.replace(/_/g, '-')) || deletedSet.has(kLower.replace(/-/g, '_'))) {
-                delete subjectsData[key];
-                continue;
-            }
-            if (subjectsData[key] && (!subjectsData[key].branches || !Array.isArray(subjectsData[key].branches) || subjectsData[key].branches.length === 0)) {
-                subjectsData[key].branches = ["ALL"];
-            }
-        }
-
-        // Reassign aliases only if subject is not deleted
-        if (subjectsData["maths"] && !deletedSet.has("maths") && !deletedSet.has("math")) {
-            subjectsData["math"] = subjectsData["maths"];
-        } else {
-            delete subjectsData["math"];
-            delete subjectsData["maths"];
-        }
-
-        if (subjectsData["hardware"] && !deletedSet.has("hardware") && !deletedSet.has("coa")) {
-            subjectsData["coa"] = subjectsData["hardware"];
-        } else {
-            delete subjectsData["coa"];
-            delete subjectsData["hardware"];
-        }
-    } catch(e) {
-        console.error("Error loading custom subjects into subjectsData:", e);
-    }
-}
-loadCustomSubjectsIntoData();
-window.loadCustomSubjectsIntoData = loadCustomSubjectsIntoData;
-
-/**
- * Remove subject ID and all aliases/titles from deletion tombstone lists across storage & DB
- */
-function removeSubjectFromDeletedTombstones(idOrTitle) {
-    if (!idOrTitle) return;
-    const cleanStr = String(idOrTitle).trim();
-    if (!cleanStr) return;
-
-    const lowerTarget = cleanStr.toLowerCase();
-    const targetSet = new Set([
-        cleanStr,
-        lowerTarget,
-        cleanStr.replace(/_/g, '-'),
-        cleanStr.replace(/-/g, '_'),
-        lowerTarget.replace(/_/g, '-'),
-        lowerTarget.replace(/-/g, '_')
-    ]);
-
-    if (lowerTarget === 'coa' || lowerTarget === 'hardware' || lowerTarget.includes('computer organization')) {
-        targetSet.add('coa');
-        targetSet.add('hardware');
-        targetSet.add('computer organization and architecture');
-        targetSet.add('computer organization & architecture');
-        targetSet.add('computer organization and architecture [coa]');
-    }
-    if (lowerTarget === 'math' || lowerTarget === 'maths' || lowerTarget.includes('computational mathematics')) {
-        targetSet.add('math');
-        targetSet.add('maths');
-        targetSet.add('oe-1');
-        targetSet.add('computational mathematics [oe-1]');
-    }
-    if (lowerTarget === 'ds' || lowerTarget.includes('data structure')) {
-        targetSet.add('ds');
-        targetSet.add('data structure [ds]');
-    }
-    if (lowerTarget === 'os' || lowerTarget.includes('operating system')) {
-        targetSet.add('os');
-        targetSet.add('operating system and administration [os]');
-    }
-    if (lowerTarget === 'oop' || lowerTarget.includes('object oriented')) {
-        targetSet.add('oop');
-        targetSet.add('object oriented programming [oop]');
-    }
-
-    if (typeof subjectsData !== 'undefined') {
-        for (const k in subjectsData) {
-            const s = subjectsData[k];
-            if (s) {
-                const sId = (s.id || '').toLowerCase();
-                const sTitle = (s.title || '').toLowerCase();
-                if (targetSet.has(sId) || targetSet.has(sTitle) || sId === lowerTarget || sTitle === lowerTarget) {
-                    if (s.id) {
-                        targetSet.add(s.id);
-                        targetSet.add(s.id.toLowerCase());
-                        targetSet.add(s.id.replace(/_/g, '-'));
-                        targetSet.add(s.id.replace(/-/g, '_'));
-                    }
-                    if (s.title) {
-                        targetSet.add(s.title);
-                        targetSet.add(s.title.toLowerCase());
-                    }
-                }
-            }
-        }
-    }
-
-    const filterFn = (entry) => {
-        if (!entry) return false;
-        const entryStr = String(entry).trim();
-        const entryLower = entryStr.toLowerCase();
-        if (targetSet.has(entryStr) || targetSet.has(entryLower)) return false;
-        if (targetSet.has(entryStr.replace(/_/g, '-')) || targetSet.has(entryLower.replace(/_/g, '-'))) return false;
-        if (targetSet.has(entryStr.replace(/-/g, '_')) || targetSet.has(entryLower.replace(/-/g, '_'))) return false;
-        return true;
+    let catalogState = {
+        schema_version: 2,
+        catalog_version: 0,
+        updated_at: null,
+        updated_by: null,
+        branches: [],
+        semesters: [],
+        subjects: [],
+        assignments: [],
+        docs: {},
+        deleted_keys_global: []
     };
 
-    ['deleted_subjects_list', 'enh_permanent_deleted_subjects'].forEach(key => {
-        try {
-            const list1 = JSON.parse(localStorage.getItem(key)) || [];
-            const cleanList1 = list1.filter(filterFn);
-            localStorage.setItem(key, JSON.stringify(cleanList1));
-        } catch (e) {}
+    const subjectsData = {};
 
+    function rebuildSubjectsMap() {
+        Object.keys(subjectsData).forEach((k) => { delete subjectsData[k]; });
+        (catalogState.subjects || []).forEach((subj) => {
+            if (!subj || !subj.id) return;
+            subjectsData[subj.id] = subj;
+            if (subj.slug && subj.slug !== subj.id && !subjectsData[subj.slug]) {
+                subjectsData[subj.slug] = subj;
+            }
+        });
+    }
+
+    function setCatalogState(nextCatalog) {
+        if (!nextCatalog || typeof nextCatalog !== 'object') return catalogState;
+        catalogState = {
+            schema_version: 2,
+            catalog_version: Number(nextCatalog.catalog_version || 0),
+            updated_at: nextCatalog.updated_at || null,
+            updated_by: nextCatalog.updated_by || null,
+            branches: Array.isArray(nextCatalog.branches) ? [...nextCatalog.branches].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
+            semesters: Array.isArray(nextCatalog.semesters) ? [...nextCatalog.semesters].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
+            subjects: Array.isArray(nextCatalog.subjects) ? [...nextCatalog.subjects].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
+            assignments: Array.isArray(nextCatalog.assignments) ? nextCatalog.assignments : [],
+            docs: (nextCatalog.docs && typeof nextCatalog.docs === 'object') ? nextCatalog.docs : {},
+            deleted_keys_global: Array.isArray(nextCatalog.deleted_keys_global) ? nextCatalog.deleted_keys_global : []
+        };
+        rebuildSubjectsMap();
         try {
-            const list2 = JSON.parse(sessionStorage.getItem(key)) || [];
-            const cleanList2 = list2.filter(filterFn);
-            sessionStorage.setItem(key, JSON.stringify(cleanList2));
+            localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(catalogState));
         } catch (e) {}
-    });
-}
-window.removeSubjectFromDeletedTombstones = removeSubjectFromDeletedTombstones;
+        return catalogState;
+    }
+
+    function loadCatalogCache() {
+        try {
+            const raw = localStorage.getItem(CATALOG_CACHE_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && Array.isArray(parsed.subjects)) {
+                setCatalogState(parsed);
+                return catalogState;
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    // Hydrate cached catalog only if this device has already synced from server
+    if (localStorage.getItem('enh_has_synced_catalog') === 'true') {
+        loadCatalogCache();
+    }
+
+    function getCatalogState() {
+        return catalogState;
+    }
+
+    function getAvailableBranches() {
+        return (catalogState.branches || []).filter(b => b && b.active !== false);
+    }
+
+    function getAvailableSemesters() {
+        return catalogState.semesters || [];
+    }
+
+    function getAvailableSubjects() {
+        return catalogState.subjects || [];
+    }
+
+    function findCatalogSubject(keyInput) {
+        if (!keyInput) return null;
+        const raw = String(keyInput).trim();
+        const lower = raw.toLowerCase();
+        const normDash = lower.replace(/_/g, '-');
+        const list = getAvailableSubjects();
+
+        return (
+            list.find(s => String(s.id || '').toLowerCase() === lower) ||
+            list.find(s => String(s.slug || '').toLowerCase() === lower) ||
+            list.find(s => String(s.code || '').toLowerCase() === lower) ||
+            list.find(s => String(s.id || '').toLowerCase().replace(/_/g, '-') === normDash) ||
+            list.find(s => Array.isArray(s.aliases) && s.aliases.some(a => String(a || '').toLowerCase() === lower)) ||
+            null
+        );
+    }
+
+    function matchesCatalogSearch(subj, query) {
+        const searchLower = String(query || '').toLowerCase().trim();
+        if (!searchLower) return true;
+        if (!subj) return false;
+
+        const fields = [
+            subj.title,
+            subj.code,
+            subj.id,
+            subj.slug,
+            subj.semester,
+            Array.isArray(subj.branches) ? subj.branches.join(' ') : ''
+        ];
+        if (fields.some(f => String(f || '').toLowerCase().includes(searchLower))) {
+            return true;
+        }
+        if (Array.isArray(subj.aliases) && subj.aliases.some(a => {
+            const al = String(a || '').toLowerCase();
+            return al === searchLower || al.includes(searchLower) || (al.length >= 2 && searchLower.includes(al));
+        })) {
+            return true;
+        }
+        const allItems = [
+            ...(Array.isArray(subj.chapters) ? subj.chapters : []),
+            ...(Array.isArray(subj.questionBanks) ? subj.questionBanks : [])
+        ];
+        return allItems.some(c =>
+            (c.title && c.title.toLowerCase().includes(searchLower)) ||
+            (c.name && c.name.toLowerCase().includes(searchLower))
+        );
+    }
+
+    function getChapterDocFile(subj, resourceType, itemIndex, view = 'notes') {
+        if (!subj) return null;
+        const isQB = resourceType === 'qb' || resourceType === 'question_bank';
+        const list = isQB ? (subj.questionBanks || []) : (subj.chapters || []);
+        const item = list[itemIndex];
+        if (item && item.files) {
+            const slot = isQB ? (view === 'answers' ? 'qb_answers' : 'qb_questions') : 'notes';
+            if (item.files[slot]) return item.files[slot];
+        }
+        // Fallback check into migrated docs dictionary
+        const docs = catalogState.docs || {};
+        const itemId = (item && item.id) || `unit_${itemIndex}`;
+        const candidates = isQB
+            ? [`doc_upload_${subj.id}_qb_${itemId}_${view}`, `doc_upload_${subj.id}_qb_unit_${itemIndex}_${view}`]
+            : [`doc_upload_${subj.id}_notes_${itemId}`, `doc_upload_${subj.id}_notes_unit_${itemIndex}`];
+        for (const k of candidates) {
+            if (docs[k]) return docs[k];
+        }
+        return null;
+    }
+
+    function getCatalogAssignments(subjectKeyOrSlug) {
+        const all = Array.isArray(catalogState.assignments) ? catalogState.assignments : [];
+        if (!subjectKeyOrSlug) return all;
+        const subj = findCatalogSubject(subjectKeyOrSlug);
+        const keys = new Set([String(subjectKeyOrSlug).toLowerCase()]);
+        if (subj) {
+            keys.add(String(subj.id).toLowerCase());
+            if (subj.slug) keys.add(String(subj.slug).toLowerCase());
+            if (subj.code) keys.add(String(subj.code).toLowerCase());
+            (subj.aliases || []).forEach(a => keys.add(String(a).toLowerCase()));
+        }
+        return all.filter(a => a && keys.has(String(a.subject_key || a.subjectKey || '').toLowerCase()));
+    }
+
+    window.getCatalogState = getCatalogState;
+    window.setCatalogState = setCatalogState;
+    window.loadCatalogCache = loadCatalogCache;
+    window.loadCustomSubjectsIntoData = function () {
+        rebuildSubjectsMap();
+    };
+    window.getAvailableBranches = getAvailableBranches;
+    window.getAvailableSemesters = getAvailableSemesters;
+    window.getAvailableSubjects = getAvailableSubjects;
+    window.findCatalogSubject = findCatalogSubject;
+    window.matchesCatalogSearch = matchesCatalogSearch;
+    window.getChapterDocFile = getChapterDocFile;
+    window.getCatalogAssignments = getCatalogAssignments;
+    window.subjectsData = subjectsData;
+})();
 
 /**
  * Global Confirm Modal Dialog Helper
  */
-window.customConfirm = function(message) {
+window.customConfirm = function (message) {
     return new Promise((resolve) => {
         const backdrop = document.getElementById('confirmModalBackdrop');
         const msgEl = document.getElementById('confirmModalMessage');
@@ -408,61 +209,14 @@ window.customConfirm = function(message) {
             cancelBtn.removeEventListener('click', onCancel);
         };
 
-        const onOk = () => {
-            cleanup();
-            resolve(true);
-        };
-
-        const onCancel = () => {
-            cleanup();
-            resolve(false);
-        };
+        const onOk = () => { cleanup(); resolve(true); };
+        const onCancel = () => { cleanup(); resolve(false); };
 
         okBtn.addEventListener('click', onOk);
         cancelBtn.addEventListener('click', onCancel);
     });
 };
 
-
-const defaultBranchesList = [
-    { code: "CE", name: "CE" },
-    { code: "CSE", name: "CSE" },
-    { code: "IT", name: "IT" },
-    { code: "ECE", name: "ECE" },
-    { code: "AIDS", name: "AI & DS" }
-];
-
-function getAvailableBranches() {
-    let list = JSON.parse(JSON.stringify(defaultBranchesList));
-    try {
-        const deletedBranches = JSON.parse(localStorage.getItem('deleted_branches_list')) || [];
-        list = list.filter(b => !deletedBranches.includes(b.code));
-
-        const modifiedBranches = JSON.parse(localStorage.getItem('modified_branches_data')) || {};
-        list.forEach(b => {
-            if (modifiedBranches[b.code]) {
-                b.name = modifiedBranches[b.code].name || b.name;
-            }
-        });
-
-        const customBranches = JSON.parse(localStorage.getItem('custom_branches_list')) || [];
-        customBranches.forEach(cb => {
-            if (cb && cb.code && !list.some(b => b.code === cb.code)) {
-                list.push(cb);
-            }
-        });
-    } catch (e) {
-        console.error("Error getting available branches:", e);
-    }
-    return list;
-}
-window.getAvailableBranches = getAvailableBranches;
-window.defaultBranchesList = defaultBranchesList;
-
-/**
- * Engineering Notes Hub - Navigation & Link Connector Class
- * Central OOP Class to build URLs and bind inter-page navigation links
- */
 class NavigationManager {
     static getRelativePrefix() {
         const path = window.location.pathname;
@@ -474,22 +228,18 @@ class NavigationManager {
 
     static getHomeUrl() {
         const path = window.location.pathname;
-        if (path.includes('/login/')) {
-            return 'index.html';
+        if (path.includes('/notes/') || path.includes('/question_bank/') || path.includes('/assignments/')) {
+            return '../login/index.html';
         }
-        return this.getRelativePrefix() + 'login/index.html';
+        return 'index.html';
     }
 
     static getNotesUrl(subjectKey) {
         const path = window.location.pathname;
         let prefix = '';
-        if (path.includes('/notes/')) {
-            prefix = '';
-        } else if (path.includes('/question_bank/') || path.includes('/assignments/') || path.includes('/login/')) {
-            prefix = '../notes/';
-        } else {
-            prefix = 'notes/';
-        }
+        if (path.includes('/notes/')) prefix = '';
+        else if (path.includes('/question_bank/') || path.includes('/assignments/') || path.includes('/login/')) prefix = '../notes/';
+        else prefix = 'notes/';
         const base = `${prefix}viewer.html`;
         return subjectKey ? `${base}?subject=${encodeURIComponent(subjectKey)}&type=notes` : base;
     }
@@ -497,13 +247,9 @@ class NavigationManager {
     static getQuestionBankUrl(subjectKey) {
         const path = window.location.pathname;
         let prefix = '';
-        if (path.includes('/notes/')) {
-            prefix = '';
-        } else if (path.includes('/question_bank/') || path.includes('/assignments/') || path.includes('/login/')) {
-            prefix = '../notes/';
-        } else {
-            prefix = 'notes/';
-        }
+        if (path.includes('/notes/')) prefix = '';
+        else if (path.includes('/question_bank/') || path.includes('/assignments/') || path.includes('/login/')) prefix = '../notes/';
+        else prefix = 'notes/';
         const base = `${prefix}viewer.html`;
         return subjectKey ? `${base}?subject=${encodeURIComponent(subjectKey)}&type=qb` : `${base}?type=qb`;
     }
@@ -511,13 +257,9 @@ class NavigationManager {
     static getAssignmentsUrl(subjectKey) {
         const path = window.location.pathname;
         let prefix = '';
-        if (path.includes('/assignments/')) {
-            prefix = '';
-        } else if (path.includes('/notes/') || path.includes('/question_bank/') || path.includes('/login/')) {
-            prefix = '../assignments/';
-        } else {
-            prefix = 'assignments/';
-        }
+        if (path.includes('/assignments/')) prefix = '';
+        else if (path.includes('/notes/') || path.includes('/question_bank/') || path.includes('/login/')) prefix = '../assignments/';
+        else prefix = 'assignments/';
         const base = `${prefix}assignments.html`;
         return subjectKey ? `${base}?subject=${encodeURIComponent(subjectKey)}` : base;
     }
@@ -528,81 +270,37 @@ class NavigationManager {
         const assLink = document.getElementById('tabAssLink') || document.getElementById('assNavBtn');
         const backBtn = document.getElementById('backToHome') || document.querySelector('.back-btn');
 
-        // Check configured subject resources
-        let res = { notes: true, qb: true, assignments: true };
-        let normKey = subjectKey ? subjectKey.toLowerCase() : '';
-        if (normKey === 'math') normKey = 'maths';
-        if (normKey === 'coa') normKey = 'hardware';
+        const subj = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(subjectKey) : null;
+        const res = (subj && subj.resources) ? subj.resources : { notes: true, qb: true, assignments: true };
+        const targetId = (subj && (subj.slug || subj.id)) || subjectKey;
+        const isResEnabled = (val) => val !== false && val !== 'false' && val !== 0 && val !== '0' && val !== undefined && !(subj && subj.comingSoon);
 
-        if (typeof subjectsData !== 'undefined' && subjectsData[normKey] && subjectsData[normKey].resources) {
-            res = subjectsData[normKey].resources;
-        }
+        const setupTab = (el, enabled, url, title, isActive) => {
+            if (!el) return;
+            el.style.display = 'inline-flex';
+            if (enabled && targetId) {
+                el.href = url;
+                el.classList.remove('disabled');
+                el.removeAttribute('aria-disabled');
+                el.style.opacity = '';
+                el.style.pointerEvents = '';
+                el.title = title;
+                el.classList.toggle('active', isActive);
+            } else {
+                el.href = '#';
+                el.classList.remove('active');
+                el.classList.add('disabled');
+                el.setAttribute('aria-disabled', 'true');
+                el.style.opacity = '0.55';
+                el.style.pointerEvents = 'none';
+                el.title = `${title} coming soon`;
+            }
+        };
 
-        const isResEnabled = (val) => val !== false && val !== 'false' && val !== 0 && val !== '0' && val !== undefined;
+        setupTab(notesLink, isResEnabled(res.notes), this.getNotesUrl(targetId), 'Study Notes', activeTab === 'notes');
+        setupTab(qbLink, isResEnabled(res.qb), this.getQuestionBankUrl(targetId), 'Question Banks', activeTab === 'qb');
+        setupTab(assLink, isResEnabled(res.assignments), this.getAssignmentsUrl(targetId), 'Assignments', activeTab === 'assignments');
 
-        if (notesLink) {
-            notesLink.style.display = 'inline-flex';
-            if (isResEnabled(res.notes)) {
-                notesLink.href = this.getNotesUrl(subjectKey);
-                notesLink.classList.remove('disabled');
-                notesLink.removeAttribute('aria-disabled');
-                notesLink.style.opacity = '';
-                notesLink.style.pointerEvents = '';
-                notesLink.title = 'Study Notes';
-                if (activeTab === 'notes') notesLink.classList.add('active');
-                else notesLink.classList.remove('active');
-            } else {
-                notesLink.href = '#';
-                notesLink.classList.remove('active');
-                notesLink.classList.add('disabled');
-                notesLink.setAttribute('aria-disabled', 'true');
-                notesLink.style.opacity = '0.55';
-                notesLink.style.pointerEvents = 'none';
-                notesLink.title = 'Study Notes coming soon';
-            }
-        }
-        if (qbLink) {
-            qbLink.style.display = 'inline-flex';
-            if (isResEnabled(res.qb)) {
-                qbLink.href = this.getQuestionBankUrl(subjectKey);
-                qbLink.classList.remove('disabled');
-                qbLink.removeAttribute('aria-disabled');
-                qbLink.style.opacity = '';
-                qbLink.style.pointerEvents = '';
-                qbLink.title = 'Question Banks';
-                if (activeTab === 'qb') qbLink.classList.add('active');
-                else qbLink.classList.remove('active');
-            } else {
-                qbLink.href = '#';
-                qbLink.classList.remove('active');
-                qbLink.classList.add('disabled');
-                qbLink.setAttribute('aria-disabled', 'true');
-                qbLink.style.opacity = '0.55';
-                qbLink.style.pointerEvents = 'none';
-                qbLink.title = 'Question Banks coming soon';
-            }
-        }
-        if (assLink) {
-            assLink.style.display = 'inline-flex';
-            if (isResEnabled(res.assignments)) {
-                assLink.href = this.getAssignmentsUrl(subjectKey);
-                assLink.classList.remove('disabled');
-                assLink.removeAttribute('aria-disabled');
-                assLink.style.opacity = '';
-                assLink.style.pointerEvents = '';
-                assLink.title = 'Assignments';
-                if (activeTab === 'assignments') assLink.classList.add('active');
-                else assLink.classList.remove('active');
-            } else {
-                assLink.href = '#';
-                assLink.classList.remove('active');
-                assLink.classList.add('disabled');
-                assLink.setAttribute('aria-disabled', 'true');
-                assLink.style.opacity = '0.55';
-                assLink.style.pointerEvents = 'none';
-                assLink.title = 'Assignments coming soon';
-            }
-        }
         if (backBtn && backBtn.tagName === 'A') {
             backBtn.href = this.getHomeUrl();
         }
@@ -613,4 +311,3 @@ class NavigationManager {
     }
 }
 window.NavigationManager = NavigationManager;
-window.subjectsData = subjectsData;

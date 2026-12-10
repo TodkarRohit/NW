@@ -36,7 +36,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const subjectTitleInput = document.getElementById('subjectTitleInput');
     const subjectCodeInput = document.getElementById('subjectCodeInput');
     const subjectSemSelect = document.getElementById('subjectSemSelect');
-    const branchCheckboxesContainer = document.querySelector('.branch-checkbox')?.closest('div');
+    const subjectAliasesInput = document.getElementById('subjectAliasesInput');
+    const subjectComingSoonCheckbox = document.getElementById('subjectComingSoonCheckbox');
+    const branchCheckboxesContainer = document.getElementById('subjectBranchesGrid');
 
     // Resource Modules & Custom Links Elements
     const resNotesCheckbox = document.getElementById('resNotesCheckbox');
@@ -67,11 +69,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const publishStateBtn = document.getElementById('publishStateBtn');
+    const manageSemestersBtn = document.getElementById('manageSemestersBtn');
+    const semesterModalBackdrop = document.getElementById('semesterModalBackdrop');
+    const closeSemesterModalBtn = document.getElementById('closeSemesterModalBtn');
+    const semesterAddForm = document.getElementById('semesterAddForm');
+    const newSemesterNameInput = document.getElementById('newSemesterNameInput');
+    const semestersListContainer = document.getElementById('semestersListContainer');
 
     function checkAdminState() {
         const isAdmin = typeof window.checkIsAdmin === 'function' ? window.checkIsAdmin() : false;
 
         if (addSubjectBtn) addSubjectBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+        if (manageSemestersBtn) manageSemestersBtn.style.display = isAdmin ? 'inline-flex' : 'none';
         if (addBranchBtn) addBranchBtn.style.display = isAdmin ? 'inline-flex' : 'none';
         if (publishStateBtn) publishStateBtn.style.display = isAdmin ? 'inline-flex' : 'none';
 
@@ -126,12 +135,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (!homeBranchList) return;
 
             const isAdmin = checkAdminState();
-            const availableBranches = typeof window.getAvailableBranches === 'function' 
-                ? window.getAvailableBranches() 
-                : [{ code: 'CE', name: 'CE' }, { code: 'CSE', name: 'CSE' }, { code: 'IT', name: 'IT' }, { code: 'ECE', name: 'ECE' }, { code: 'AIDS', name: 'AI & DS' }];
+            const availableBranches = typeof window.getAvailableBranches === 'function'
+                ? window.getAvailableBranches()
+                : [];
 
             const allBranchOption = { code: 'ALL', name: 'All Branches', isAll: true };
-            const sidebarBranches = [allBranchOption, ...availableBranches.filter(b => b && b.code !== 'ALL')];
+            const nonAllBranches = availableBranches.filter(b => b && b.code !== 'ALL');
+            const sidebarBranches = [allBranchOption, ...nonAllBranches];
 
             let activeBranch = localStorage.getItem('user_branch');
             if (!activeBranch || !sidebarBranches.some(b => b.code === activeBranch)) {
@@ -139,19 +149,22 @@ document.addEventListener('DOMContentLoaded', async () => {
                 localStorage.setItem('user_branch', activeBranch);
             }
 
-            homeBranchList.innerHTML = sidebarBranches.map(b => {
+            homeBranchList.innerHTML = sidebarBranches.map((b) => {
                 const safeCode = escapeHTML(b.code);
+                const bIdx = nonAllBranches.findIndex(nb => nb.code === b.code);
                 return `
                 <li style="position: relative; display: flex; align-items: center; justify-content: space-between;">
                     <a href="#" class="branch-item ${b.code === activeBranch ? 'active' : ''}" data-branch="${safeCode}" style="flex: 1;">
                         ${escapeHTML(b.name)}
                     </a>
                     ${isAdmin && !b.isAll ? `
-                        <div class="branch-admin-actions" style="display: flex; gap: 4px; padding-right: 6px;">
-                            <button type="button" class="edit-branch-btn" data-code="${safeCode}" style="background: transparent; border: none; color: #0ea5e9; cursor: pointer; padding: 4px;" title="Edit Branch">
+                        <div class="branch-admin-actions" style="display: flex; align-items: center; gap: 3px; padding-right: 4px;">
+                            ${bIdx > 0 ? `<button type="button" class="reorder-btn move-branch-up-btn" data-code="${safeCode}" title="Move Up"><i class="fa-solid fa-arrow-up"></i></button>` : ''}
+                            ${bIdx < nonAllBranches.length - 1 ? `<button type="button" class="reorder-btn move-branch-down-btn" data-code="${safeCode}" title="Move Down"><i class="fa-solid fa-arrow-down"></i></button>` : ''}
+                            <button type="button" class="edit-branch-btn" data-code="${safeCode}" style="background: transparent; border: none; color: #0ea5e9; cursor: pointer; padding: 3px;" title="Edit Branch">
                                 <i class="fa-solid fa-pen-to-square"></i>
                             </button>
-                            <button type="button" class="delete-branch-btn" data-code="${safeCode}" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 4px;" title="Delete Branch">
+                            <button type="button" class="delete-branch-btn" data-code="${safeCode}" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 3px;" title="Delete Branch">
                                 <i class="fa-solid fa-trash"></i>
                             </button>
                         </div>
@@ -174,6 +187,27 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
 
             if (isAdmin) {
+                const reorderBranch = async (code, dir) => {
+                    const idx = nonAllBranches.findIndex(b => b.code === code);
+                    const target = idx + dir;
+                    if (idx < 0 || target < 0 || target >= nonAllBranches.length) return;
+                    const codes = nonAllBranches.map(b => b.code);
+                    [codes[idx], codes[target]] = [codes[target], codes[idx]];
+                    const res = await window.supabaseRealtime.apiPost('/api/catalog/branches/reorder', { orderedCodes: codes });
+                    if (res.ok) {
+                        showToast('Branch order updated.');
+                    } else if (!res.conflict) {
+                        showToast(res.message || 'Failed to reorder branch.', true);
+                    }
+                };
+
+                document.querySelectorAll('.move-branch-up-btn').forEach(btn => {
+                    btn.addEventListener('click', (e) => { e.stopPropagation(); reorderBranch(btn.dataset.code, -1); });
+                });
+                document.querySelectorAll('.move-branch-down-btn').forEach(btn => {
+                    btn.addEventListener('click', (e) => { e.stopPropagation(); reorderBranch(btn.dataset.code, 1); });
+                });
+
                 document.querySelectorAll('.edit-branch-btn').forEach(btn => {
                     btn.addEventListener('click', (e) => {
                         e.stopPropagation();
@@ -189,7 +223,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         const bName = bObj ? bObj.name : bCode;
 
                         if (await customConfirm(`Are you sure you want to delete branch "${bName}"?`)) {
-                            branchService.deleteBranch(bCode, bName);
+                            await branchService.deleteBranch(bCode, bName);
                         }
                     });
                 });
@@ -223,76 +257,34 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         async deleteBranch(bCode, bName) {
             if (!requireAdmin('delete branches')) return;
-            let deletedBranches = [];
-            try {
-                deletedBranches = JSON.parse(localStorage.getItem('deleted_branches_list')) || [];
-            } catch (err) {}
-            if (!deletedBranches.includes(bCode)) {
-                deletedBranches.push(bCode);
+            const res = await window.supabaseRealtime.apiPost('/api/catalog/branches/delete', { code: bCode });
+            if (res.ok) {
+                if (this.getActiveBranch() === bCode) {
+                    localStorage.setItem('user_branch', 'ALL');
+                }
+                showToast(`Branch "${bName}" deleted.`);
+                this.renderSidebar();
+                renderSubjectsGrid(searchInput ? searchInput.value : '');
+            } else if (!res.conflict) {
+                showToast(res.message || 'Failed to delete branch.', true);
             }
-            localStorage.setItem('deleted_branches_list', JSON.stringify(deletedBranches));
-
-            let customBranches = [];
-            try {
-                customBranches = JSON.parse(localStorage.getItem('custom_branches_list')) || [];
-                customBranches = customBranches.filter(b => b.code !== bCode);
-                localStorage.setItem('custom_branches_list', JSON.stringify(customBranches));
-            } catch (err) {}
-
-            if (this.getActiveBranch() === bCode) {
-                localStorage.setItem('user_branch', 'ALL');
-            }
-
-            showToast(`Branch "${bName}" deleted.`);
-            this.renderSidebar();
-            renderSubjectsGrid(searchInput ? searchInput.value : '');
-            await autoPublishState();
         }
 
         async saveBranch(code, name, editCode) {
             if (!requireAdmin('save branch')) return;
-            const upperCode = String(code || '').trim().toUpperCase();
-            if (!editCode) {
-                try {
-                    const deletedBranches = (JSON.parse(localStorage.getItem('deleted_branches_list')) || [])
-                        .filter(b => String(b).toUpperCase() !== upperCode);
-                    localStorage.setItem('deleted_branches_list', JSON.stringify(deletedBranches));
-                } catch (err) {}
-
-                const isDefaultBranch = typeof window.defaultBranchesList !== 'undefined' &&
-                    window.defaultBranchesList.some(b => b.code === upperCode);
-
-                if (isDefaultBranch) {
-                    try {
-                        const modifiedBranches = JSON.parse(localStorage.getItem('modified_branches_data')) || {};
-                        modifiedBranches[upperCode] = { name };
-                        localStorage.setItem('modified_branches_data', JSON.stringify(modifiedBranches));
-                    } catch (err) {}
-                } else {
-                    let customBranches = [];
-                    try {
-                        customBranches = (JSON.parse(localStorage.getItem('custom_branches_list')) || [])
-                            .filter(b => b && String(b.code).toUpperCase() !== upperCode);
-                    } catch (err) {}
-
-                    customBranches.push({ code: upperCode, name });
-                    localStorage.setItem('custom_branches_list', JSON.stringify(customBranches));
-                }
-            } else {
-                let modifiedBranches = {};
-                try {
-                    modifiedBranches = JSON.parse(localStorage.getItem('modified_branches_data')) || {};
-                } catch (err) {}
-
-                modifiedBranches[editCode] = { name };
-                localStorage.setItem('modified_branches_data', JSON.stringify(modifiedBranches));
+            const upperCode = String(editCode || code || '').trim().toUpperCase();
+            const res = await window.supabaseRealtime.apiPost('/api/catalog/branches', {
+                code: upperCode,
+                name: String(name || upperCode).trim()
+            });
+            if (res.ok) {
+                this.closeModal();
+                showToast(`Branch "${name}" saved.`);
+                this.renderSidebar();
+                renderSubjectsGrid(searchInput ? searchInput.value : '');
+            } else if (!res.conflict) {
+                showToast(res.message || 'Failed to save branch.', true);
             }
-
-            this.closeModal();
-            showToast(`Branch "${name}" saved successfully!`);
-            this.renderSidebar();
-            renderSubjectsGrid(searchInput ? searchInput.value : '');
-            await autoPublishState();
         }
     }
 
@@ -333,28 +325,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-// SubjectCard OOP Class Definition
+// SubjectCard OOP Class Definition (DB-driven catalog v2)
 class SubjectCard {
     constructor(subj) {
-        this.id = subj.id || subj.code || '';
+        this.id = subj.id || subj.slug || '';
+        this.slug = subj.slug || this.id;
+        this.code = subj.code || '';
         this.title = subj.title || '';
+        this.aliases = Array.isArray(subj.aliases) ? subj.aliases : [];
         this.semester = subj.semester || 'Semester 2';
-        this.branches = subj.branches || ['ALL'];
+        this.branches = Array.isArray(subj.branches) && subj.branches.length ? subj.branches : ['ALL'];
+        this.order = Number.isFinite(Number(subj.order)) ? Number(subj.order) : 0;
+        this.comingSoon = Boolean(subj.comingSoon);
         this.resources = subj.resources || { notes: true, qb: true, assignments: true };
-        this.customLinks = subj.customLinks || [];
-        this.chapters = subj.chapters || [
-            { id: `${subj.id}-u1`, title: "Unit 1: Fundamentals & Core Concepts", unit: "Unit 1", name: "Fundamentals & Core Concepts" },
-            { id: `${subj.id}-u2`, title: "Unit 2: Advanced Topics & Operations", unit: "Unit 2", name: "Advanced Topics & Operations" },
-            { id: `${subj.id}-u3`, title: "Unit 3: Applications & Case Studies", unit: "Unit 3", name: "Applications & Case Studies" },
-            { id: `${subj.id}-u4`, title: "Unit 4: System Implementation & Review", unit: "Unit 4", name: "System Implementation & Review" }
-        ];
-        this.questionBanks = subj.questionBanks || [
-            { id: `${subj.id}-qb1`, title: "Unit 1 Question Bank: Fundamentals", unit: "Unit 1", name: "Fundamentals Question Bank" },
-            { id: `${subj.id}-qb2`, title: "Unit 2 Question Bank: Advanced Topics", unit: "Unit 2", name: "Advanced Topics Question Bank" },
-            { id: `${subj.id}-qb3`, title: "Unit 3 Question Bank: Applications", unit: "Unit 3", name: "Applications Question Bank" },
-            { id: `${subj.id}-qb4`, title: "Unit 4 Question Bank: Implementation", unit: "Unit 4", name: "Implementation Question Bank" }
-        ];
-        this.assignments = subj.assignments || [];
+        this.customLinks = Array.isArray(subj.customLinks) ? subj.customLinks : [];
+        this.chapters = Array.isArray(subj.chapters) ? subj.chapters : [];
+        this.questionBanks = Array.isArray(subj.questionBanks) ? subj.questionBanks : [];
+        this.assignments = Array.isArray(subj.assignments) ? subj.assignments : [];
     }
 
     render(isAdmin = false) {
@@ -374,9 +361,9 @@ class SubjectCard {
             return val !== false && val !== 'false' && val !== 0 && val !== '0' && val !== undefined;
         }
 
-        const isNotesEnabled = isResEnabled(res.notes);
-        const isQbEnabled = isResEnabled(res.qb);
-        const isAssEnabled = isResEnabled(res.assignments);
+        const isNotesEnabled = !this.comingSoon && isResEnabled(res.notes);
+        const isQbEnabled = !this.comingSoon && isResEnabled(res.qb);
+        const isAssEnabled = !this.comingSoon && isResEnabled(res.assignments);
 
         if (isNotesEnabled) {
             resourceLinksHTML += `
@@ -430,14 +417,18 @@ class SubjectCard {
 
         return `
             <div class="subject-card" data-subject="${safeSubjIdAttr}">
-                <div class="card-header" style="position: relative; padding-right: 70px;">
+                <div class="card-header" style="position: relative; padding-right: ${isAdmin ? '125px' : '16px'};">
                     <h2>${escapeHTML(this.title)}</h2>
                     <div style="display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap;">
+                        ${this.code ? `<span class="semester-tag" style="background: rgba(99, 102, 241, 0.12); color: #6366f1;">${escapeHTML(this.code)}</span>` : ''}
                         <span class="semester-tag">${escapeHTML(this.semester || 'Semester 2')}</span>
                         <span class="semester-tag" style="background: rgba(14, 165, 233, 0.15); color: #0ea5e9;">${escapeHTML(branchesDisplay)}</span>
+                        ${this.comingSoon ? `<span class="coming-soon-badge">Coming soon</span>` : ''}
                     </div>
                     ${isAdmin ? `
-                        <div class="card-admin-actions" style="position: absolute; top: 12px; right: 12px; display: flex; gap: 6px;">
+                        <div class="card-admin-actions" style="position: absolute; top: 12px; right: 12px; display: flex; gap: 4px;">
+                            <button type="button" class="reorder-btn move-subject-up-btn" data-id="${safeSubjIdAttr}" title="Move Up" aria-label="Move subject up"><i class="fa-solid fa-arrow-up"></i></button>
+                            <button type="button" class="reorder-btn move-subject-down-btn" data-id="${safeSubjIdAttr}" title="Move Down" aria-label="Move subject down"><i class="fa-solid fa-arrow-down"></i></button>
                             <button type="button" class="edit-subject-btn" data-id="${safeSubjIdAttr}" style="background: rgba(14, 165, 233, 0.1); border: none; color: #0ea5e9; padding: 6px 8px; border-radius: 6px; cursor: pointer;" title="Edit Subject">
                                 <i class="fa-solid fa-pen-to-square"></i>
                             </button>
@@ -454,351 +445,68 @@ class SubjectCard {
         `;
     }
 
-    // Instance method: Save subject card into LocalStorage and push to Supabase Cloud Storage
     async save(editId = null) {
-        if (!requireAdmin('save subject')) return;
+        if (!requireAdmin('save subject')) return false;
         const targetId = (editId && typeof editId === 'string' && editId.trim()) ? editId.trim() : this.id;
-        const normCode = targetId.replace(/_/g, '-');
-        const altCode = targetId.replace(/-/g, '_');
-        const thisNormCode = this.id.replace(/_/g, '-');
-        const thisAltCode = this.id.replace(/-/g, '_');
-
-        // 1. Clear ALL tombstone records for this subject ID, targetId, aliases, and title across storage & DB
-        if (typeof window.removeSubjectFromDeletedTombstones === 'function') {
-            window.removeSubjectFromDeletedTombstones(this.id);
-            window.removeSubjectFromDeletedTombstones(targetId);
-            window.removeSubjectFromDeletedTombstones(normCode);
-            window.removeSubjectFromDeletedTombstones(altCode);
-            if (this.title) window.removeSubjectFromDeletedTombstones(this.title);
-        }
-
-        // 2. Prepare payload object
-        const subjObj = {
-            id: this.id,
+        const payload = {
+            id: targetId,
+            slug: this.slug || targetId,
+            code: this.code,
             title: this.title,
+            aliases: this.aliases,
             semester: this.semester,
             branches: this.branches,
-            resources: this.resources,
-            customLinks: this.customLinks,
-            typeName: "Study Notes",
-            chapters: this.chapters,
-            questionBanks: this.questionBanks,
-            assignments: this.assignments
-        };
-
-        // 3. Update subjectsData in memory (including alias keys)
-        const allKeys = Array.from(new Set([this.id, targetId, normCode, altCode, thisNormCode, thisAltCode].filter(Boolean)));
-        allKeys.forEach(k => {
-            subjectsData[k] = subjObj;
-        });
-        if (this.id === 'math' || this.id === 'maths') {
-            subjectsData['math'] = subjObj;
-            subjectsData['maths'] = subjObj;
-        }
-        if (this.id === 'coa' || this.id === 'hardware') {
-            subjectsData['coa'] = subjObj;
-            subjectsData['hardware'] = subjObj;
-        }
-
-        // 4. Update custom_subjects_list in localStorage
-        let customSubjects = [];
-        try {
-            customSubjects = JSON.parse(localStorage.getItem('custom_subjects_list')) || [];
-        } catch (err) {}
-        customSubjects = customSubjects.filter(s => 
-            s && !allKeys.includes(s.id) && !allKeys.includes((s.id || '').replace(/_/g, '-'))
-        );
-        customSubjects.push(subjObj);
-        localStorage.setItem('custom_subjects_list', JSON.stringify(customSubjects));
-
-        // 5. Update modified_subjects_data in localStorage
-        let modifiedSubjects = {};
-        try {
-            modifiedSubjects = JSON.parse(localStorage.getItem('modified_subjects_data')) || {};
-        } catch (err) {}
-        const modPayload = {
-            id: this.id,
-            title: this.title,
-            semester: this.semester,
-            branches: this.branches,
+            order: this.order,
+            comingSoon: this.comingSoon,
             resources: this.resources,
             customLinks: this.customLinks,
             chapters: this.chapters,
             questionBanks: this.questionBanks,
             assignments: this.assignments
         };
-        allKeys.forEach(k => {
-            modifiedSubjects[k] = modPayload;
-        });
-        if (this.id === 'math' || this.id === 'maths') {
-            modifiedSubjects['math'] = modPayload;
-            modifiedSubjects['maths'] = modPayload;
-        }
-        if (this.id === 'coa' || this.id === 'hardware') {
-            modifiedSubjects['coa'] = modPayload;
-            modifiedSubjects['hardware'] = modPayload;
-        }
-        localStorage.setItem('modified_subjects_data', JSON.stringify(modifiedSubjects));
 
-        // 6. Reload in-memory structures & sync folders with Supabase Cloud Storage
-        if (typeof window.loadCustomSubjectsIntoData === 'function') {
-            window.loadCustomSubjectsIntoData();
-        }
-
-        if (window.supabaseRealtime) {
-            if (editId && typeof editId === 'string' && editId.trim() && editId.trim() !== this.id && typeof window.supabaseRealtime.renameFolders === 'function') {
-                await window.supabaseRealtime.renameFolders(editId.trim(), this.id);
-            } else if (typeof window.supabaseRealtime.createFolders === 'function') {
-                await window.supabaseRealtime.createFolders(this.id);
+        if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+            const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects', payload);
+            if (!res.ok) {
+                throw new Error(res.message || 'Failed to save subject');
             }
+            return true;
         }
-
-        try {
-            const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-            const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/subjects/upsert') : '/api/subjects/upsert';
-            const exportData = {};
-            for (let i = 0; i < localStorage.length; i++) {
-                const key = localStorage.key(i);
-                if (key && (
-                    key.startsWith('doc_upload_') ||
-                    key.startsWith('custom_items_') ||
-                    key.startsWith('modified_items_') ||
-                    key.startsWith('modified_units_') ||
-                    key.startsWith('deleted_units_') ||
-                    key.startsWith('custom_assignments_') ||
-                    key.startsWith('deleted_keys_') ||
-                    key.startsWith('custom_subjects_') ||
-                    key.startsWith('modified_subjects_') ||
-                    key.startsWith('deleted_subjects_') ||
-                    key.startsWith('custom_branches_') ||
-                    key.startsWith('modified_branches_') ||
-                    key.startsWith('deleted_branches_')
-                )) {
-                    exportData[key] = localStorage.getItem(key);
-                }
-            }
-
-            const expectedVersion = (window.supabaseRealtime && typeof window.supabaseRealtime.getCatalogVersion === 'function')
-                ? window.supabaseRealtime.getCatalogVersion()
-                : 0;
-            const res = await fetch(apiUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + (token || '')
-                },
-                body: JSON.stringify({
-                    subject: subjObj,
-                    exportData: exportData,
-                    expectedVersion: expectedVersion > 0 ? expectedVersion : undefined
-                })
-            });
-
-            if (res.status === 409) {
-                const conflictJson = await res.json().catch(() => ({}));
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.handleVersionConflict === 'function') {
-                    await window.supabaseRealtime.handleVersionConflict(conflictJson);
-                }
-                return;
-            }
-
-            if (res.ok) {
-                const resJson = await res.json().catch(() => null);
-                if (resJson && resJson.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
-                    await window.supabaseRealtime.broadcastUpdate(resJson);
-                    localStorage.setItem('hasUnpublishedChanges', 'false');
-                    if (typeof window.updateUnpublishedBanner === 'function') window.updateUnpublishedBanner();
-                    return;
-                }
-            } else {
-                const errJson = await res.json().catch(() => ({ message: 'Backend upsert failed' }));
-                console.warn('[SubjectCard] Backend upsert call failed:', errJson.message);
-            }
-        } catch (e) {
-            console.warn('[SubjectCard] Backend upsert call error:', e);
-        }
-
-        await SubjectCard.pushToSupabase();
+        throw new Error('Catalog API client unavailable.');
     }
 
-    // Class method: Delete subject card globally from LocalStorage and push to Supabase Cloud Storage & Database
     static async deleteGlobally(sId, title = '') {
-        if (!requireAdmin('delete subject')) return;
-        let deletedSubjects = [];
-        try {
-            deletedSubjects = JSON.parse(localStorage.getItem('deleted_subjects_list')) || [];
-        } catch (e) {}
-
-        const normSId = sId.replace(/_/g, '-');
-        const altSId = sId.replace(/-/g, '_');
-        const targetTitleLower = (title || '').toLowerCase().trim();
-        const targets = new Set([sId, normSId, altSId, sId.toLowerCase(), normSId.toLowerCase(), altSId.toLowerCase()]);
-
-        if (targetTitleLower) targets.add(targetTitleLower);
-        if (sId.toLowerCase() === 'maths' || sId.toLowerCase() === 'math') { targets.add('maths'); targets.add('math'); }
-        if (sId.toLowerCase() === 'hardware' || sId.toLowerCase() === 'coa') { targets.add('hardware'); targets.add('coa'); }
-
-        for (const k in subjectsData) {
-            const s = subjectsData[k];
-            if (s && s.title && s.title.toLowerCase().trim() === targetTitleLower) {
-                if (s.id) {
-                    targets.add(s.id);
-                    targets.add(s.id.toLowerCase());
-                }
-                targets.add(k);
-                targets.add(k.toLowerCase());
+        if (!requireAdmin('delete subject')) return false;
+        if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+            const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects/delete', { id: sId, title });
+            if (!res.ok && !res.conflict) {
+                showToast(res.message || 'Failed to delete subject.', true);
+                return false;
             }
+            return res.ok;
         }
-
-        try {
-            let customSubjects = JSON.parse(localStorage.getItem('custom_subjects_list')) || [];
-            customSubjects.forEach(s => {
-                if (s) {
-                    const sTitle = s.title ? s.title.toLowerCase().trim() : '';
-                    if (sTitle === targetTitleLower || (s.id && targets.has(s.id.toLowerCase()))) {
-                        if (s.id) {
-                            targets.add(s.id);
-                            targets.add(s.id.toLowerCase());
-                        }
-                    }
-                }
-            });
-        } catch (e) {}
-
-        const targetsArray = Array.from(targets).filter(Boolean);
-        targetsArray.forEach(t => {
-            if (t && !deletedSubjects.includes(t)) deletedSubjects.push(t);
-            delete subjectsData[t];
-        });
-
-        localStorage.setItem('deleted_subjects_list', JSON.stringify(deletedSubjects));
-        sessionStorage.setItem('deleted_subjects_list', JSON.stringify(deletedSubjects));
-        localStorage.setItem('enh_permanent_deleted_subjects', JSON.stringify(deletedSubjects));
-
-        // Thorough lowercased set for filtering
-        const targetLowerSet = new Set(targetsArray.map(t => String(t).toLowerCase().trim()));
-
-        // Filter out from custom_subjects_list
-        try {
-            let customSubjects = JSON.parse(localStorage.getItem('custom_subjects_list')) || [];
-            customSubjects = customSubjects.filter(s => {
-                if (!s) return false;
-                const cId = String(s.id || s.code || '').toLowerCase().trim();
-                const cTitle = String(s.title || '').toLowerCase().trim();
-                const normId = cId.replace(/_/g, '-');
-                const altId = cId.replace(/-/g, '_');
-                return !targetLowerSet.has(cId) && !targetLowerSet.has(cTitle) && !targetLowerSet.has(normId) && !targetLowerSet.has(altId);
-            });
-            localStorage.setItem('custom_subjects_list', JSON.stringify(customSubjects));
-        } catch (e) {}
-
-        // Filter out from modified_subjects_data
-        try {
-            let modifiedSubjects = JSON.parse(localStorage.getItem('modified_subjects_data')) || {};
-            for (const modKey in modifiedSubjects) {
-                const modObj = modifiedSubjects[modKey];
-                const kLower = String(modKey).toLowerCase().trim();
-                const mTitle = modObj && modObj.title ? String(modObj.title).toLowerCase().trim() : '';
-                const normK = kLower.replace(/_/g, '-');
-                const altK = kLower.replace(/-/g, '_');
-                if (targetLowerSet.has(kLower) || targetLowerSet.has(mTitle) || targetLowerSet.has(normK) || targetLowerSet.has(altK)) {
-                    delete modifiedSubjects[modKey];
-                }
-            }
-            localStorage.setItem('modified_subjects_data', JSON.stringify(modifiedSubjects));
-        } catch (e) {}
-
-        // 1. Storage folder cleanup via protected backend
-        if (window.supabaseRealtime) {
-            if (typeof window.supabaseRealtime.deleteSubjectFolders === 'function') {
-                await window.supabaseRealtime.deleteSubjectFolders(sId);
-            } else if (window.supabaseRealtime.deleteFolder) {
-                await window.supabaseRealtime.deleteFolder(`notes/${sId}`);
-                await window.supabaseRealtime.deleteFolder(`question_bank/${sId}`);
-                await window.supabaseRealtime.deleteFolder(`assignments/${sId}`);
-            }
-        }
-
-        // 2. Backend proxy API endpoint call (protected + admin-only)
-        try {
-            const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-            const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/subjects/delete') : '/api/subjects/delete';
-            const exportData = {};
-            for (let i = 0; i < localStorage.length; i++) {
-                const key = localStorage.key(i);
-                if (key && (
-                    key.startsWith('doc_upload_') ||
-                    key.startsWith('custom_items_') ||
-                    key.startsWith('modified_items_') ||
-                    key.startsWith('modified_units_') ||
-                    key.startsWith('deleted_units_') ||
-                    key.startsWith('custom_assignments_') ||
-                    key.startsWith('deleted_keys_') ||
-                    key.startsWith('custom_subjects_') ||
-                    key.startsWith('modified_subjects_') ||
-                    key.startsWith('deleted_subjects_') ||
-                    key.startsWith('custom_branches_') ||
-                    key.startsWith('modified_branches_') ||
-                    key.startsWith('deleted_branches_')
-                )) {
-                    exportData[key] = localStorage.getItem(key);
-                }
-            }
-
-            const expectedVersion = (window.supabaseRealtime && typeof window.supabaseRealtime.getCatalogVersion === 'function')
-                ? window.supabaseRealtime.getCatalogVersion()
-                : 0;
-            const res = await fetch(apiUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + (token || '')
-                },
-                body: JSON.stringify({
-                    id: sId,
-                    exportData: exportData,
-                    expectedVersion: expectedVersion > 0 ? expectedVersion : undefined
-                })
-            });
-
-            if (res.status === 409) {
-                const conflictJson = await res.json().catch(() => ({}));
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.handleVersionConflict === 'function') {
-                    await window.supabaseRealtime.handleVersionConflict(conflictJson);
-                }
-                return;
-            }
-
-            if (res.ok) {
-                const resJson = await res.json().catch(() => null);
-                if (resJson && resJson.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
-                    await window.supabaseRealtime.broadcastUpdate(resJson);
-                    localStorage.setItem('hasUnpublishedChanges', 'false');
-                    if (typeof window.updateUnpublishedBanner === 'function') window.updateUnpublishedBanner();
-                    return;
-                }
-            } else {
-                const errJson = await res.json().catch(() => ({ message: 'Backend delete failed' }));
-                console.warn('[SubjectCard] Backend delete notice:', errJson.message);
-            }
-        } catch (e) {
-            console.warn('[SubjectCard] Backend delete call error:', e);
-        }
-
-        // 4. Push authoritative updated state to Supabase Cloud Storage & broadcast
-        await SubjectCard.pushToSupabase();
+        return false;
     }
 
-    // Class method: Push all subject card state directly to Supabase Cloud Storage
+    static async reorderSubjects(orderedIds) {
+        if (!requireAdmin('reorder subjects')) return false;
+        if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+            const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects/reorder', { orderedIds });
+            if (!res.ok && !res.conflict) {
+                showToast(res.message || 'Failed to reorder subjects.', true);
+                return false;
+            }
+            return res.ok;
+        }
+        return false;
+    }
+
     static async pushToSupabase() {
         if (window.supabaseRealtime && typeof window.supabaseRealtime.pushAndBroadcast === 'function') {
             await window.supabaseRealtime.pushAndBroadcast();
-        } else if (typeof autoPublishState === 'function') {
-            await autoPublishState();
         }
     }
 
-    // Class method: Pull all subject card state from Supabase Cloud Storage
     static async loadFromSupabase() {
         if (window.supabaseRealtime && typeof window.supabaseRealtime.pullLatest === 'function') {
             await window.supabaseRealtime.pullLatest(true);
@@ -807,35 +515,16 @@ class SubjectCard {
 }
 window.SubjectCard = SubjectCard;
 
-    const SEARCH_ALIAS_GROUPS = [
-        ['dsa', 'ds', 'data structure', 'data structures', 'data structure and algorithm', 'data structures and algorithms'],
-        ['oop', 'oops', 'object oriented', 'object oriented programming'],
-        ['os', 'operating system', 'operating systems'],
-        ['coa', 'hardware', 'computer organization', 'computer architecture', 'computer hardware'],
-        ['maths', 'math', 'mathematics', 'engineering mathematics', 'computational mathematics', 'oe-1']
-    ];
-
     function matchesSubjectSearch(subj, searchLower) {
+        if (typeof window.matchesCatalogSearch === 'function') {
+            return window.matchesCatalogSearch(subj, searchLower);
+        }
         const title = (subj.title || '').toLowerCase();
         const sem = (subj.semester || '').toLowerCase();
         const id = (subj.id || '').toLowerCase();
         const code = (subj.code || '').toLowerCase();
-        const branchesStr = (Array.isArray(subj.branches) ? subj.branches.join(' ') : '').toLowerCase();
-
-        if (title.includes(searchLower) || sem.includes(searchLower) || id.includes(searchLower) || code.includes(searchLower) || branchesStr.includes(searchLower)) {
-            return true;
-        }
-
-        if (subj.chapters && subj.chapters.some(c => (c.title && c.title.toLowerCase().includes(searchLower)) || (c.name && c.name.toLowerCase().includes(searchLower)))) {
-            return true;
-        }
-
-        const subjectIdentity = `${id} ${code} ${title}`;
-        return SEARCH_ALIAS_GROUPS.some(group => {
-            const queryMatchesGroup = group.some(term => term === searchLower || (searchLower.length >= 2 && term.includes(searchLower)) || (term.length >= 2 && searchLower.includes(term)));
-            if (!queryMatchesGroup) return false;
-            return group.some(term => subjectIdentity.includes(term));
-        });
+        const aliases = Array.isArray(subj.aliases) ? subj.aliases.join(' ').toLowerCase() : '';
+        return title.includes(searchLower) || sem.includes(searchLower) || id.includes(searchLower) || code.includes(searchLower) || aliases.includes(searchLower);
     }
 
     // Dynamic Grid Renderer
@@ -846,23 +535,9 @@ window.SubjectCard = SubjectCard;
         const isAdmin = checkAdminState();
         const searchLower = query.toLowerCase().trim();
 
-        // Reload data from localStorage
-        if (typeof window.loadCustomSubjectsIntoData === 'function') {
-            window.loadCustomSubjectsIntoData();
-        }
-
-        // Deduplicate subject objects
-        const uniqueSubjects = [];
-        const seenObjects = new Set();
-
-        for (const key in subjectsData) {
-            const subj = subjectsData[key];
-            if (subj && !seenObjects.has(subj)) {
-                if (!subj.id) subj.id = key;
-                seenObjects.add(subj);
-                uniqueSubjects.push(subj);
-            }
-        }
+        const uniqueSubjects = typeof window.getAvailableSubjects === 'function'
+            ? window.getAvailableSubjects()
+            : [];
 
         // Filter by branch ('ALL' shows every branch's subjects)
         const branchSubjects = activeBranch === 'ALL'
@@ -921,8 +596,35 @@ window.SubjectCard = SubjectCard;
         // Render HTML for matching subjects using SubjectCard class
         subjectsContainer.innerHTML = visibleSubjects.map(subj => new SubjectCard(subj).render(isAdmin)).join('');
 
-        // Attach Edit & Delete Listeners for Subject Cards
+        // Attach Edit, Delete & Reorder Listeners for Subject Cards
         if (isAdmin) {
+            const handleSubjectReorder = async (sId, dir) => {
+                const allIds = uniqueSubjects.map(s => s.id);
+                const idx = allIds.indexOf(sId);
+                if (idx < 0) return;
+                const swapIdx = idx + dir;
+                if (swapIdx < 0 || swapIdx >= allIds.length) return;
+                const nextIds = [...allIds];
+                const [item] = nextIds.splice(idx, 1);
+                nextIds.splice(swapIdx, 0, item);
+                await SubjectCard.reorderSubjects(nextIds);
+                renderSubjectsGrid(searchInput ? searchInput.value : '');
+            };
+
+            document.querySelectorAll('.move-subject-up-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    await handleSubjectReorder(btn.dataset.id, -1);
+                });
+            });
+
+            document.querySelectorAll('.move-subject-down-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    await handleSubjectReorder(btn.dataset.id, 1);
+                });
+            });
+
             document.querySelectorAll('.edit-subject-btn').forEach(btn => {
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
@@ -934,7 +636,7 @@ window.SubjectCard = SubjectCard;
                 btn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     const sId = btn.dataset.id;
-                    const subj = subjectsData[sId];
+                    const subj = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(sId) : subjectsData[sId];
                     const title = subj ? subj.title : sId;
                     const branches = subj ? (subj.branches || ['ALL']) : ['ALL'];
                     const activeBranch = getActiveBranch();
@@ -942,10 +644,8 @@ window.SubjectCard = SubjectCard;
                     const isMultiBranch = branches.includes('ALL') || branches.length > 1;
 
                     if (isMultiBranch) {
-                        // Open subject delete options modal (Branch Only vs Global)
                         openSubjectDeleteOptionsModal(sId, title, activeBranch, branches);
                     } else {
-                        // Single branch subject - Delete globally
                         if (await customConfirm(`Are you sure you want to delete "${title}"?`)) {
                             await deleteSubjectGlobally(sId, title);
                         }
@@ -985,37 +685,32 @@ window.SubjectCard = SubjectCard;
             if (!activeDeleteSubjectId) return;
             const sId = activeDeleteSubjectId;
             const activeBranch = getActiveBranch();
-            const subj = subjectsData[sId];
+            const subj = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(sId) : subjectsData[sId];
 
             if (subj) {
                 let branches = subj.branches || ['ALL'];
                 if (branches.includes('ALL')) {
-                    const avail = typeof window.getAvailableBranches === 'function' ? window.getAvailableBranches().map(b => b.code) : ['CE', 'CSE', 'IT', 'ECE', 'AIDS'];
+                    const avail = typeof window.getAvailableBranches === 'function' ? window.getAvailableBranches().map(b => b.code) : [];
                     branches = avail.filter(b => b !== activeBranch);
                 } else {
                     branches = branches.filter(b => b !== activeBranch);
                 }
 
-                subj.branches = branches;
-                if (sId === 'maths' && subjectsData['math']) subjectsData['math'].branches = branches;
-                if (sId === 'hardware' && subjectsData['coa']) subjectsData['coa'].branches = branches;
-
-                let modifiedSubjects = {};
-                try {
-                    modifiedSubjects = JSON.parse(localStorage.getItem('modified_subjects_data')) || {};
-                } catch (err) {}
-                modifiedSubjects[sId] = { title: subj.title, semester: subj.semester, branches: branches, resources: subj.resources, customLinks: subj.customLinks };
-                if (sId === 'maths') modifiedSubjects['math'] = modifiedSubjects[sId];
-                if (sId === 'hardware') modifiedSubjects['coa'] = modifiedSubjects[sId];
-
-                localStorage.setItem('modified_subjects_data', JSON.stringify(modifiedSubjects));
-
-                showToast(`Removed "${subj.title}" from ${activeBranch} Branch.`);
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                    const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects', {
+                        ...subj,
+                        branches
+                    });
+                    if (res.ok) {
+                        showToast(`Removed "${subj.title}" from ${activeBranch} Branch.`);
+                    } else if (!res.conflict) {
+                        showToast(res.message || 'Failed to update subject branches.', true);
+                    }
+                }
             }
 
             closeSubjectDeleteOptionsModal();
             renderSubjectsGrid(searchInput ? searchInput.value : '');
-            await autoPublishState();
         });
     }
 
@@ -1062,7 +757,25 @@ window.SubjectCard = SubjectCard;
         });
     }
 
-    // Dynamic Branch Checkboxes inside Subject Modal
+    // Dynamic Semester Dropdown & Branch Checkboxes inside Subject Modal
+    function populateSubjectModalSemesters(selectedSem = '') {
+        if (!subjectSemSelect) return;
+        const semesters = typeof window.getAvailableSemesters === 'function' ? window.getAvailableSemesters() : [];
+        const options = semesters.length > 0
+            ? semesters
+            : [{ id: 'sem-1', name: 'Semester 1' }, { id: 'sem-2', name: 'Semester 2' }];
+        subjectSemSelect.innerHTML = options.map(s => `<option value="${escapeHTML(s.name)}">${escapeHTML(s.name)}</option>`).join('');
+        if (selectedSem && options.some(s => s.name === selectedSem)) {
+            subjectSemSelect.value = selectedSem;
+        } else if (selectedSem) {
+            const extra = document.createElement('option');
+            extra.value = selectedSem;
+            extra.textContent = selectedSem;
+            subjectSemSelect.appendChild(extra);
+            subjectSemSelect.value = selectedSem;
+        }
+    }
+
     function populateSubjectModalBranches(selectedBranches = ['ALL']) {
         if (!branchCheckboxesContainer) return;
 
@@ -1091,27 +804,35 @@ window.SubjectCard = SubjectCard;
 
         if (customLinksContainer) customLinksContainer.innerHTML = '';
 
-        subjectModalEditId.value = editId || '';
+        const existingSubj = editId
+            ? (typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(editId) : subjectsData[editId])
+            : null;
+        subjectModalEditId.value = existingSubj ? (existingSubj.id || editId) : (editId || '');
 
-        if (editId && subjectsData[editId]) {
-            const subj = subjectsData[editId];
+        if (existingSubj) {
             subjectModalTitle.textContent = 'Edit Subject';
-            subjectTitleInput.value = subj.title || '';
-            subjectCodeInput.value = subj.id || '';
-            subjectCodeInput.disabled = true;
-            subjectSemSelect.value = subj.semester || 'Semester 2';
+            subjectTitleInput.value = existingSubj.title || '';
+            subjectCodeInput.value = existingSubj.code || existingSubj.id || '';
+            subjectCodeInput.disabled = false;
+            populateSubjectModalSemesters(existingSubj.semester || '');
+            if (subjectAliasesInput) {
+                subjectAliasesInput.value = Array.isArray(existingSubj.aliases) ? existingSubj.aliases.join(', ') : '';
+            }
+            if (subjectComingSoonCheckbox) {
+                subjectComingSoonCheckbox.checked = Boolean(existingSubj.comingSoon);
+            }
 
-            const selectedBranches = subj.branches || ['ALL'];
+            const selectedBranches = existingSubj.branches || ['ALL'];
             populateSubjectModalBranches(selectedBranches);
 
-            const res = subj.resources || { notes: true, qb: true, assignments: true };
+            const res = existingSubj.resources || { notes: true, qb: true, assignments: true };
             const isResCheck = (val) => val !== false && val !== 'false' && val !== 0 && val !== '0' && val !== undefined;
             if (resNotesCheckbox) resNotesCheckbox.checked = isResCheck(res.notes);
             if (resQbCheckbox) resQbCheckbox.checked = isResCheck(res.qb);
             if (resAssCheckbox) resAssCheckbox.checked = isResCheck(res.assignments);
 
-            if (subj.customLinks && Array.isArray(subj.customLinks)) {
-                subj.customLinks.forEach(link => {
+            if (existingSubj.customLinks && Array.isArray(existingSubj.customLinks)) {
+                existingSubj.customLinks.forEach(link => {
                     renderCustomLinkRow(link.title, link.url);
                 });
             }
@@ -1119,9 +840,12 @@ window.SubjectCard = SubjectCard;
             subjectModalTitle.textContent = 'Add New Subject';
             subjectForm.reset();
             subjectCodeInput.disabled = false;
+            populateSubjectModalSemesters('Semester 2');
+            if (subjectAliasesInput) subjectAliasesInput.value = '';
+            if (subjectComingSoonCheckbox) subjectComingSoonCheckbox.checked = false;
 
             const activeBranch = targetBranch || getActiveBranch();
-            const defaultSelected = (activeBranch === 'CE' || activeBranch === 'ALL') ? ['ALL'] : [activeBranch, 'ALL'];
+            const defaultSelected = activeBranch === 'ALL' ? ['ALL'] : [activeBranch];
             populateSubjectModalBranches(defaultSelected);
 
             if (resNotesCheckbox) resNotesCheckbox.checked = true;
@@ -1155,10 +879,15 @@ window.SubjectCard = SubjectCard;
             if (submitBtn) submitBtn.disabled = true;
 
             try {
-                const editId = subjectModalEditId.value;
+                const editId = subjectModalEditId.value.trim();
                 const title = subjectTitleInput.value.trim();
-                const code = subjectCodeInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+                const rawCode = subjectCodeInput.value.trim();
+                const slugId = editId || rawCode.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || title.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
                 const semester = subjectSemSelect.value;
+                const aliases = subjectAliasesInput
+                    ? subjectAliasesInput.value.split(',').map(a => a.trim().toLowerCase()).filter(Boolean)
+                    : [];
+                const comingSoon = subjectComingSoonCheckbox ? subjectComingSoonCheckbox.checked : false;
 
                 const selectedBranches = [];
                 document.querySelectorAll('.branch-checkbox').forEach(cb => {
@@ -1166,20 +895,18 @@ window.SubjectCard = SubjectCard;
                 });
 
                 if (selectedBranches.length === 0) {
-                    alert('Please select at least one branch or "ALL Branches".');
+                    showToast('Please select at least one branch or "ALL Branches".', true);
                     return;
                 }
 
-                if (!code) {
-                    alert('Please enter a valid subject code.');
+                if (!title) {
+                    showToast('Please enter a subject name.', true);
                     return;
                 }
 
-                // Remove code & all aliases/titles from tombstone lists if previously deleted
-                if (typeof window.removeSubjectFromDeletedTombstones === 'function') {
-                    window.removeSubjectFromDeletedTombstones(code);
-                    window.removeSubjectFromDeletedTombstones(title);
-                    if (editId) window.removeSubjectFromDeletedTombstones(editId);
+                if (!rawCode && !editId) {
+                    showToast('Please enter a valid subject code.', true);
+                    return;
                 }
 
                 const resourcesObj = {
@@ -1200,14 +927,20 @@ window.SubjectCard = SubjectCard;
                     });
                 }
 
-                const targetId = editId || code;
-                let existingSubj = targetId ? subjectsData[targetId] : null;
+                const existingSubj = editId
+                    ? (typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(editId) : subjectsData[editId])
+                    : null;
 
                 const card = new SubjectCard({
-                    id: targetId,
-                    title: title,
-                    semester: semester,
+                    id: editId || slugId,
+                    slug: existingSubj ? existingSubj.slug : slugId,
+                    code: rawCode.toUpperCase(),
+                    title,
+                    aliases,
+                    semester,
                     branches: selectedBranches,
+                    comingSoon,
+                    order: existingSubj ? existingSubj.order : undefined,
                     resources: resourcesObj,
                     customLinks: customLinksArr,
                     chapters: existingSubj ? existingSubj.chapters : undefined,
@@ -1215,26 +948,115 @@ window.SubjectCard = SubjectCard;
                     assignments: existingSubj ? existingSubj.assignments : undefined
                 });
 
-                await card.save(editId);
+                await card.save(editId || null);
 
                 closeSubjectModal();
-                showToast(`Subject "${title}" saved successfully!`);
+                showToast(`Subject "${title}" saved & synced!`);
                 renderSubjectsGrid(searchInput ? searchInput.value : '');
+            } catch (err) {
+                showToast(err.message || 'Failed to save subject.', true);
             } finally {
                 if (submitBtn) submitBtn.disabled = false;
             }
         });
     }
 
-    // Mark State as Modified / Unpublished
-    async function autoPublishState() {
-        if (!checkIsAdmin()) {
-            console.warn('Blocked autoPublishState: User is not an authenticated admin.');
+    // Semester Management Modal (Admin CRUD + Reorder)
+    function renderSemestersModalList() {
+        if (!semestersListContainer) return;
+        const semesters = typeof window.getAvailableSemesters === 'function' ? window.getAvailableSemesters() : [];
+        if (semesters.length === 0) {
+            semestersListContainer.innerHTML = '<p style="color:#64748b; text-align:center;">No semesters defined yet.</p>';
             return;
         }
-        if (typeof window.markUnpublishedChanges === 'function') {
-            window.markUnpublishedChanges();
-        }
+        semestersListContainer.innerHTML = semesters.map((sem, idx) => `
+            <div class="semester-manage-row" data-id="${escapeHTML(sem.id)}">
+                <input type="text" class="modal-input-control semester-name-input" value="${escapeHTML(sem.name)}" aria-label="Semester name" style="flex:1; padding: 6px 10px;">
+                <button type="button" class="reorder-btn sem-move-up-btn" data-index="${idx}" ${idx === 0 ? 'disabled' : ''} title="Move up"><i class="fa-solid fa-arrow-up"></i></button>
+                <button type="button" class="reorder-btn sem-move-down-btn" data-index="${idx}" ${idx === semesters.length - 1 ? 'disabled' : ''} title="Move down"><i class="fa-solid fa-arrow-down"></i></button>
+                <button type="button" class="btn-modal-outline-info sem-save-btn" data-id="${escapeHTML(sem.id)}" style="padding: 6px 10px;" title="Save"><i class="fa-solid fa-check"></i></button>
+                <button type="button" class="btn-modal-danger sem-delete-btn" data-id="${escapeHTML(sem.id)}" data-name="${escapeHTML(sem.name)}" style="padding: 6px 10px;" title="Delete"><i class="fa-solid fa-trash"></i></button>
+            </div>
+        `).join('');
+
+        const reorderSemesters = async (idx, dir) => {
+            const ids = semesters.map(s => s.id);
+            const swap = idx + dir;
+            if (swap < 0 || swap >= ids.length) return;
+            const [item] = ids.splice(idx, 1);
+            ids.splice(swap, 0, item);
+            const res = await window.supabaseRealtime.apiPost('/api/catalog/semesters/reorder', { orderedIds: ids });
+            if (res.ok) {
+                renderSemestersModalList();
+                renderSubjectsGrid(searchInput ? searchInput.value : '');
+            }
+        };
+
+        semestersListContainer.querySelectorAll('.sem-move-up-btn').forEach(btn => {
+            btn.addEventListener('click', () => reorderSemesters(Number(btn.dataset.index), -1));
+        });
+        semestersListContainer.querySelectorAll('.sem-move-down-btn').forEach(btn => {
+            btn.addEventListener('click', () => reorderSemesters(Number(btn.dataset.index), 1));
+        });
+        semestersListContainer.querySelectorAll('.sem-save-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const row = btn.closest('.semester-manage-row');
+                const nameVal = row ? row.querySelector('.semester-name-input').value.trim() : '';
+                if (!nameVal) return;
+                const res = await window.supabaseRealtime.apiPost('/api/catalog/semesters', { id: btn.dataset.id, name: nameVal });
+                if (res.ok) {
+                    showToast(`Updated "${nameVal}"!`);
+                    renderSemestersModalList();
+                    renderSubjectsGrid(searchInput ? searchInput.value : '');
+                }
+            });
+        });
+        semestersListContainer.querySelectorAll('.sem-delete-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const semName = btn.dataset.name || btn.dataset.id;
+                if (!(await customConfirm(`Delete semester "${semName}"?`))) return;
+                const res = await window.supabaseRealtime.apiPost('/api/catalog/semesters/delete', { id: btn.dataset.id });
+                if (res.ok) {
+                    showToast(`Deleted semester "${semName}".`);
+                    renderSemestersModalList();
+                    renderSubjectsGrid(searchInput ? searchInput.value : '');
+                }
+            });
+        });
+    }
+
+    if (manageSemestersBtn && semesterModalBackdrop) {
+        manageSemestersBtn.addEventListener('click', () => {
+            if (!requireAdmin('manage semesters')) return;
+            renderSemestersModalList();
+            semesterModalBackdrop.style.display = 'flex';
+        });
+    }
+    if (closeSemesterModalBtn && semesterModalBackdrop) {
+        closeSemesterModalBtn.addEventListener('click', () => {
+            semesterModalBackdrop.style.display = 'none';
+        });
+    }
+    if (semesterAddForm) {
+        semesterAddForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!requireAdmin('add semester')) return;
+            const nameVal = newSemesterNameInput ? newSemesterNameInput.value.trim() : '';
+            if (!nameVal) return;
+            const res = await window.supabaseRealtime.apiPost('/api/catalog/semesters', { name: nameVal });
+            if (res.ok) {
+                if (newSemesterNameInput) newSemesterNameInput.value = '';
+                showToast(`Semester "${nameVal}" added!`);
+                renderSemestersModalList();
+                renderSubjectsGrid(searchInput ? searchInput.value : '');
+            } else if (!res.conflict) {
+                showToast(res.message || 'Failed to add semester.', true);
+            }
+        });
+    }
+
+    async function autoPublishState() {
+        if (!checkIsAdmin()) return;
         if (window.supabaseRealtime && typeof window.supabaseRealtime.pushAndBroadcast === 'function') {
             await window.supabaseRealtime.pushAndBroadcast();
         }
@@ -1251,11 +1073,13 @@ window.SubjectCard = SubjectCard;
                 searchInput.focus();
                 searchInput.select();
             } else if (e.key === 'Escape') {
-                if (typeof subjectModalBackdrop !== 'undefined' && subjectModalBackdrop && subjectModalBackdrop.classList.contains('active')) {
+                if (subjectModalBackdrop && subjectModalBackdrop.style.display === 'flex') {
                     closeSubjectModal();
-                } else if (typeof branchModalBackdrop !== 'undefined' && branchModalBackdrop && branchModalBackdrop.classList.contains('active')) {
+                } else if (branchModalBackdrop && branchModalBackdrop.style.display === 'flex') {
                     branchService.closeModal();
-                } else if (typeof subjectDeleteOptionsModalBackdrop !== 'undefined' && subjectDeleteOptionsModalBackdrop && subjectDeleteOptionsModalBackdrop.classList.contains('active')) {
+                } else if (semesterModalBackdrop && semesterModalBackdrop.style.display === 'flex') {
+                    semesterModalBackdrop.style.display = 'none';
+                } else if (subjectDeleteOptionsModal && subjectDeleteOptionsModal.style.display === 'flex') {
                     closeSubjectDeleteOptionsModal();
                 } else if (document.activeElement === searchInput) {
                     searchInput.value = '';

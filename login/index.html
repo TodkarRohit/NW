@@ -17,7 +17,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="../assets/styles.css?v=3.3">
+    <link rel="stylesheet" href="../assets/styles.css?v=3.4">
 </head>
 
 <body>
@@ -88,12 +88,17 @@
             <div id="searchCounter" class="search-counter-badge" style="display:none;"></div>
         </section>
 
-        <!-- Subjects Header & Add Subject Action -->
+        <!-- Subjects Header & Admin Actions -->
         <div class="subjects-header">
             <h2 class="subjects-heading">Available Subjects</h2>
-            <button type="button" id="addSubjectBtn" class="btn btn-notes add-subject-btn" style="display: none;">
-                <i class="fa-solid fa-plus"></i> Add Subject
-            </button>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="manageSemestersBtn" class="btn add-subject-btn" style="display: none; background: rgba(14,165,233,0.12); color: #0ea5e9; border: 1px solid rgba(14,165,233,0.35);">
+                    <i class="fa-solid fa-layer-group"></i> Semesters
+                </button>
+                <button type="button" id="addSubjectBtn" class="btn btn-notes add-subject-btn" style="display: none;">
+                    <i class="fa-solid fa-plus"></i> Add Subject
+                </button>
+            </div>
         </div>
 
         <!-- Subjects Grid (Rendered Dynamically via script.js) -->
@@ -147,46 +152,33 @@
 
                 <div class="form-row-2 modal-row-2">
                     <div class="form-group modal-field-flex">
-                        <label for="subjectCodeInput">Subject Code / ID</label>
-                        <input type="text" id="subjectCodeInput" class="modal-input-control" placeholder="e.g. dbms" required>
+                        <label for="subjectCodeInput">Subject Code</label>
+                        <input type="text" id="subjectCodeInput" class="modal-input-control" placeholder="e.g. CE25PCC-202" required>
                     </div>
                     <div class="form-group modal-field-flex">
                         <label for="subjectSemSelect">Semester</label>
                         <select id="subjectSemSelect" class="modal-input-control" required>
-                            <option value="Semester 1">Semester 1</option>
-                            <option value="Semester 2" selected>Semester 2</option>
-                            <option value="Semester 3">Semester 3</option>
-                            <option value="Semester 4">Semester 4</option>
-                            <option value="Semester 5">Semester 5</option>
-                            <option value="Semester 6">Semester 6</option>
-                            <option value="Semester 7">Semester 7</option>
-                            <option value="Semester 8">Semester 8</option>
+                            <!-- Populated dynamically from DB catalog -->
                         </select>
                     </div>
                 </div>
 
                 <div class="form-group">
+                    <label for="subjectAliasesInput">Search Aliases (comma-separated)</label>
+                    <input type="text" id="subjectAliasesInput" class="modal-input-control" placeholder="e.g. dsa, ds, data structure">
+                </div>
+
+                <div class="form-group">
                     <label>Applicable Branches</label>
-                    <div class="modal-checkbox-grid">
-                        <label class="modal-chip-check modal-chip-check--all">
-                            <input type="checkbox" class="branch-checkbox" value="ALL" checked> ALL Branches
-                        </label>
-                        <label class="modal-chip-check">
-                            <input type="checkbox" class="branch-checkbox" value="CE"> CE
-                        </label>
-                        <label class="modal-chip-check">
-                            <input type="checkbox" class="branch-checkbox" value="CSE"> CSE
-                        </label>
-                        <label class="modal-chip-check">
-                            <input type="checkbox" class="branch-checkbox" value="IT"> IT
-                        </label>
-                        <label class="modal-chip-check">
-                            <input type="checkbox" class="branch-checkbox" value="ECE"> ECE
-                        </label>
-                        <label class="modal-chip-check">
-                            <input type="checkbox" class="branch-checkbox" value="AIDS"> AI &amp; DS
-                        </label>
+                    <div class="modal-checkbox-grid" id="subjectBranchesGrid">
+                        <!-- Populated dynamically from DB catalog -->
                     </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="modal-chip-check" style="font-weight: 600; color: #d97706;">
+                        <input type="checkbox" id="subjectComingSoonCheckbox"> Mark subject as Coming Soon
+                    </label>
                 </div>
 
                 <!-- Enabled Resource Modules -->
@@ -269,6 +261,26 @@
         </div>
     </div>
 
+    <!-- Manage Semesters Modal for Admin -->
+    <div class="admin-upload-backdrop" id="semesterModalBackdrop" style="display: none;">
+        <div class="admin-upload-card modal-card-md">
+            <div class="upload-modal-header">
+                <div class="modal-title-group">
+                    <i class="fa-solid fa-layer-group"></i>
+                    <h3>Manage Semesters</h3>
+                </div>
+                <button type="button" class="close-modal-btn" id="closeSemesterModalBtn"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="upload-modal-body modal-form-stack">
+                <form id="semesterAddForm" class="modal-row-2" style="align-items: center;">
+                    <input type="text" id="newSemesterNameInput" class="modal-input-control modal-field-flex" placeholder="e.g. Semester 9 or Honors" required>
+                    <button type="submit" class="btn-modal-primary">Add</button>
+                </form>
+                <div id="semestersListContainer" class="modal-links-stack"></div>
+            </div>
+        </div>
+    </div>
+
     <!-- Subject Delete Options Modal -->
     <div class="admin-upload-backdrop" id="subjectDeleteOptionsModal" style="display: none;">
         <div class="admin-upload-card modal-card-center">
@@ -331,11 +343,11 @@
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"
         integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5"
         crossorigin="anonymous"></script>
-    <script defer src="../assets/config.js?v=3.3"></script>
-    <script defer src="../assets/data.js?v=3.3"></script>
-    <script defer src="../assets/auth.js?v=3.3"></script>
-    <script defer src="../assets/loading-content.js?v=3.3"></script>
-    <script defer src="script.js?v=3.3"></script>
-    <script defer src="../assets/auth-modal.js?v=3.3"></script>
+    <script defer src="../assets/config.js?v=3.4"></script>
+    <script defer src="../assets/data.js?v=3.4"></script>
+    <script defer src="../assets/auth.js?v=3.4"></script>
+    <script defer src="../assets/loading-content.js?v=3.4"></script>
+    <script defer src="script.js?v=3.4"></script>
+    <script defer src="../assets/auth-modal.js?v=3.4"></script>
 </body>
 </html>

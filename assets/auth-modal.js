@@ -61,11 +61,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="custom-input-wrap">
                         <i class="fa-solid fa-code-branch"></i>
                         <select id="userBranchSelect" class="custom-select">
-                            <option value="CE">CE — Computer Engineering</option>
-                            <option value="CSE">CSE — Computer Science</option>
-                            <option value="IT">IT — Information Technology</option>
-                            <option value="ECE">ECE — Electronics</option>
-                            <option value="AIDS">AI &amp; DS — AI &amp; Data Science</option>
+                            <option value="ALL">All Branches</option>
                         </select>
                     </div>
                 </div>
@@ -267,6 +263,25 @@ document.addEventListener('DOMContentLoaded', () => {
             field.addEventListener('change', () => clearFormFeedback());
         });
     }
+
+    function populateUserBranchSelect() {
+        const branchSelect = document.getElementById('userBranchSelect');
+        if (!branchSelect) return;
+        const currentVal = branchSelect.value || localStorage.getItem('user_branch') || 'ALL';
+        const branches = typeof window.getAvailableBranches === 'function' ? window.getAvailableBranches() : [];
+        const optionsHtml = ['<option value="ALL">All Branches</option>'];
+        branches.forEach((b) => {
+            if (b && b.code && b.code !== 'ALL') {
+                optionsHtml.push(`<option value="${escapeHtmlLocal(b.code)}">${escapeHtmlLocal(b.name || b.code)} (${escapeHtmlLocal(b.code)})</option>`);
+            }
+        });
+        branchSelect.innerHTML = optionsHtml.join('');
+        if ([...branchSelect.options].some(o => o.value === currentVal)) {
+            branchSelect.value = currentVal;
+        }
+    }
+    populateUserBranchSelect();
+    window.addEventListener('academicStateRefreshed', populateUserBranchSelect);
 
     function openLoginModal() {
         if (loginModalBackdrop) {

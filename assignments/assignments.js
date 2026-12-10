@@ -65,86 +65,45 @@ document.addEventListener('DOMContentLoaded', async () => {
     initTheme();
 
     // ---------------------------------------------------------
-    // 2. Subject & Chapter Data Definition
+    // 2. Dynamic Subject & Chapter Resolution (DB catalog v2)
     // ---------------------------------------------------------
-    const defaultSubjectAssignments = {
-        'dsa': {
-            title: 'Data Structure and Algorithm (C++)',
-            subtitle: 'Semester 2 • NMIET Computer Engineering Department',
-            assignments: []
-        },
-        'oop': {
-            title: 'Object Oriented Programming (Using C++)',
-            subtitle: 'Semester 2 • NMIET Computer Engineering Department',
-            assignments: []
-        },
-        'os': {
-            title: 'Operating System',
-            subtitle: 'Semester 2 • NMIET Computer Engineering Department',
-            assignments: []
-        },
-        'maths': {
-            title: 'Engineering Mathematics',
-            subtitle: 'Semester 2 • NMIET Computer Engineering Department',
-            assignments: []
-        },
-        'hardware': {
-            title: 'Computer Organization and Architecture',
-            subtitle: 'Semester 2 • NMIET Computer Engineering Department',
-            assignments: []
-        }
-    };
-
-    // Aliases
-    defaultSubjectAssignments['math'] = defaultSubjectAssignments['maths'];
-    defaultSubjectAssignments['coa'] = defaultSubjectAssignments['hardware'];
-
-    // ---------------------------------------------------------
-    // 3. Resolve Current Subject and Chapters
-    // ---------------------------------------------------------
-    if (typeof window.loadCustomSubjectsIntoData === 'function') {
-        window.loadCustomSubjectsIntoData();
-    }
-
     const urlParams = new URLSearchParams(window.location.search);
     const rawSubjectParam = (urlParams.get('subject') || '').trim();
     let subjectKey = rawSubjectParam;
 
-    if (subjectKey.toLowerCase() === 'math') subjectKey = 'maths';
-    if (subjectKey.toLowerCase() === 'ds') subjectKey = 'dsa';
-    if (subjectKey.toLowerCase() === 'coa') subjectKey = 'hardware';
-
     function resolveAssignmentSubject() {
         if (!rawSubjectParam) return null;
-        if (defaultSubjectAssignments[subjectKey]) return defaultSubjectAssignments[subjectKey];
-        if (typeof subjectsData !== 'undefined') {
-            const matched = subjectsData[subjectKey] || Object.values(subjectsData).find(s => s && s.id && s.id.toLowerCase() === subjectKey.toLowerCase());
-            if (matched) {
-                defaultSubjectAssignments[subjectKey] = {
-                    title: matched.title,
-                    subtitle: (matched.semester || 'Semester 2') + ' • NMIET',
-                    assignments: []
-                };
-                return defaultSubjectAssignments[subjectKey];
-            }
+        let matched = null;
+        if (typeof window.findCatalogSubject === 'function') {
+            matched = window.findCatalogSubject(rawSubjectParam);
+        } else if (typeof subjectsData !== 'undefined') {
+            matched = subjectsData[rawSubjectParam] || Object.values(subjectsData).find(s => s && s.id && s.id.toLowerCase() === rawSubjectParam.toLowerCase());
         }
-        return null;
+        if (!matched) return null;
+        subjectKey = matched.id || matched.slug || rawSubjectParam;
+        return {
+            id: subjectKey,
+            title: matched.title,
+            semester: matched.semester || 'Semester 2',
+            subtitle: `${matched.semester || 'Semester 2'} • Course Assignments & Answer Keys`,
+            chapters: Array.isArray(matched.chapters) ? matched.chapters : [],
+            assignments: []
+        };
     }
 
     let currentSubject = resolveAssignmentSubject() || {
-        title: 'Subject Not Found',
+        id: '',
+        title: 'Loading...',
+        semester: '',
         subtitle: 'Engineering Notes Hub',
+        chapters: [],
         assignments: []
     };
     let isSubjectNotFound = !rawSubjectParam || !resolveAssignmentSubject();
 
-    // Chapters from data.js
-    let subjectChapters = [];
-    if (typeof subjectsData !== 'undefined' && subjectsData[subjectKey] && subjectsData[subjectKey].chapters) {
-        subjectChapters = subjectsData[subjectKey].chapters;
-    }
+    let subjectChapters = currentSubject.chapters || [];
 
-    // Active Chapter Filter State ('all' or specific chapter id e.g. 'dsa-u1')
+    // Active Chapter Filter State ('all' or specific chapter id)
     let activeChapterId = 'all';
 
     // ---------------------------------------------------------
@@ -152,19 +111,37 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ---------------------------------------------------------
     const subjectTitleEl = document.getElementById('subjectTitle');
     const subjectSubtitleEl = document.getElementById('subjectSubtitle');
+    const assignmentsBreadcrumb = document.getElementById('assignmentsBreadcrumb');
     const notesNavBtn = document.getElementById('notesNavBtn');
     const qbNavBtn = document.getElementById('qbNavBtn');
     const assNavBtn = document.getElementById('assNavBtn');
     const totalChaptersBadge = document.getElementById('totalChaptersBadge');
 
+    function renderAssignmentsBreadcrumb() {
+        if (!assignmentsBreadcrumb) return;
+        const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
+        if (isSubjectNotFound) {
+            assignmentsBreadcrumb.innerHTML = `<a href="${escapeHtml(homeHref)}">Home</a> <span>/</span> <span>Assignments</span>`;
+            return;
+        }
+        const semPart = currentSubject.semester ? `<span>${escapeHtml(currentSubject.semester)}</span> <span>/</span>` : '';
+        assignmentsBreadcrumb.innerHTML = `
+            <a href="${escapeHtml(homeHref)}">Home</a> <span>/</span>
+            ${semPart}
+            <span>${escapeHtml(currentSubject.title)}</span> <span>/</span>
+            <strong>Assignments</strong>
+        `;
+    }
+
     if (subjectTitleEl) subjectTitleEl.textContent = currentSubject.title;
     if (subjectSubtitleEl) subjectSubtitleEl.textContent = currentSubject.subtitle;
-    if (typeof NavigationManager !== 'undefined') {
+    renderAssignmentsBreadcrumb();
+    if (typeof NavigationManager !== 'undefined' && subjectKey) {
         NavigationManager.connectHeaderTabs(subjectKey, 'assignments');
-    } else {
-        if (notesNavBtn) notesNavBtn.href = `../notes/viewer.html?subject=${subjectKey}&type=notes`;
-        if (qbNavBtn) qbNavBtn.href = `../question_bank/viewer.html?subject=${subjectKey}&type=qb`;
-        if (assNavBtn) assNavBtn.href = `assignments.html?subject=${subjectKey}`;
+    } else if (subjectKey) {
+        if (notesNavBtn) notesNavBtn.href = `../notes/viewer.html?subject=${encodeURIComponent(subjectKey)}&type=notes`;
+        if (qbNavBtn) qbNavBtn.href = `../question_bank/viewer.html?subject=${encodeURIComponent(subjectKey)}&type=qb`;
+        if (assNavBtn) assNavBtn.href = `assignments.html?subject=${encodeURIComponent(subjectKey)}`;
     }
     if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
 
@@ -287,81 +264,76 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         getSubjectKeys() {
-            const keys = [this.subjectKey];
-            if (this.subjectKey === 'maths') keys.push('math');
-            if (this.subjectKey === 'math') keys.push('maths');
-            if (this.subjectKey === 'hardware') keys.push('coa');
-            if (this.subjectKey === 'coa') keys.push('hardware');
-            return keys;
+            const keys = new Set([this.subjectKey, rawSubjectParam].filter(Boolean));
+            const matched = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(this.subjectKey || rawSubjectParam) : null;
+            if (matched) {
+                if (matched.id) keys.add(matched.id);
+                if (matched.slug) keys.add(matched.slug);
+                if (matched.code) keys.add(matched.code.toLowerCase());
+                if (Array.isArray(matched.aliases)) {
+                    matched.aliases.forEach(a => { if (a) keys.add(String(a).toLowerCase()); });
+                }
+            }
+            return Array.from(keys);
         }
 
-        getCombinedAssignments(sKey, defaultMap) {
-            const builtIn = defaultMap && defaultMap[sKey] ? defaultMap[sKey].assignments : [];
-            return [...this.dbAssignments, ...builtIn];
+        getCombinedAssignments() {
+            return Array.isArray(this.dbAssignments) ? this.dbAssignments : [];
         }
 
         async fetchAssignments() {
-            try {
-                const keysToQuery = this.getSubjectKeys();
-                const { data, error } = await window.supabaseClient
-                    .from('assignments')
-                    .select('*')
-                    .in('subject_key', keysToQuery);
+            const catalogItems = typeof window.getCatalogAssignments === 'function'
+                ? window.getCatalogAssignments(this.subjectKey || rawSubjectParam)
+                : [];
+            const combinedMap = new Map();
+            (Array.isArray(catalogItems) ? catalogItems : []).forEach(item => {
+                if (item && item.id) combinedMap.set(item.id, item);
+            });
 
-                const localCustom = JSON.parse(localStorage.getItem(`custom_assignments_${this.subjectKey}`)) || [];
+            if (window.supabaseClient) {
+                try {
+                    const keysToQuery = this.getSubjectKeys();
+                    if (keysToQuery.length > 0) {
+                        const { data, error } = await window.supabaseClient
+                            .from('assignments')
+                            .select('*')
+                            .in('subject_key', keysToQuery);
 
-                if (!error && data) {
-                    const remoteAssignments = data.map(row => ({
-                        id: row.id,
-                        chapterId: row.chapter_id,
-                        unit: row.unit,
-                        chapterTitle: row.chapter_title,
-                        num: row.num,
-                        title: row.title,
-                        questionFile: row.question_file,
-                        answerFile: row.answer_file,
-                        questionDataUrl: row.question_data_url,
-                        answerDataUrl: row.answer_data_url,
-                        views: row.views || 1,
-                        downloads: row.downloads || 0,
-                        isCustom: row.is_custom,
-                        comments: row.comments || [],
-                        questionPreview: row.question_preview,
-                        answerPreview: row.answer_preview
-                    }));
-
-                    const combinedMap = new Map();
-                    remoteAssignments.forEach(item => combinedMap.set(item.id, item));
-                    localCustom.forEach(item => {
-                        if (!combinedMap.has(item.id)) {
-                            combinedMap.set(item.id, item);
+                        if (!error && Array.isArray(data)) {
+                            data.forEach(row => {
+                                if (!row || !row.id) return;
+                                combinedMap.set(row.id, {
+                                    id: row.id,
+                                    chapterId: row.chapter_id,
+                                    unit: row.unit,
+                                    chapterTitle: row.chapter_title,
+                                    num: row.num,
+                                    title: row.title,
+                                    questionFile: row.question_file,
+                                    answerFile: row.answer_file,
+                                    questionDataUrl: row.question_data_url,
+                                    answerDataUrl: row.answer_data_url,
+                                    views: row.views || 1,
+                                    downloads: row.downloads || 0,
+                                    isCustom: row.is_custom,
+                                    comments: row.comments || [],
+                                    questionPreview: row.question_preview,
+                                    answerPreview: row.answer_preview
+                                });
+                            });
                         }
-                    });
-
-                    this.dbAssignments = Array.from(combinedMap.values());
-                    this.saveLocalCache();
-                } else {
-                    this.dbAssignments = localCustom;
+                    }
+                } catch (e) {
+                    console.warn('Supabase assignments table fetch notice:', e);
                 }
-            } catch (e) {
-                console.error('Error fetching assignments:', e);
-                this.dbAssignments = JSON.parse(localStorage.getItem(`custom_assignments_${this.subjectKey}`)) || [];
             }
+
+            this.dbAssignments = Array.from(combinedMap.values());
             return this.dbAssignments;
         }
 
         saveLocalCache() {
-            try {
-                safeLocalStorageSetItem(`custom_assignments_${this.subjectKey}`, JSON.stringify(this.dbAssignments));
-            } catch (e) {
-                if (e.name === 'QuotaExceededError' || e.code === 22) {
-                    const msg = 'Storage is full! Unable to save assignment locally.';
-                    if (typeof showToast === 'function') showToast(msg, true);
-                    else alert(msg);
-                } else {
-                    console.error('saveLocalCache error:', e);
-                }
-            }
+            // Catalog & Supabase backend hold authoritative assignment records
         }
 
         async publishAssignment(params) {
@@ -602,7 +574,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function getCombinedAssignments(sKey) {
-        return assignmentService.getCombinedAssignments(sKey, defaultSubjectAssignments);
+        return assignmentService.getCombinedAssignments(sKey);
     }
 
     // ---------------------------------------------------------
@@ -640,7 +612,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             pill.type = 'button';
             pill.className = `chapter-pill ${activeChapterId === ch.id ? 'active' : ''}`;
 
-            const displayTitle = ch.name ? `${ch.unit || `Unit ${idx + 1}`}: ${ch.name}` : ch.title;
+            const displayTitle = ch.title || (ch.name ? `${ch.unit || `Unit ${idx + 1}`}: ${ch.name}` : `Unit ${idx + 1}`);
 
             pill.innerHTML = `
                 <i class="fa-solid fa-folder-open"></i>
@@ -712,68 +684,34 @@ document.addEventListener('DOMContentLoaded', async () => {
         return null;
     }
 
+    function populateUploadSubjectSelect(selectedKey = null) {
+        const subSelect = document.getElementById('uploadSubjectSelect');
+        if (!subSelect) return;
+        const subjects = typeof window.getAvailableSubjects === 'function' ? window.getAvailableSubjects() : [];
+        subSelect.innerHTML = subjects.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)}</option>`).join('');
+        const target = selectedKey || subjectKey;
+        if (target && subjects.some(s => s.id === target)) {
+            subSelect.value = target;
+        }
+    }
+
     function updateUploadChapterDropdown(targetSubKey = null) {
         const modalSelect = document.getElementById('uploadChapterSelect');
         if (!modalSelect) return;
 
         const subSelect = document.getElementById('uploadSubjectSelect');
-        const rawKey = targetSubKey || (subSelect ? subSelect.value : subjectKey) || 'maths';
+        const rawKey = targetSubKey || (subSelect ? subSelect.value : subjectKey) || '';
+        const matched = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(rawKey) : null;
+        const chaptersToUse = matched && Array.isArray(matched.chapters) ? matched.chapters : (subjectChapters || []);
 
-        let normKey = rawKey ? rawKey.toLowerCase() : 'maths';
-        if (normKey === 'math') normKey = 'maths';
-        if (normKey === 'coa') normKey = 'hardware';
-
-        let chaptersToUse = [];
-        if (typeof subjectsData !== 'undefined' && subjectsData[normKey] && subjectsData[normKey].chapters && subjectsData[normKey].chapters.length > 0) {
-            chaptersToUse = subjectsData[normKey].chapters;
-        } else if (typeof subjectsData !== 'undefined' && subjectsData[subjectKey] && subjectsData[subjectKey].chapters && subjectsData[subjectKey].chapters.length > 0) {
-            chaptersToUse = subjectsData[subjectKey].chapters;
-        } else if (subjectChapters && subjectChapters.length > 0) {
-            chaptersToUse = subjectChapters;
-        } else {
-            // Built-in fallback chapters per subject so dropdown is NEVER empty
-            const fallbackMap = {
-                'maths': [
-                    { id: 'math-u1', unit: 'Unit 1', name: 'Logic, Proof Techniques & Sets' },
-                    { id: 'math-u2', unit: 'Unit 2', name: 'Relations, Recurrence & Combinatorics' },
-                    { id: 'math-u3', unit: 'Unit 3', name: 'Fourier and Z-Transforms' },
-                    { id: 'math-u4', unit: 'Unit 4', name: 'Statistics & Probability' },
-                    { id: 'math-u5', unit: 'Unit 5', name: 'Numerical Methods' }
-                ],
-                'dsa': [
-                    { id: 'dsa-u1', unit: 'Unit 1', name: 'Introduction to Data Structures & Memory' },
-                    { id: 'dsa-u2', unit: 'Unit 2', name: 'Searching and Sorting Techniques' },
-                    { id: 'dsa-u3', unit: 'Unit 3', name: 'Stack & Applications' },
-                    { id: 'dsa-u4', unit: 'Unit 4', name: 'Queue & Linked Lists' }
-                ],
-                'oop': [
-                    { id: 'oop-u1', unit: 'Unit 1', name: 'Fundamentals of OOP' },
-                    { id: 'oop-u2', unit: 'Unit 2', name: 'Inheritance and Polymorphism' },
-                    { id: 'oop-u3', unit: 'Unit 3', name: 'Exception Handling and Pointers' },
-                    { id: 'oop-u4', unit: 'Unit 4', name: 'File Handling & Streams' }
-                ],
-                'os': [
-                    { id: 'os-u1', unit: 'Unit 1', name: 'Introduction to OS & Process' },
-                    { id: 'os-u2', unit: 'Unit 2', name: 'IPC & Deadlocks' },
-                    { id: 'os-u3', unit: 'Unit 3', name: 'Memory Management' },
-                    { id: 'os-u4', unit: 'Unit 4', name: 'File Management & Administration' }
-                ],
-                'hardware': [
-                    { id: 'coa-u1', unit: 'Unit 1', name: 'Data Representation' },
-                    { id: 'coa-u2', unit: 'Unit 2', name: 'Basic Computer Organization & Design' },
-                    { id: 'coa-u3', unit: 'Unit 3', name: 'Pipelining & Vector Processing' },
-                    { id: 'coa-u4', unit: 'Unit 4', name: 'Input-Output Organization' }
-                ]
-            };
-
-            chaptersToUse = fallbackMap[normKey] || fallbackMap['maths'];
+        if (chaptersToUse.length === 0) {
+            modalSelect.innerHTML = '<option value="unit-1">Unit 1</option>';
+            return;
         }
 
         modalSelect.innerHTML = chaptersToUse.map((ch, idx) => {
-            const syncMod = syncGetUnitMod(normKey, ch.id, ch.unit, idx);
-            const val = ch.id || ch.unit || 'unit-1';
-            const nameToUse = (syncMod && syncMod.name) ? syncMod.name : (ch.name || ch.title || 'Unit');
-            const titleToUse = (syncMod && syncMod.title) ? syncMod.title : ((ch.unit ? `${ch.unit}: ` : '') + nameToUse);
+            const val = ch.id || ch.unit || `unit-${idx + 1}`;
+            const titleToUse = ch.title || ((ch.unit ? `${ch.unit}: ` : '') + (ch.name || `Unit ${idx + 1}`));
             return `<option value="${escapeHtml(val)}">${escapeHtml(titleToUse)}</option>`;
         }).join('');
     }
@@ -785,7 +723,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // Populate dropdown immediately on load
+    populateUploadSubjectSelect();
     updateUploadChapterDropdown();
 
     function attachInPageUploadListeners() {
@@ -1596,9 +1534,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 return;
             }
             if (uploadModalBackdrop) {
-                const selectSub = document.getElementById('uploadSubjectSelect');
-                if (selectSub) selectSub.value = subjectKey;
-                updateUploadChapterDropdown(selectSub ? selectSub.value : subjectKey);
+                populateUploadSubjectSelect(subjectKey);
+                updateUploadChapterDropdown(subjectKey);
                 uploadModalBackdrop.classList.add('active');
             }
         });
@@ -1680,20 +1617,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             try {
                 showToast('Uploading assignment PDF files...');
-                let normKey = targetSubjectKey ? targetSubjectKey.toLowerCase() : 'maths';
-                if (normKey === 'math') normKey = 'maths';
-                if (normKey === 'coa') normKey = 'hardware';
-
-                let targetChObj = null;
-                if (typeof subjectsData !== 'undefined' && subjectsData[normKey] && subjectsData[normKey].chapters) {
-                    targetChObj = subjectsData[normKey].chapters.find(c => c.id === targetChapterId);
-                }
+                const matchedSub = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(targetSubjectKey) : null;
+                let targetChObj = matchedSub && Array.isArray(matchedSub.chapters)
+                    ? matchedSub.chapters.find(c => c.id === targetChapterId)
+                    : null;
                 if (!targetChObj) {
                     targetChObj = subjectChapters.find(c => c.id === targetChapterId) || { unit: 'Unit 1', title: 'Unit 1' };
                 }
 
                 await assignmentService.publishAssignment({
-                    targetSubjectKey: targetSubjectKey,
+                    targetSubjectKey: (matchedSub && matchedSub.id) || targetSubjectKey,
                     targetChapterId: targetChapterId,
                     targetChObj: targetChObj,
                     assNum: assNum,
@@ -1707,12 +1640,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 closeUploadModal();
                 showToast('Assignment Published Successfully!');
 
-                if (targetSubjectKey === subjectKey || (targetSubjectKey === 'maths' && subjectKey === 'math') || (targetSubjectKey === 'math' && subjectKey === 'maths')) {
+                if ((matchedSub && matchedSub.id === subjectKey) || targetSubjectKey === subjectKey) {
                     activeChapterId = 'all';
+                    await fetchAssignments();
                     renderChapterNav();
                     renderAssignments(searchInput ? searchInput.value : '');
                 } else {
-                    window.location.search = `?subject=${targetSubjectKey}`;
+                    window.location.search = `?subject=${encodeURIComponent((matchedSub && matchedSub.id) || targetSubjectKey)}`;
                 }
             } catch (err) {
                 console.error(err);
@@ -1889,15 +1823,19 @@ async function initAssignmentsPage() {
     if (!resolvedAfterPull) {
         isSubjectNotFound = true;
         renderAssignmentSubjectNotFound();
+        renderAssignmentsBreadcrumb();
         return;
     }
     isSubjectNotFound = false;
     currentSubject = resolvedAfterPull;
+    assignmentService.subjectKey = subjectKey;
+    subjectChapters = currentSubject.chapters || [];
     if (subjectTitleEl) subjectTitleEl.textContent = currentSubject.title;
     if (subjectSubtitleEl) subjectSubtitleEl.textContent = currentSubject.subtitle;
-    if (typeof subjectsData !== 'undefined' && subjectsData[subjectKey] && subjectsData[subjectKey].chapters) {
-        subjectChapters = subjectsData[subjectKey].chapters;
-        if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
+    if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
+    renderAssignmentsBreadcrumb();
+    if (typeof NavigationManager !== 'undefined' && subjectKey) {
+        NavigationManager.connectHeaderTabs(subjectKey, 'assignments');
     }
     document.title = `${currentSubject.title} - Assignments | Engineering Notes Hub`;
 
@@ -1920,21 +1858,28 @@ window.addEventListener('auth_state_changed', () => {
 });
 
 async function refreshAssignmentsFromCatalog() {
-    if (typeof window.loadCustomSubjectsIntoData === 'function') {
-        window.loadCustomSubjectsIntoData();
-    }
     const refreshed = resolveAssignmentSubject();
     if (refreshed) {
         isSubjectNotFound = false;
         currentSubject = refreshed;
+        assignmentService.subjectKey = subjectKey;
+        subjectChapters = currentSubject.chapters || [];
         if (subjectTitleEl) subjectTitleEl.textContent = currentSubject.title;
         if (subjectSubtitleEl) subjectSubtitleEl.textContent = currentSubject.subtitle;
-        if (typeof subjectsData !== 'undefined' && subjectsData[subjectKey] && subjectsData[subjectKey].chapters) {
-            subjectChapters = subjectsData[subjectKey].chapters;
-            if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
+        if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
+        renderAssignmentsBreadcrumb();
+        if (typeof NavigationManager !== 'undefined' && subjectKey) {
+            NavigationManager.connectHeaderTabs(subjectKey, 'assignments');
         }
         document.title = `${currentSubject.title} - Assignments | Engineering Notes Hub`;
+    } else if (rawSubjectParam) {
+        isSubjectNotFound = true;
+        renderAssignmentSubjectNotFound();
+        renderAssignmentsBreadcrumb();
+        return;
     }
+    populateUploadSubjectSelect(subjectKey);
+    updateUploadChapterDropdown(subjectKey);
     await fetchAssignments();
     renderChapterNav();
     renderAssignments(searchInput ? searchInput.value : '');

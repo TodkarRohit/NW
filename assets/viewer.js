@@ -114,23 +114,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // Set data-resource on body for scoped theme styling (notes vs qb vs assignments)
     document.body.setAttribute('data-resource', resourceType);
 
-    // Ensure custom subjects are loaded from localStorage before lookup
-    if (typeof window.loadCustomSubjectsIntoData === 'function') {
-        window.loadCustomSubjectsIntoData();
-    }
-
     function resolveSubjectFromData(keyInput) {
         if (!keyInput) return { key: '', data: null };
-        let k = String(keyInput).trim();
-        const lower = k.toLowerCase();
-        if (lower === 'math') k = 'maths';
-        if (lower === 'ds') k = 'dsa';
-        if (lower === 'coa') k = 'hardware';
-
-        if (subjectsData[k]) return { key: k, data: subjectsData[k] };
-        const foundKey = Object.keys(subjectsData).find(key => key.toLowerCase() === k.toLowerCase());
-        if (foundKey) return { key: foundKey, data: subjectsData[foundKey] };
-        if (lower === 'hardware' && subjectsData['coa']) return { key: 'coa', data: subjectsData['coa'] };
+        if (typeof window.findCatalogSubject === 'function') {
+            const match = window.findCatalogSubject(keyInput);
+            if (match) return { key: match.id || match.slug || String(keyInput).trim(), data: match };
+        }
+        const k = String(keyInput).trim();
+        if (typeof subjectsData !== 'undefined' && subjectsData[k]) return { key: k, data: subjectsData[k] };
         return { key: k, data: null };
     }
 
@@ -153,6 +144,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // 3. DOM Elements
     const subjectHeading = document.getElementById('subjectHeading');
     const resourceTypeBadge = document.getElementById('resourceTypeBadge');
+    const viewerBreadcrumb = document.getElementById('viewerBreadcrumb');
     const sidebarSectionTitle = document.getElementById('sidebarSectionTitle');
     const chapterCount = document.getElementById('chapterCount');
     const chapterList = document.getElementById('chapterList');
@@ -195,209 +187,47 @@ document.addEventListener('DOMContentLoaded', () => {
         itemPlural = "Assignments";
     }
 
+    function getItemsFromSubject(subj) {
+        if (!subj) return [];
+        const list = isQB ? (subj.questionBanks || []) : (isAss ? (subj.assignments || []) : (subj.chapters || []));
+        return Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : [];
+    }
+
+    function renderViewerBreadcrumb() {
+        if (!viewerBreadcrumb || !subjectData) return;
+        const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
+        if (isSubjectNotFound || isInvalidType) {
+            viewerBreadcrumb.innerHTML = `<a href="${escapeHTML(homeHref)}">Home</a> <span>/</span> <span>Unavailable</span>`;
+            return;
+        }
+        const semLabel = subjectData.semester ? `<span>${escapeHTML(subjectData.semester)}</span> <span>/</span>` : '';
+        viewerBreadcrumb.innerHTML = `
+            <a href="${escapeHTML(homeHref)}">Home</a> <span>/</span>
+            ${semLabel}
+            <span>${escapeHTML(subjectData.title)}</span> <span>/</span>
+            <strong>${escapeHTML(typeLabel)}</strong>
+        `;
+    }
+
     subjectHeading.textContent = subjectData.title;
     resourceTypeBadge.textContent = typeLabel;
     sidebarSectionTitle.textContent = isQB ? "Question Banks" : (isAss ? "Assignments List" : "Chapter List");
+    renderViewerBreadcrumb();
 
     document.title = `${subjectData.title} - ${typeLabel} | Engineering Notes Hub`;
 
-    let rawItems = [];
-    if (isQB) {
-        rawItems = subjectData.questionBanks || subjectData.chapters || [];
-    } else if (isAss) {
-        rawItems = subjectData.assignments || subjectData.chapters || [];
-    } else {
-        rawItems = subjectData.chapters || [];
-    }
-    const items = JSON.parse(JSON.stringify(rawItems));
-
-    // Filter out deleted units across all alias keys
-    const normKey = subjectKey.toLowerCase();
-    const altKey1 = normKey.replace(/-/g, '_');
-    const altKey2 = normKey.replace(/_/g, '-');
-    const aliasKey = normKey === 'math' ? 'maths' : (normKey === 'maths' ? 'math' : (normKey === 'coa' ? 'hardware' : (normKey === 'hardware' ? 'coa' : normKey)));
-    const keysToLook = Array.from(new Set([subjectKey, normKey, altKey1, altKey2, aliasKey]));
-
-    let deletedUnitsList = [];
-    keysToLook.forEach(sKey => {
-        ['notes', 'qb', 'question_bank', 'assignments'].forEach(rType => {
-            const delKey = `deleted_units_${sKey}_${rType}`;
-            try {
-                const list = JSON.parse(localStorage.getItem(delKey)) || [];
-                deletedUnitsList.push(...list);
-            } catch (e) {}
-        });
-    });
-
-    // Load any custom items from localStorage on startup
-    const customItemsKey = `custom_items_${subjectKey}_${resourceType}`;
-    const modifiedItemsKey = `modified_items_${subjectKey}_${resourceType}`;
-    let modifiedItems = {};
-    try {
-        const customItems = JSON.parse(localStorage.getItem(customItemsKey)) || [];
-        if (customItems.length > 0) {
-            customItems.forEach(ci => {
-                if (ci && ci.id && !items.some(it => it.id === ci.id)) {
-                    items.push(ci);
-                }
-            });
-        }
-        modifiedItems = JSON.parse(localStorage.getItem(modifiedItemsKey)) || {};
-    } catch (e) { }
-
-    if (deletedUnitsList.length > 0) {
-        const filtered = items.filter(it => it && (!it.id || !deletedUnitsList.includes(it.id)) && (!it.title || !deletedUnitsList.includes(it.title)));
-        items.length = 0;
-        items.push(...filtered);
-    }
-
-    function syncSaveUnitMod(sKey, idx, itemObj, newTitle, newName) {
-        if (!sKey) return;
-        const norm = sKey.toLowerCase();
-        const alias = norm === 'math' ? 'maths' : (norm === 'coa' ? 'hardware' : norm);
-        const modObj = { title: newTitle, name: newName };
-
-        [norm, alias].forEach(k => {
-            const gKey = `modified_units_${k}`;
-            try {
-                let gMods = JSON.parse(localStorage.getItem(gKey)) || {};
-                if (itemObj && itemObj.id) gMods[itemObj.id] = modObj;
-                if (itemObj && itemObj.unit) gMods[itemObj.unit] = modObj;
-                gMods[`unit_idx_${idx}`] = modObj;
-                localStorage.setItem(gKey, JSON.stringify(gMods));
-            } catch (e) {}
-
-            ['notes', 'question_bank', 'assignments'].forEach(rType => {
-                const rKey = `modified_items_${k}_${rType}`;
-                try {
-                    let rMods = JSON.parse(localStorage.getItem(rKey)) || {};
-                    if (itemObj && itemObj.id) rMods[itemObj.id] = modObj;
-                    if (itemObj && itemObj.unit) rMods[itemObj.unit] = modObj;
-                    rMods[`unit_idx_${idx}`] = modObj;
-                    localStorage.setItem(rKey, JSON.stringify(rMods));
-                } catch (e) {}
-            });
-        });
-    }
-
-    function syncGetUnitMod(sKey, itemId, unitName, idx) {
-        if (!sKey) return null;
-        const norm = sKey.toLowerCase();
-        const alias = norm === 'math' ? 'maths' : (norm === 'coa' ? 'hardware' : norm);
-        const keysToCheck = [
-            `modified_units_${norm}`,
-            `modified_units_${alias}`,
-            `modified_items_${norm}_notes`,
-            `modified_items_${alias}_notes`,
-            `modified_items_${norm}_question_bank`,
-            `modified_items_${alias}_question_bank`,
-            `modified_items_${norm}_assignments`,
-            `modified_items_${alias}_assignments`
-        ];
-
-        for (const k of keysToCheck) {
-            try {
-                const data = JSON.parse(localStorage.getItem(k));
-                if (data && typeof data === 'object') {
-                    if (itemId && data[itemId]) return data[itemId];
-                    if (unitName && data[unitName]) return data[unitName];
-                    if (idx !== undefined && idx !== null && data[`unit_idx_${idx}`]) return data[`unit_idx_${idx}`];
-                }
-            } catch (e) {}
-        }
-        return null;
-    }
-
-    items.forEach((item, idx) => {
-        const syncMod = syncGetUnitMod(subjectKey, item.id, item.unit, idx);
-        if (syncMod) {
-            if (syncMod.title) item.title = syncMod.title;
-            if (syncMod.name) item.name = syncMod.name;
-        } else if (modifiedItems[item.id]) {
-            item.title = modifiedItems[item.id].title;
-            item.name = modifiedItems[item.id].name;
-        }
-    });
+    const items = getItemsFromSubject(subjectData);
 
     chapterCount.textContent = `${items.length} ${items.length === 1 ? itemSingular : itemPlural}`;
 
     let activeIndex = 0;
     let currentQBView = 'questions'; // 'questions' or 'answers'/'solutions'
 
-    // Helper: Local Storage Key for Persisted Uploads
-    function getStorageKey(itemIndex, viewType = null) {
-        if (!items[itemIndex]) return `doc_upload_${subjectKey}_${resourceType}_default`;
-        const item = items[itemIndex];
-        const itemId = item.id || `unit_${itemIndex}`;
-
-        if (isQB || isAss) {
-            const targetView = viewType || currentQBView || 'questions';
-            const key = `doc_upload_${subjectKey}_${resourceType}_${itemId}_${targetView}`;
-            if (localStorage.getItem(key)) return key;
-            if (targetView === 'questions') {
-                const legacyKey = `doc_upload_${subjectKey}_${resourceType}_${itemId}`;
-                if (localStorage.getItem(legacyKey)) return legacyKey;
-            }
-            return key;
-        }
-        return `doc_upload_${subjectKey}_${resourceType}_${itemId}`;
-    }
-
-    async function fetchCloudDocData(index, viewType = null) {
-        if (!items || !items[index]) return null;
-        const item = items[index];
-        const itemId = item.id || `unit_${index}`;
-        const targetView = viewType || currentQBView || 'questions';
-
-        let folderPath = '';
-        if (isQB) {
-            folderPath = `question_bank/${subjectKey}/${itemId}/${targetView}`;
-        } else if (isAss) {
-            folderPath = `assignments/${subjectKey}/${itemId}/${targetView}`;
-        } else {
-            folderPath = `notes/${subjectKey}/${itemId}`;
-        }
-
-        const sKeyCheck = getStorageKey(index, targetView);
-        try {
-            const deletedKeys = JSON.parse(localStorage.getItem('deleted_keys_global') || '[]');
-            if (Array.isArray(deletedKeys) && deletedKeys.includes(sKeyCheck)) {
-                return null;
-            }
-        } catch (e) {}
-
-        const client = window.supabaseClient || (typeof getSupabaseClient === 'function' ? getSupabaseClient() : null);
-        if (!client) return null;
-
-        try {
-            const { data: fileList, error: listErr } = await client.storage
-                .from('academic-files')
-                .list(folderPath, { limit: 10, sortBy: { column: 'created_at', order: 'desc' } });
-
-            if (!listErr && fileList && fileList.length > 0) {
-                const file = fileList.find(f =>
-                    f && f.id && f.name && !f.name.startsWith('.') &&
-                    /\.(pdf|png|jpe?g|webp)$/i.test(f.name)
-                );
-                if (file) {
-                    const fullPath = `${folderPath}/${file.name}`;
-                    const { data: urlData } = client.storage.from('academic-files').getPublicUrl(fullPath);
-                    if (urlData && urlData.publicUrl) {
-                        const docData = {
-                            name: getDisplayFileName(file.name, urlData.publicUrl),
-                            size: file.metadata ? file.metadata.size : (file.size || 1024),
-                            type: (file.metadata && file.metadata.mimetype) || 'application/pdf',
-                            date: file.created_at ? new Date(file.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : new Date().toLocaleDateString(),
-                            data: urlData.publicUrl
-                        };
-                        const sKey = getStorageKey(index, targetView);
-                        localStorage.setItem(sKey, JSON.stringify(docData));
-                        return docData;
-                    }
-                }
-            }
-        } catch (e) {
-            console.warn('Cloud storage doc fetch notice:', e);
+    function getItemDocFile(itemIndex, viewType = null) {
+        if (!items || !items[itemIndex]) return null;
+        const targetView = viewType || (isQB ? currentQBView : 'notes');
+        if (typeof window.getChapterDocFile === 'function') {
+            return window.getChapterDocFile(subjectData, resourceType, itemIndex, targetView);
         }
         return null;
     }
@@ -416,23 +246,18 @@ document.addEventListener('DOMContentLoaded', () => {
             const matches = displayTitle.toLowerCase().includes(searchLower) || displayName.toLowerCase().includes(searchLower);
 
             if (matches) {
+                const isItemComingSoon = Boolean(item.comingSoon || subjectData.comingSoon);
                 let uploadedFiles = [];
                 if (isQB || isAss) {
-                    const qDataStr = localStorage.getItem(getStorageKey(index, 'questions'));
-                    const aDataStr = localStorage.getItem(getStorageKey(index, isAss ? 'solutions' : 'answers'));
-                    if (qDataStr) {
-                        try { uploadedFiles.push(JSON.parse(qDataStr)); } catch (e) { }
-                    }
-                    if (aDataStr) {
-                        try { uploadedFiles.push(JSON.parse(aDataStr)); } catch (e) { }
-                    }
+                    const qFile = getItemDocFile(index, 'questions');
+                    const aFile = getItemDocFile(index, isAss ? 'solutions' : 'answers');
+                    if (qFile) uploadedFiles.push(qFile);
+                    if (aFile) uploadedFiles.push(aFile);
                 } else {
-                    const nDataStr = localStorage.getItem(getStorageKey(index));
-                    if (nDataStr) {
-                        try { uploadedFiles.push(JSON.parse(nDataStr)); } catch (e) { }
-                    }
+                    const nFile = getItemDocFile(index, 'notes');
+                    if (nFile) uploadedFiles.push(nFile);
                 }
-                const hasDoc = uploadedFiles.length > 0;
+                const hasDoc = !isItemComingSoon && uploadedFiles.length > 0;
 
                 const itemBtn = document.createElement('li');
                 itemBtn.style.display = 'flex';
@@ -449,15 +274,52 @@ document.addEventListener('DOMContentLoaded', () => {
                 btnInner.innerHTML = `
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; width: 100%;">
                         <span class="chapter-item-title" style="flex:1; text-align:left;">${escapeHTML(displayTitle)}</span>
-                        <div style="display:flex; align-items:center; gap:4px;">
+                        <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
                             ${hasDoc ? `<span style="font-size: 0.7rem; background: #dcfce7; color: #15803d; padding: 2px 6px; border-radius: 4px; font-weight: 700; white-space: nowrap;">PDF</span>` : `<span style="font-size: 0.68rem; background: rgba(148, 163, 184, 0.18); color: #64748b; padding: 2px 6px; border-radius: 4px; font-weight: 600; white-space: nowrap;">Coming soon</span>`}
                             ${isAdminMode ? `
+                                <button type="button" class="reorder-btn move-unit-up-btn" data-index="${index}" ${index === 0 ? 'disabled' : ''} title="Move Unit Up" style="width:22px;height:22px;"><i class="fa-solid fa-arrow-up"></i></button>
+                                <button type="button" class="reorder-btn move-unit-down-btn" data-index="${index}" ${index === items.length - 1 ? 'disabled' : ''} title="Move Unit Down" style="width:22px;height:22px;"><i class="fa-solid fa-arrow-down"></i></button>
                                 <button type="button" class="edit-unit-btn" data-index="${index}" style="background:transparent; border:none; color:#0ea5e9; cursor:pointer; padding:2px;" title="Edit Unit"><i class="fa-solid fa-pen-to-square"></i></button>
                                 <button type="button" class="delete-unit-btn" data-index="${index}" style="background:transparent; border:none; color:#ef4444; cursor:pointer; padding:2px;" title="Delete Unit"><i class="fa-solid fa-trash"></i></button>
                             ` : ''}
                         </div>
                     </div>
                 `;
+
+                const reorderUnit = async (dir) => {
+                    if (!requireAdmin('reorder units')) return;
+                    const swapIdx = index + dir;
+                    if (swapIdx < 0 || swapIdx >= items.length) return;
+                    const nextOrderIds = items.map(it => it.id);
+                    const [moved] = nextOrderIds.splice(index, 1);
+                    nextOrderIds.splice(swapIdx, 0, moved);
+                    if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                        const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters/reorder', {
+                            subjectId: subjectKey,
+                            resourceType: isQB ? 'qb' : 'notes',
+                            orderedIds: nextOrderIds
+                        });
+                        if (res.ok) {
+                            refreshDataAndUI();
+                        }
+                    }
+                };
+
+                const moveUpBtn = btnInner.querySelector('.move-unit-up-btn');
+                if (moveUpBtn) {
+                    moveUpBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        reorderUnit(-1);
+                    });
+                }
+
+                const moveDownBtn = btnInner.querySelector('.move-unit-down-btn');
+                if (moveDownBtn) {
+                    moveDownBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        reorderUnit(1);
+                    });
+                }
 
                 // Edit event listener
                 const editBtn = btnInner.querySelector('.edit-unit-btn');
@@ -472,110 +334,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 const deleteBtn = btnInner.querySelector('.delete-unit-btn');
                 if (deleteBtn) {
                     deleteBtn.addEventListener('click', async (e) => {
-                        e.stopPropagation(); // prevent selecting the item
+                        e.stopPropagation();
                         if (!requireAdmin('delete unit')) return;
                         if (await customConfirm(`Are you sure you want to delete "${item.title || item.name}"?`)) {
-                            const itemId = item.id || `${subjectKey}-u${index + 1}-${Date.now()}`;
-                            item.id = itemId;
-
-                            const normKey = subjectKey.toLowerCase();
-                            const altKey1 = normKey.replace(/-/g, '_');
-                            const altKey2 = normKey.replace(/_/g, '-');
-                            const aliasKey = normKey === 'math' ? 'maths' : (normKey === 'maths' ? 'math' : (normKey === 'coa' ? 'hardware' : (normKey === 'hardware' ? 'coa' : normKey)));
-                            const keysToUpdate = Array.from(new Set([subjectKey, normKey, altKey1, altKey2, aliasKey]));
-
-                            // 1. Record in deleted_units_ for all alias keys and resource types
-                            keysToUpdate.forEach(sKey => {
-                                ['notes', 'qb', 'question_bank', 'assignments'].forEach(rType => {
-                                    const deletedUnitsKey = `deleted_units_${sKey}_${rType}`;
-                                    let deletedUnits = [];
-                                    try {
-                                        deletedUnits = JSON.parse(localStorage.getItem(deletedUnitsKey)) || [];
-                                    } catch (err) {}
-                                    if (!deletedUnits.includes(itemId)) {
-                                        deletedUnits.push(itemId);
-                                    }
-                                    if (item.title && !deletedUnits.includes(item.title)) {
-                                        deletedUnits.push(item.title);
-                                    }
-                                    localStorage.setItem(deletedUnitsKey, JSON.stringify(deletedUnits));
+                            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                                const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters/delete', {
+                                    subjectId: subjectKey,
+                                    resourceType: isQB ? 'qb' : 'notes',
+                                    chapterId: item.id
                                 });
-                            });
-
-                            // 2. Remove from custom_items_
-                            keysToUpdate.forEach(sKey => {
-                                ['notes', 'qb', 'question_bank', 'assignments'].forEach(rType => {
-                                    const customItemsKey = `custom_items_${sKey}_${rType}`;
-                                    let customItems = JSON.parse(localStorage.getItem(customItemsKey)) || [];
-                                    const origLen = customItems.length;
-                                    customItems = customItems.filter(ci => ci && ci.id !== itemId && ci.title !== item.title);
-                                    if (customItems.length !== origLen) {
-                                        localStorage.setItem(customItemsKey, JSON.stringify(customItems));
-                                    }
-                                });
-                            });
-
-                            // 3. Update subjectsData in memory
-                            keysToUpdate.forEach(sKey => {
-                                if (typeof subjectsData !== 'undefined' && subjectsData[sKey]) {
-                                    const subj = subjectsData[sKey];
-                                    if (subj.chapters) subj.chapters = subj.chapters.filter(u => u && u.id !== itemId && u.title !== item.title);
-                                    if (subj.questionBanks) subj.questionBanks = subj.questionBanks.filter(u => u && u.id !== itemId && u.title !== item.title);
-                                    if (subj.assignments) subj.assignments = subj.assignments.filter(u => u && u.id !== itemId && u.title !== item.title);
+                                if (res.ok) {
+                                    if (activeIndex >= items.length - 1) activeIndex = Math.max(0, items.length - 2);
+                                    refreshDataAndUI();
+                                    showToast('Chapter deleted.');
+                                } else if (!res.conflict) {
+                                    showToast(res.message || 'Failed to delete chapter.', true);
                                 }
-                            });
-
-                            // 4. Update custom_subjects_list in localStorage
-                            try {
-                                let customSubjects = JSON.parse(localStorage.getItem('custom_subjects_list')) || [];
-                                let customUpdated = false;
-                                customSubjects.forEach(cSubj => {
-                                    if (cSubj && (keysToUpdate.includes(cSubj.id) || keysToUpdate.includes(cSubj.id.replace(/_/g, '-')) || keysToUpdate.includes(cSubj.id.replace(/-/g, '_')))) {
-                                        if (cSubj.chapters) cSubj.chapters = cSubj.chapters.filter(u => u && u.id !== itemId && u.title !== item.title);
-                                        if (cSubj.questionBanks) cSubj.questionBanks = cSubj.questionBanks.filter(u => u && u.id !== itemId && u.title !== item.title);
-                                        if (cSubj.assignments) cSubj.assignments = cSubj.assignments.filter(u => u && u.id !== itemId && u.title !== item.title);
-                                        customUpdated = true;
-                                    }
-                                });
-                                if (customUpdated) {
-                                    localStorage.setItem('custom_subjects_list', JSON.stringify(customSubjects));
-                                }
-                            } catch (err) {}
-
-                            // 5. Update modified_subjects_data in localStorage
-                            try {
-                                let modifiedSubjects = JSON.parse(localStorage.getItem('modified_subjects_data')) || {};
-                                keysToUpdate.forEach(sKey => {
-                                    if (typeof subjectsData !== 'undefined' && subjectsData[sKey]) {
-                                        const subj = subjectsData[sKey];
-                                        modifiedSubjects[sKey] = Object.assign({}, modifiedSubjects[sKey] || {}, {
-                                            title: subj.title,
-                                            semester: subj.semester,
-                                            branches: subj.branches,
-                                            resources: subj.resources,
-                                            customLinks: subj.customLinks,
-                                            chapters: subj.chapters,
-                                            questionBanks: subj.questionBanks,
-                                            assignments: subj.assignments
-                                        });
-                                    }
-                                });
-                                localStorage.setItem('modified_subjects_data', JSON.stringify(modifiedSubjects));
-                            } catch (err) {}
-
-                            items.splice(index, 1);
-
-                            localStorage.removeItem(getStorageKey(index, 'questions'));
-                            localStorage.removeItem(getStorageKey(index, 'answers'));
-                            localStorage.removeItem(getStorageKey(index, null));
-
-                            chapterCount.textContent = `${items.length} ${items.length === 1 ? itemSingular : itemPlural}`;
-                            renderItemList(chapterSearchInput ? chapterSearchInput.value : '');
-
-                            if (activeIndex === index) activeIndex = 0;
-                            else if (activeIndex > index) activeIndex--;
-                            loadItemContent(activeIndex);
-                            await autoPublishState();
+                            }
                         }
                     });
                 }
@@ -738,29 +513,19 @@ document.addEventListener('DOMContentLoaded', () => {
             `;
         }
 
-        // Check if an uploaded document exists for current view
-        const storageKey = getStorageKey(index, isQB ? currentQBView : null);
-        let storedDocJSON = localStorage.getItem(storageKey);
+        // Check if an uploaded document exists for current view in DB catalog
+        const isItemComingSoon = Boolean(currentItem.comingSoon || subjectData.comingSoon);
+        const docData = isItemComingSoon ? null : getItemDocFile(index, isQB ? currentQBView : 'notes');
 
-        if (!storedDocJSON) {
-            fetchCloudDocData(index, isQB ? currentQBView : null).then(cloudDoc => {
-                if (cloudDoc) {
-                    renderItemList(chapterSearchInput ? chapterSearchInput.value : '');
-                    loadItemContent(index);
-                }
-            });
-        }
-
-        if (storedDocJSON) {
-            const docData = JSON.parse(storedDocJSON);
+        if (docData && !isItemComingSoon) {
             itemUploadStatus.className = "status-indicator uploaded";
             const isAdminMode = checkIsAdmin();
             statusText.textContent = isQB ? `${currentQBView === 'questions' ? 'Question' : 'Answer'} PDF Attached` : "Document Attached";
 
-            const safeDocSrc = safeMediaUrl(docData.data);
-            const rawDisplayDocName = getDisplayFileName(docData.name, docData.data);
+            const safeDocSrc = safeMediaUrl(docData.url || docData.data);
+            const rawDisplayDocName = getDisplayFileName(docData.name, safeDocSrc);
             const safeDocName = escapeHTML(rawDisplayDocName);
-            const safeDocDate = escapeHTML(docData.date);
+            const safeDocDate = escapeHTML(docData.date || '');
             const safeDocSize = escapeHTML(formatFileSize(docData.size));
             const safeItemTitle = escapeHTML(currentItem.title);
             const safeItemLabel = escapeHTML(currentItem.name || currentItem.title);
@@ -778,9 +543,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 <div class="uploaded-document-card">
                     <div class="doc-preview-body">
-                        ${safeDocSrc && String(docData.type || '').startsWith('image/') ? `
+                        ${safeDocSrc && String(docData.mime || docData.type || '').startsWith('image/') ? `
                             <img src="${escapeHTML(safeDocSrc)}" alt="Document Preview" style="max-width: 100%; max-height: 480px; object-fit: contain; border-radius: 6px;">
-                        ` : safeDocSrc && docData.type === 'application/pdf' ? `
+                        ` : safeDocSrc && (!docData.mime || docData.mime === 'application/pdf' || docData.type === 'application/pdf') ? `
                             <iframe src="${escapeHTML(safeDocSrc)}" title="PDF Preview"></iframe>
                         ` : safeDocSrc ? `
                             <div style="text-align: center; padding: 2rem; color: #475569;">
@@ -823,7 +588,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
             `;
 
-            // Attach replace & delete events
             const reUploadBtn = document.getElementById('reUploadBtn');
             if (reUploadBtn) {
                 reUploadBtn.addEventListener('click', () => fileUploadInput.click());
@@ -831,59 +595,54 @@ document.addEventListener('DOMContentLoaded', () => {
             const deleteFileBtn = document.getElementById('deleteDocBtn');
             if (deleteFileBtn && currentItem) {
                 deleteFileBtn.onclick = async () => {
-                    if (!requireAdmin('delete files')) {
-                        return;
-                    }
-                    if (await customConfirm(`Remove uploaded ${isQB ? currentQBView : ''} file for ${currentItem.title}?`)) {
-                        // 1. Remove from localStorage
-                        localStorage.removeItem(storageKey);
+                    if (!requireAdmin('delete files')) return;
+                    if (!(await customConfirm(`Remove uploaded ${isQB ? currentQBView : ''} file for ${currentItem.title}?`))) return;
 
-                        // 2. Track deleted key permanently in deleted_keys_global
-                        let deletedKeys = [];
+                    const docUrl = docData.url || docData.data || '';
+                    if (docUrl && (docUrl.includes('academic-files/') || docUrl.includes('/mock-storage/'))) {
                         try {
-                            deletedKeys = JSON.parse(localStorage.getItem('deleted_keys_global')) || [];
-                        } catch (e) { }
-                        if (!deletedKeys.includes(storageKey)) {
-                            deletedKeys.push(storageKey);
-                        }
-                        localStorage.setItem('deleted_keys_global', JSON.stringify(deletedKeys));
-
-                        // 3. Delete physical binary file from Supabase Storage
-                        if (docData && docData.data && (docData.data.includes('academic-files/') || docData.data.includes('/mock-storage/'))) {
-                            try {
-                                const relativePath = docData.data.includes('academic-files/')
-                                    ? docData.data.split('academic-files/')[1]
-                                    : docData.data.split('/mock-storage/')[1];
-                                if (relativePath) {
-                                    const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-                                    const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/delete-file') : '/api/assignments/delete-file';
-                                    const res = await fetch(apiUrl, {
-                                        method: 'POST',
-                                        headers: {
-                                            'Content-Type': 'application/json',
-                                            'Authorization': 'Bearer ' + (token || '')
-                                        },
-                                        body: JSON.stringify({ path: relativePath })
-                                    });
-                                    if (res.ok) {
-                                        const delJson = await res.json().catch(() => null);
-                                        if (delJson && delJson.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
-                                            window.supabaseRealtime.setVersionMeta(delJson.catalog_version, delJson.updated_at);
-                                        }
-                                    } else {
-                                        console.warn('Backend storage delete returned HTTP', res.status);
+                            const relativePath = docUrl.includes('academic-files/')
+                                ? docUrl.split('academic-files/')[1]
+                                : docUrl.split('/mock-storage/')[1];
+                            if (relativePath) {
+                                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
+                                const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/delete-file') : '/api/assignments/delete-file';
+                                const delRes = await fetch(apiUrl, {
+                                    method: 'POST',
+                                    headers: {
+                                        'Content-Type': 'application/json',
+                                        'Authorization': 'Bearer ' + (token || '')
+                                    },
+                                    body: JSON.stringify({ path: relativePath })
+                                });
+                                if (delRes.ok) {
+                                    const delJson = await delRes.json().catch(() => null);
+                                    if (delJson && delJson.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
+                                        window.supabaseRealtime.setVersionMeta(delJson.catalog_version, delJson.updated_at);
                                     }
                                 }
-                            } catch (err) {
-                                console.error("Storage delete warning:", err);
                             }
+                        } catch (err) {
+                            console.warn("Storage delete warning:", err);
                         }
-
-                        renderItemList(chapterSearchInput.value);
-                        loadItemContent(index);
-                        showToast("File permanently deleted.");
-                        await autoPublishState();
                     }
+
+                    if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                        const removeRes = await window.supabaseRealtime.apiPost('/api/catalog/files', {
+                            action: 'remove',
+                            subjectId: subjectKey,
+                            resourceType: isQB ? 'qb' : 'notes',
+                            chapterId: currentItem.id,
+                            view: isQB ? currentQBView : 'notes'
+                        });
+                        if (!removeRes.ok) {
+                            if (!removeRes.conflict) showToast(removeRes.message || 'Failed to remove file reference.', true);
+                            return;
+                        }
+                    }
+
+                    refreshDataAndUI();
+                    showToast("File permanently deleted.");
                 };
             }
 
@@ -1174,34 +933,38 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (uploadResData && uploadResData.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
                     window.supabaseRealtime.setVersionMeta(uploadResData.catalog_version, uploadResData.updated_at);
                 }
-                const publicUrl = uploadResData.publicUrl || (window.supabaseClient ? window.supabaseClient.storage.from('academic-files').getPublicUrl(fileName).data.publicUrl : '');
+                const publicUrl = uploadResData.publicUrl || '';
 
                 const docData = {
                     name: file.name,
                     size: file.size,
-                    type: file.type || 'application/pdf',
+                    mime: file.type || 'application/pdf',
                     date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-                    data: publicUrl
+                    url: publicUrl
                 };
 
-                const storageKey = getStorageKey(targetIndex, selectedDocType);
-                localStorage.setItem(storageKey, JSON.stringify(docData));
-                try {
-                    const dk = (JSON.parse(localStorage.getItem('deleted_keys_global') || '[]'))
-                        .filter(k => k !== storageKey);
-                    localStorage.setItem('deleted_keys_global', JSON.stringify(dk));
-                } catch (e) {}
-                closeQbUploadModal();
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                    const attachRes = await window.supabaseRealtime.apiPost('/api/catalog/files', {
+                        action: 'attach',
+                        subjectId: subjectKey,
+                        resourceType: isQB ? 'qb' : 'notes',
+                        chapterId: items[targetIndex] ? items[targetIndex].id : '',
+                        view: selectedDocType,
+                        file: docData
+                    }, { expectedVersion: uploadResData.catalog_version });
+                    if (!attachRes.ok) {
+                        if (!attachRes.conflict) showToast(attachRes.message || 'Failed to attach uploaded file to catalog.', true);
+                        return;
+                    }
+                }
 
+                closeQbUploadModal();
                 activeIndex = targetIndex;
                 currentQBView = selectedDocType;
-                renderItemList(chapterSearchInput.value);
-                loadItemContent(activeIndex);
+                refreshDataAndUI();
 
                 const targetTitle = items[targetIndex] ? items[targetIndex].title : (isQB ? 'Question Bank' : 'Unit Notes');
-                showToast(`${selectedDocType === 'questions' ? 'Question Paper' : 'Model Answer'} PDF uploaded to Cloud & attached to ${targetTitle}!`);
-
-                await autoPublishState();
+                showToast(`${selectedDocType === 'questions' ? 'Question Paper' : 'Model Answer'} PDF uploaded & synced to ${targetTitle}!`);
             } catch (err) {
                 console.error(err);
                 alert("Error uploading file to cloud storage: " + (err.message || err));
@@ -1268,29 +1031,33 @@ document.addEventListener('DOMContentLoaded', () => {
             if (uploadResData && uploadResData.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
                 window.supabaseRealtime.setVersionMeta(uploadResData.catalog_version, uploadResData.updated_at);
             }
-            const publicUrl = uploadResData.publicUrl || (window.supabaseClient ? window.supabaseClient.storage.from('academic-files').getPublicUrl(fileName).data.publicUrl : '');
+            const publicUrl = uploadResData.publicUrl || '';
 
             const docData = {
                 name: file.name,
                 size: file.size,
-                type: file.type || 'application/pdf',
+                mime: file.type || 'application/pdf',
                 date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-                data: publicUrl,
-                category: catLabel
+                url: publicUrl
             };
 
-            const storageKey = getStorageKey(activeIndex, isQB ? currentQBView : null);
-            localStorage.setItem(storageKey, JSON.stringify(docData));
-            try {
-                const dk = (JSON.parse(localStorage.getItem('deleted_keys_global') || '[]'))
-                    .filter(k => k !== storageKey);
-                localStorage.setItem('deleted_keys_global', JSON.stringify(dk));
-            } catch (e) {}
-            renderItemList(chapterSearchInput.value);
-            loadItemContent(activeIndex);
-            showToast(`File "${file.name}" categorized as ${catLabel} & uploaded!`);
+            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                const attachRes = await window.supabaseRealtime.apiPost('/api/catalog/files', {
+                    action: 'attach',
+                    subjectId: subjectKey,
+                    resourceType: isQB ? 'qb' : 'notes',
+                    chapterId: items[activeIndex] ? items[activeIndex].id : '',
+                    view: isQB ? currentQBView : 'notes',
+                    file: docData
+                }, { expectedVersion: uploadResData.catalog_version });
+                if (!attachRes.ok) {
+                    if (!attachRes.conflict) showToast(attachRes.message || 'Failed to attach uploaded file to catalog.', true);
+                    return;
+                }
+            }
 
-            await autoPublishState();
+            refreshDataAndUI();
+            showToast(`File "${file.name}" categorized as ${catLabel} & synced!`);
         } catch (err) {
             console.error(err);
             alert("Error uploading file to cloud storage. Please try again.");
@@ -1311,8 +1078,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateDownloadBtnUI() {
         const currentItem = items && items[activeIndex];
-        const storageKey = currentItem ? getStorageKey(activeIndex, isQB ? currentQBView : null) : null;
-        const hasPdf = Boolean(!isSubjectNotFound && !isInvalidType && storageKey && localStorage.getItem(storageKey));
+        const isBlockedComingSoon = Boolean(!currentItem || currentItem.comingSoon || subjectData.comingSoon);
+        const docFile = isBlockedComingSoon ? null : getItemDocFile(activeIndex, isQB ? currentQBView : 'notes');
+        const hasPdf = Boolean(!isSubjectNotFound && !isInvalidType && docFile && (docFile.url || docFile.data));
 
         if (downloadBtnText) {
             if (isQB) {
@@ -1340,18 +1108,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function handleDownloadActiveFile() {
         const currentItem = items[activeIndex];
-        if (!currentItem || isSubjectNotFound || isInvalidType) return;
+        if (!currentItem || isSubjectNotFound || isInvalidType || currentItem.comingSoon || subjectData.comingSoon) return;
 
-        const storageKey = getStorageKey(activeIndex, isQB ? currentQBView : null);
-        const storedDocJSON = localStorage.getItem(storageKey);
+        const docData = getItemDocFile(activeIndex, isQB ? currentQBView : 'notes');
 
-        if (!storedDocJSON) {
+        if (!docData) {
             showToast('No PDF uploaded for this unit yet.', true);
             return;
         }
 
-        const docData = JSON.parse(storedDocJSON);
-        const safeHref = safeMediaUrl(docData.data);
+        const safeHref = safeMediaUrl(docData.url || docData.data);
         if (!safeHref) {
             showToast('Document URL is invalid or unavailable.', true);
             return;
@@ -1447,8 +1213,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 10. Print Control
     printBtn.addEventListener('click', () => {
-        const storageKey = getStorageKey(activeIndex, isQB ? currentQBView : null);
-        if (!localStorage.getItem(storageKey)) {
+        const currentItem = items && items[activeIndex];
+        const docData = (currentItem && !currentItem.comingSoon && !subjectData.comingSoon)
+            ? getItemDocFile(activeIndex, isQB ? currentQBView : 'notes')
+            : null;
+        if (!docData) {
             showToast('No PDF available to print.', true);
             return;
         }
@@ -1498,15 +1267,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const indexEl = document.getElementById('unitModalIndex');
         const titleInput = document.getElementById('unitModalTitleInput');
         const nameInput = document.getElementById('unitModalNameInput');
+        const comingSoonCheckbox = document.getElementById('unitComingSoonCheckbox');
 
         if (titleEl) titleEl.textContent = isEdit ? 'Edit Unit' : 'Add New Unit';
         if (indexEl) indexEl.value = isEdit ? index : '';
         if (isEdit && items[index]) {
             if (titleInput) titleInput.value = items[index].title || '';
             if (nameInput) nameInput.value = items[index].name || '';
+            if (comingSoonCheckbox) comingSoonCheckbox.checked = Boolean(items[index].comingSoon);
         } else {
             if (titleInput) titleInput.value = '';
             if (nameInput) nameInput.value = '';
+            if (comingSoonCheckbox) comingSoonCheckbox.checked = false;
         }
         unitModalBackdrop.classList.add('active');
         unitModalBackdrop.style.display = 'flex';
@@ -1533,10 +1305,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!requireAdmin('save unit')) return;
             const titleInput = document.getElementById('unitModalTitleInput');
             const nameInput = document.getElementById('unitModalNameInput');
+            const comingSoonCheckbox = document.getElementById('unitComingSoonCheckbox');
             const indexEl = document.getElementById('unitModalIndex');
 
             const title = titleInput ? titleInput.value.trim() : '';
             const name = nameInput ? nameInput.value.trim() : '';
+            const comingSoon = comingSoonCheckbox ? comingSoonCheckbox.checked : false;
             const indexVal = indexEl ? indexEl.value : '';
             if (!title) return;
 
@@ -1544,49 +1318,32 @@ document.addEventListener('DOMContentLoaded', () => {
             if (submitBtn) submitBtn.disabled = true;
 
             try {
-                const customItemsKey = `custom_items_${subjectKey}_${resourceType}`;
-                const modifiedItemsKey = `modified_items_${subjectKey}_${resourceType}`;
-                let customItems = JSON.parse(localStorage.getItem(customItemsKey)) || [];
-                let modifiedItems = JSON.parse(localStorage.getItem(modifiedItemsKey)) || {};
+                const existingItem = indexVal !== '' ? items[parseInt(indexVal, 10)] : null;
+                const chapterPayload = {
+                    id: existingItem ? existingItem.id : `${subjectKey}-${isQB ? 'qb' : 'u'}${items.length + 1}-${Date.now()}`,
+                    title,
+                    unit: existingItem ? existingItem.unit : `Unit ${items.length + 1}`,
+                    name,
+                    comingSoon,
+                    order: existingItem ? existingItem.order : items.length
+                };
 
-                if (indexVal !== '') {
-                    const idx = parseInt(indexVal, 10);
-                    if (items[idx]) {
-                        items[idx].title = title;
-                        items[idx].name = name;
-
-                        const customIdx = customItems.findIndex(ci => ci.id === items[idx].id);
-                        if (customIdx >= 0) {
-                            customItems[customIdx].title = title;
-                            customItems[customIdx].name = name;
-                            localStorage.setItem(customItemsKey, JSON.stringify(customItems));
-                        } else {
-                            modifiedItems[items[idx].id] = { title, name };
-                            localStorage.setItem(modifiedItemsKey, JSON.stringify(modifiedItems));
-                        }
-                        syncSaveUnitMod(subjectKey, idx, items[idx], title, name);
-                        if (typeof showToast === 'function') showToast(`${itemSingular} updated successfully!`);
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                    const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters', {
+                        subjectId: subjectKey,
+                        resourceType: isQB ? 'qb' : 'notes',
+                        chapter: chapterPayload
+                    });
+                    if (!res.ok && !res.conflict) {
+                        showToast(res.message || 'Failed to save chapter.', true);
+                        return;
                     }
-                } else {
-                    const newId = `${subjectKey}-${isQB ? 'qb' : 'u'}${items.length + 1}-${Date.now()}`;
-                    const newItem = { id: newId, title: title, unit: `Unit ${items.length + 1}`, name: name };
-                    items.push(newItem);
-                    customItems.push(newItem);
-                    localStorage.setItem(customItemsKey, JSON.stringify(customItems));
-                    if (typeof showToast === 'function') showToast(`New ${itemSingular} added successfully!`);
-                    activeIndex = items.length - 1;
                 }
 
-                chapterCount.textContent = `${items.length} ${items.length === 1 ? itemSingular : itemPlural}`;
-                renderItemList(chapterSearchInput ? chapterSearchInput.value : '');
-
-                if (indexVal === '' || parseInt(indexVal, 10) === activeIndex) {
-                    loadItemContent(activeIndex);
-                }
+                if (indexVal === '') activeIndex = items.length;
                 closeUnitModal();
-                try {
-                    await autoPublishState();
-                } catch (err) { }
+                refreshDataAndUI();
+                showToast(`${existingItem ? `${itemSingular} updated` : `New ${itemSingular} added`} & synced!`);
             } finally {
                 if (submitBtn) submitBtn.disabled = false;
             }
@@ -1672,12 +1429,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Initial Load & Synchronous UI Render
+    // Initial Load & Synchronous UI Render (strictly DB catalog v2)
     function refreshDataAndUI() {
-        if (typeof window.loadCustomSubjectsIntoData === 'function') {
-            window.loadCustomSubjectsIntoData();
-        }
-
         if (isInvalidType || !rawSubjectParam) {
             renderInvalidRequestState();
             return;
@@ -1692,72 +1445,23 @@ document.addEventListener('DOMContentLoaded', () => {
         isSubjectNotFound = false;
         subjectKey = refreshedResolved.key;
         subjectData = refreshedResolved.data;
-        const currentSubject = subjectData;
-        if (subjectHeading && currentSubject) {
-            subjectHeading.textContent = currentSubject.title;
-            document.title = `${currentSubject.title} - ${typeLabel} | Engineering Notes Hub`;
+        if (subjectHeading && subjectData) {
+            subjectHeading.textContent = subjectData.title;
+            document.title = `${subjectData.title} - ${typeLabel} | Engineering Notes Hub`;
+        }
+        renderViewerBreadcrumb();
+        if (typeof NavigationManager !== 'undefined') {
+            NavigationManager.connectHeaderTabs(subjectKey, resourceType === 'qb' ? 'qb' : (resourceType === 'assignments' ? 'assignments' : 'notes'));
         }
 
-        // Re-sync items from localStorage if custom items changed
-        const customItemsKey = `custom_items_${subjectKey}_${resourceType}`;
-        const modifiedItemsKey = `modified_items_${subjectKey}_${resourceType}`;
-        const customItems = JSON.parse(localStorage.getItem(customItemsKey)) || [];
-        const modifiedItems = JSON.parse(localStorage.getItem(modifiedItemsKey)) || {};
-
-        // Clear and rebuild items
         items.length = 0;
-        let rawDefaults = [];
-        if (isQB) {
-            rawDefaults = currentSubject.questionBanks || currentSubject.chapters || [];
-        } else if (isAss) {
-            rawDefaults = currentSubject.assignments || currentSubject.chapters || [];
-        } else {
-            rawDefaults = currentSubject.chapters || [];
-        }
-        items.push(...JSON.parse(JSON.stringify(rawDefaults)));
-        if (customItems.length > 0) {
-            items.push(...customItems);
-        }
-
-        items.forEach(item => {
-            if (modifiedItems[item.id]) {
-                item.title = modifiedItems[item.id].title;
-                item.name = modifiedItems[item.id].name;
-            }
-        });
-
-        // Apply deleted units filter during UI refresh across all alias keys
-        const normKey = subjectKey.toLowerCase();
-        const altKey1 = normKey.replace(/-/g, '_');
-        const altKey2 = normKey.replace(/_/g, '-');
-        const aliasKey = normKey === 'math' ? 'maths' : (normKey === 'maths' ? 'math' : (normKey === 'coa' ? 'hardware' : (normKey === 'hardware' ? 'coa' : normKey)));
-        const keysToLook = Array.from(new Set([subjectKey, normKey, altKey1, altKey2, aliasKey]));
-
-        let delUnitsRefreshed = [];
-        keysToLook.forEach(sKey => {
-            ['notes', 'qb', 'question_bank', 'assignments'].forEach(rType => {
-                const delKey = `deleted_units_${sKey}_${rType}`;
-                try {
-                    const list = JSON.parse(localStorage.getItem(delKey)) || [];
-                    delUnitsRefreshed.push(...list);
-                } catch (e) {}
-            });
-        });
-
-        if (delUnitsRefreshed.length > 0) {
-            const filtered = items.filter(it => it && (!it.id || !delUnitsRefreshed.includes(it.id)) && (!it.title || !delUnitsRefreshed.includes(it.title)));
-            items.length = 0;
-            items.push(...filtered);
-        }
+        items.push(...getItemsFromSubject(subjectData));
         chapterCount.textContent = `${items.length} ${items.length === 1 ? itemSingular : itemPlural}`;
 
         let initialIndex = activeIndex || 0;
-        try {
-            const savedIndex = parseInt(sessionStorage.getItem(`active_index_${subjectKey}_${resourceType}`), 10);
-            if (!isNaN(savedIndex) && items[savedIndex]) {
-                initialIndex = savedIndex;
-            }
-        } catch (e) { }
+        if (!items[initialIndex]) {
+            initialIndex = 0;
+        }
 
         updateUploadBtnUI();
         renderItemList(chapterSearchInput ? chapterSearchInput.value : '');

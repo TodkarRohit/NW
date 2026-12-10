@@ -17,8 +17,8 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="../assets/styles.css?v=3.3">
-    <link rel="stylesheet" href="../assets/viewer.css?v=3.3">
+    <link rel="stylesheet" href="../assets/styles.css?v=3.4">
+    <link rel="stylesheet" href="../assets/viewer.css?v=3.4">
 </head>
 
 <body>
@@ -67,19 +67,20 @@
         <div class="container header-grid">
             <div class="header-titles" style="text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1rem;">
                 <div style="display:flex; align-items:center; gap: 1rem; justify-content: center; flex-wrap: wrap;">
-                    <span id="resourceTypeBadge" style="background: rgba(255,255,255,0.9); color: #1e293b; font-weight: 700; padding: 4px 12px; border-radius: 20px; font-size: 0.85rem; letter-spacing: 0.5px; text-transform: uppercase;">STUDY NOTES</span>
-                    <h1 id="subjectHeading" style="margin: 0; font-size: 1.5rem; font-weight: 700;">Subject Name</h1>
+                    <span id="resourceTypeBadge" style="background: rgba(255,255,255,0.9); color: #1e293b; font-weight: 700; padding: 4px 12px; border-radius: 20px; font-size: 0.85rem; letter-spacing: 0.5px; text-transform: uppercase;">Resource</span>
+                    <h1 id="subjectHeading" style="margin: 0; font-size: 1.5rem; font-weight: 700;">Loading...</h1>
                 </div>
+                <nav class="viewer-breadcrumb" id="viewerBreadcrumb" aria-label="Breadcrumb"></nav>
                 <div style="display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 1rem; width: 100%;">
                     <!-- Resource Switcher Nav Pills -->
                     <nav class="resource-switcher-nav" style="margin: 0;">
-                        <a href="viewer.html?subject=dsa&type=notes" class="res-tab-pill" id="tabNotesLink">
+                        <a href="#" class="res-tab-pill" id="tabNotesLink">
                             <span>📖 Study Notes</span>
                         </a>
-                        <a href="../question_bank/viewer.html?subject=dsa&type=qb" class="res-tab-pill" id="tabQbLink">
+                        <a href="#" class="res-tab-pill" id="tabQbLink">
                             <span>❓ Question Banks</span>
                         </a>
-                        <a href="../assignments/assignments.html?subject=dsa" class="res-tab-pill" id="tabAssLink">
+                        <a href="#" class="res-tab-pill" id="tabAssLink">
                             <span>📁 Assignments</span>
                         </a>
                     </nav>
@@ -301,6 +302,12 @@
                     <input type="text" id="unitModalNameInput" placeholder="Enter a short description/name" class="form-control">
                 </div>
 
+                <div class="form-group">
+                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; color: #d97706;">
+                        <input type="checkbox" id="unitComingSoonCheckbox"> Mark this chapter/unit as Coming Soon (hide PDF actions)
+                    </label>
+                </div>
+
                 <div class="modal-actions" style="margin-top: 1.5rem;">
                     <button type="button" class="cancel-btn" id="cancelUnitModalBtn">Cancel</button>
                     <button type="submit" class="submit-upload-btn" id="submitUnitBtn">
@@ -338,12 +345,12 @@
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"
         integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5"
         crossorigin="anonymous"></script>
-    <script defer src="../assets/config.js?v=3.3"></script>
-    <script defer src="../assets/data.js?v=3.3"></script>
-    <script defer src="../assets/auth.js?v=3.3"></script>
-    <script defer src="../assets/loading-content.js?v=3.3"></script>
-    <script defer src="../assets/viewer.js?v=3.3"></script>
-    <script defer src="../assets/auth-modal.js?v=3.3"></script>
+    <script defer src="../assets/config.js?v=3.4"></script>
+    <script defer src="../assets/data.js?v=3.4"></script>
+    <script defer src="../assets/auth.js?v=3.4"></script>
+    <script defer src="../assets/loading-content.js?v=3.4"></script>
+    <script defer src="../assets/viewer.js?v=3.4"></script>
+    <script defer src="../assets/auth-modal.js?v=3.4"></script>
 </body>
 
 </html>

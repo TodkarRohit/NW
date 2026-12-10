@@ -2565,6 +2565,83 @@ footer {
     }
 }
 
+/* Reorder, Coming-Soon & Breadcrumb Controls */
+.reorder-btn {
+    background: transparent;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: var(--text-muted, #64748b);
+    border-radius: 5px;
+    padding: 2px 5px;
+    font-size: 0.7rem;
+    cursor: pointer;
+    line-height: 1;
+}
+
+.reorder-btn:hover {
+    color: #0ea5e9;
+    border-color: #0ea5e9;
+}
+
+.coming-soon-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 12px;
+    background: rgba(245, 158, 11, 0.16);
+    color: #d97706;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+[data-theme="dark"] .coming-soon-badge {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.18);
+}
+
+.viewer-breadcrumb {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.8rem;
+    color: var(--text-muted, #64748b);
+}
+
+.viewer-breadcrumb a {
+    color: var(--primary-color, #2563eb);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.viewer-breadcrumb a:hover {
+    text-decoration: underline;
+}
+
+.assignments-header .viewer-breadcrumb {
+    color: rgba(255, 255, 255, 0.78);
+    justify-content: flex-start;
+    margin-bottom: 4px;
+}
+
+.assignments-header .viewer-breadcrumb a {
+    color: #93c5fd;
+}
+
+.semester-manage-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--bg-color);
+}
+
+
 
 
 

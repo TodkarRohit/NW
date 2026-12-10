@@ -120,7 +120,8 @@ router.post('/upload', protect, requireAdmin, upload.single('file'), async (req,
             .from('academic-files')
             .getPublicUrl(storagePath);
 
-        const meta = await catalogStore.bumpMetaVersion();
+        const actor = (req.user && req.user.username) || 'admin';
+        const meta = await catalogStore.bumpMetaVersion(actor);
 
         res.status(200).json({
             success: true,
@@ -128,6 +129,7 @@ router.post('/upload', protect, requireAdmin, upload.single('file'), async (req,
             publicUrl: urlData ? urlData.publicUrl : null,
             catalog_version: meta.catalog_version,
             updated_at: meta.updated_at,
+            updated_by: meta.updated_by,
             data
         });
     } catch (err) {
@@ -156,12 +158,14 @@ router.post('/delete-file', protect, requireAdmin, async (req, res, next) => {
             return res.status(500).json({ success: false, message: error.message });
         }
 
-        const meta = await catalogStore.bumpMetaVersion();
+        const actor = (req.user && req.user.username) || 'admin';
+        const meta = await catalogStore.bumpMetaVersion(actor);
 
         res.status(200).json({
             success: true,
             catalog_version: meta.catalog_version,
             updated_at: meta.updated_at,
+            updated_by: meta.updated_by,
             data
         });
     } catch (err) {
@@ -191,12 +195,14 @@ router.post('/upsert', protect, requireAdmin, async (req, res, next) => {
             return res.status(500).json({ success: false, message: error.message });
         }
 
-        const meta = await catalogStore.bumpMetaVersion();
+        const actor = (req.user && req.user.username) || 'admin';
+        const meta = await catalogStore.upsertAssignmentInCatalog(assignmentData, { updatedBy: actor });
 
         res.status(200).json({
             success: true,
             catalog_version: meta.catalog_version,
             updated_at: meta.updated_at,
+            updated_by: meta.updated_by,
             data
         });
     } catch (err) {
@@ -226,12 +232,14 @@ router.post('/delete', protect, requireAdmin, async (req, res, next) => {
             return res.status(500).json({ success: false, message: error.message });
         }
 
-        const meta = await catalogStore.bumpMetaVersion();
+        const actor = (req.user && req.user.username) || 'admin';
+        const meta = await catalogStore.deleteAssignmentFromCatalog(id, { updatedBy: actor });
 
         res.status(200).json({
             success: true,
             catalog_version: meta.catalog_version,
             updated_at: meta.updated_at,
+            updated_by: meta.updated_by,
             data
         });
     } catch (err) {
@@ -255,17 +263,19 @@ router.post('/publish-state', protect, requireAdmin, async (req, res, next) => {
         const result = await catalogStore.saveCatalogState({
             data: statePayload,
             expectedVersion,
-            forceOverwrite
+            forceOverwrite,
+            updatedBy: (req.user && req.user.username) || 'admin'
         });
 
         if (result.conflict) {
             return res.status(409).json({
                 success: false,
                 code: 'VERSION_CONFLICT',
-                message: `Newer catalog changes (v${result.serverVersion}) were published by another session. Reload latest changes before publishing.`,
+                message: `Newer catalog changes (v${result.serverVersion}) were published by ${result.updatedBy || 'another session'}. Reload latest changes before publishing.`,
                 serverVersion: result.serverVersion,
                 updatedAt: result.updatedAt,
-                latestData: result.latestData
+                updatedBy: result.updatedBy,
+                latestData: result.latestCatalog
             });
         }
 
@@ -278,7 +288,8 @@ router.post('/publish-state', protect, requireAdmin, async (req, res, next) => {
             success: true,
             catalog_version: result.catalog_version,
             updated_at: result.updated_at,
-            data: result.data
+            updated_by: result.updated_by,
+            data: result.catalog
         });
     } catch (err) {
         next(err);

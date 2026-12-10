@@ -103,6 +103,14 @@ CREATE TABLE IF NOT EXISTS public.subjects (
     created_at timestamptz DEFAULT now()
 );
 
+ALTER TABLE public.subjects ADD COLUMN IF NOT EXISTS slug text;
+ALTER TABLE public.subjects ADD COLUMN IF NOT EXISTS code text;
+ALTER TABLE public.subjects ADD COLUMN IF NOT EXISTS aliases jsonb DEFAULT '[]'::jsonb;
+ALTER TABLE public.subjects ADD COLUMN IF NOT EXISTS display_order int DEFAULT 0;
+ALTER TABLE public.subjects ADD COLUMN IF NOT EXISTS coming_soon boolean DEFAULT false;
+ALTER TABLE public.subjects ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now();
+ALTER TABLE public.subjects ADD COLUMN IF NOT EXISTS updated_by text;
+
 ALTER TABLE public.subjects ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Public Read Subjects" ON public.subjects;
@@ -138,13 +146,45 @@ ON storage.objects FOR SELECT
 USING (bucket_id = 'academic-files');
 
 -- ============================================================================
--- 5. CATALOG_META TABLE & REALTIME PUBLICATION (Public SELECT, Admin-only writes)
+-- 5. BRANCHES, SEMESTERS, CATALOG_META & REALTIME PUBLICATION
 -- ============================================================================
+CREATE TABLE IF NOT EXISTS public.branches (
+    code text PRIMARY KEY,
+    name text NOT NULL,
+    display_order int NOT NULL DEFAULT 0,
+    is_active boolean NOT NULL DEFAULT true,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by text
+);
+
+ALTER TABLE public.branches ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public Read Branches" ON public.branches;
+CREATE POLICY "Public Read Branches" ON public.branches FOR SELECT USING (true);
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.branches FROM anon, authenticated;
+
+CREATE TABLE IF NOT EXISTS public.semesters (
+    id text PRIMARY KEY,
+    name text NOT NULL,
+    display_order int NOT NULL DEFAULT 0,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by text
+);
+
+ALTER TABLE public.semesters ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public Read Semesters" ON public.semesters;
+CREATE POLICY "Public Read Semesters" ON public.semesters FOR SELECT USING (true);
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.semesters FROM anon, authenticated;
+
 CREATE TABLE IF NOT EXISTS public.catalog_meta (
     id text PRIMARY KEY,
     catalog_version bigint NOT NULL DEFAULT 1,
-    updated_at timestamptz NOT NULL DEFAULT now()
+    catalog_json jsonb,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by text
 );
+
+ALTER TABLE public.catalog_meta ADD COLUMN IF NOT EXISTS catalog_json jsonb;
+ALTER TABLE public.catalog_meta ADD COLUMN IF NOT EXISTS updated_by text;
 
 INSERT INTO public.catalog_meta (id, catalog_version, updated_at)
 VALUES ('global', 1, now())
@@ -160,6 +200,16 @@ USING (true);
 REVOKE INSERT, UPDATE, DELETE ON TABLE public.catalog_meta FROM anon, authenticated;
 
 -- Enable Postgres Changes Realtime on catalog tables if publication exists
+DO $$
+BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.branches;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+DO $$
+BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.semesters;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
 DO $$
 BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.subjects;
