@@ -227,11 +227,14 @@ class NavigationManager {
     }
 
     static getHomeUrl() {
-        const path = window.location.pathname;
+        const path = window.location.pathname || '';
         if (path.includes('/notes/') || path.includes('/question_bank/') || path.includes('/assignments/')) {
             return '../login/index.html';
         }
-        return 'index.html';
+        if (path.includes('/login/')) {
+            return 'index.html';
+        }
+        return 'login/index.html';
     }
 
     static getNotesUrl(subjectKey) {

@@ -368,6 +368,12 @@ document.addEventListener('DOMContentLoaded', () => {
             clearFormFeedback();
             setSubmittingState(true);
 
+            const onWakeStatusUpdate = (statusInfo) => {
+                if (authSubmitBtnText && statusInfo && statusInfo.message) {
+                    authSubmitBtnText.textContent = statusInfo.message;
+                }
+            };
+
             try {
                 if (currentAuthMode === 'register') {
                     if (!nameVal) {
@@ -388,7 +394,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (passVal !== confirmPassVal) {
                         throw new Error('Passwords do not match.');
                     }
-                    await window.authService.register(userVal, passVal, nameVal, emailVal, confirmPassVal);
+                    await window.authService.register(userVal, passVal, nameVal, emailVal, confirmPassVal, onWakeStatusUpdate);
                     const branchSelect = document.getElementById('userBranchSelect');
                     if (branchSelect && branchSelect.value) {
                         localStorage.setItem('user_branch', branchSelect.value);
@@ -404,7 +410,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (!passVal) {
                         throw new Error('Please enter your password.');
                     }
-                    await window.authService.login(userVal, passVal, rememberMe);
+                    await window.authService.login(userVal, passVal, rememberMe, onWakeStatusUpdate);
                     setSubmittingState(false);
                     closeLoginModal();
                     if (window.authService) window.authService.showToast(`Logged in as ${userVal}.`);

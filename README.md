@@ -1,6 +1,7 @@
 # Engineering Notes Hub
 
-[![Frontend](https://img.shields.io/badge/Frontend-GitHub_Pages-brightgreen?style=flat-square&logo=github)](https://todkarrohit.github.io/NW/)
+[![Cloudflare Frontend](https://img.shields.io/badge/Frontend-Cloudflare_Workers-F38020?style=flat-square&logo=cloudflare)](https://notes.nmietworks.workers.dev/)
+[![GitHub Pages](https://img.shields.io/badge/Mirror-GitHub_Pages-brightgreen?style=flat-square&logo=github)](https://todkarrohit.github.io/NW/)
 [![Backend Health](https://img.shields.io/badge/Backend-Render_Live-blue?style=flat-square&logo=render)](https://nw-o9m7.onrender.com/api/health)
 [![Database](https://img.shields.io/badge/Database-Supabase_PostgreSQL-3FCF8E?style=flat-square&logo=supabase)](https://supabase.com)
 [![Status](https://img.shields.io/badge/Status-Active-blue?style=flat-square)](#17-project-status)
@@ -81,8 +82,9 @@ The platform provides the following working features:
 - **Supabase Storage**: S3-compliant object storage bucket (`academic-files`) storing binary PDF assets.
 
 ### Deployment & Hosting
-- **GitHub Pages**: Static web hosting for client applications.
-- **Render**: Deployed web service running the Node.js/Express backend API.
+- **Cloudflare Workers Static Assets**: Primary global static frontend hosting (`https://notes.nmietworks.workers.dev/`) configured via `wrangler.jsonc`, `.assetsignore`, and `_headers`.
+- **GitHub Pages**: Static web mirror hosting (`https://todkarrohit.github.io/NW/`).
+- **Render**: Deployed web service running the Node.js/Express backend API (`https://nw-o9m7.onrender.com`).
 
 ### Authentication & Security
 - **Custom App Auth**: User credentials verification against Supabase `public.users`.
@@ -206,9 +208,17 @@ The Render Express backend (`https://nw-o9m7.onrender.com`) exposes the followin
 
 ### Live Applications
 
-- **Frontend Portal**: [https://todkarrohit.github.io/NW](https://todkarrohit.github.io/NW)
+- **Primary Frontend Portal (Cloudflare Workers)**: [https://notes.nmietworks.workers.dev/](https://notes.nmietworks.workers.dev/)
+- **Frontend Mirror (GitHub Pages)**: [https://todkarrohit.github.io/NW/](https://todkarrohit.github.io/NW/)
 - **Backend API**: [https://nw-o9m7.onrender.com](https://nw-o9m7.onrender.com)
 - **Backend Health Check**: [https://nw-o9m7.onrender.com/api/health](https://nw-o9m7.onrender.com/api/health)
+
+### Cloudflare Workers Static Assets Configuration
+
+Cloudflare Workers serves public frontend files cleanly from repository root (`.`) while blocking server/database/config files via `.assetsignore`:
+- `wrangler.jsonc`: Sets `name: "notes"`, `workers_dev: true`, `preview_urls: true`, and `assets.directory: "."` with `html_handling: "auto-trailing-slash"` and `not_found_handling: "404-page"`.
+- `.assetsignore`: Excludes `server/`, `node_modules/`, `.env*`, `*.sql`, `*.md`, `*.json`, `*.jsonc`, `.git/`, and `.github/` from public asset uploads.
+- `_headers`: Configures `Cache-Control: public, max-age=0, must-revalidate` for HTML and JS/CSS entrypoints so deployments revalidate without sticky blank pages.
 
 ### Environment Variables Configuration (Render)
 
@@ -220,7 +230,7 @@ When deploying the Express backend on Render, configure the following environmen
 | `SUPABASE_URL` | Unique Supabase project URL | `https://your-project.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Privileged Supabase service role secret | `your-supabase-service-role-key` |
 | `JWT_SECRET` | Secret key used for signing JWT auth tokens | `your-secure-jwt-secret-key` |
-| `CORS_ORIGIN` | Optional additional comma-separated CORS origins | `https://todkarrohit.github.io` |
+| `CORS_ORIGIN` | Optional additional comma-separated CORS origins (defaults already include `https://notes.nmietworks.workers.dev` and `https://todkarrohit.github.io`) | `https://notes.nmietworks.workers.dev,https://todkarrohit.github.io` |
 
 ---
 

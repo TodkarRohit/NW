@@ -181,7 +181,74 @@
             return this._verifyPromise;
         }
 
-        async login(usernameOrEmail, password, rememberMe = true) {
+        async _postAuthWithWakeRetry(endpoint, payload, defaultFailureMsg, onStatusUpdate) {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                throw new Error('You appear to be offline. Please check your internet connection and try again.');
+            }
+
+            const apiUrl = getApiUrl(endpoint);
+            const maxRetries = 2;
+            const retryDelaysMs = [1500, 2500];
+            const attemptTimeoutMs = 12000;
+            const isTransientStatus = (status) => status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 529);
+
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                if (attempt > 0) {
+                    if (typeof onStatusUpdate === 'function') {
+                        onStatusUpdate({
+                            attempt,
+                            maxRetries,
+                            message: `Waking server... retrying (${attempt}/${maxRetries})`
+                        });
+                    }
+                    await new Promise((r) => setTimeout(r, retryDelaysMs[attempt - 1] || 2000));
+                    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                        throw new Error('Connection lost while contacting server. Please check your internet and try again.');
+                    }
+                }
+
+                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const timeoutId = controller ? setTimeout(() => controller.abort(), attemptTimeoutMs) : null;
+
+                let res;
+                try {
+                    res = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload),
+                        signal: controller ? controller.signal : undefined
+                    });
+                } catch (err) {
+                    if (timeoutId) clearTimeout(timeoutId);
+                    const isTimeout = err && err.name === 'AbortError';
+                    if (attempt < maxRetries) continue;
+                    throw new Error(
+                        isTimeout
+                            ? 'Server is taking too long to respond (backend may still be waking up). Please try again in a few seconds.'
+                            : 'Unable to reach authentication server (network or CORS restriction). Please try again shortly.'
+                    );
+                }
+
+                if (timeoutId) clearTimeout(timeoutId);
+
+                if (isTransientStatus(res.status)) {
+                    if (attempt < maxRetries) continue;
+                    throw new Error(`Authentication server is waking up or temporarily unavailable (HTTP ${res.status}). Please try again shortly.`);
+                }
+
+                const data = await res.json().catch(() => null);
+                if (!res.ok) {
+                    throw new Error((data && data.message) || defaultFailureMsg);
+                }
+                if (data && data.success && data.token && data.user) {
+                    return data;
+                }
+                throw new Error(defaultFailureMsg);
+            }
+            throw new Error(defaultFailureMsg);
+        }
+
+        async login(usernameOrEmail, password, rememberMe = true, onStatusUpdate = null) {
             const cleanId = String(usernameOrEmail || '').trim();
 
             if (!cleanId) {
@@ -191,31 +258,17 @@
                 throw new Error('Please enter your password.');
             }
 
-            const apiUrl = getApiUrl('/api/auth/login');
-            let res;
-            try {
-                res = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username: cleanId, password })
-                });
-            } catch (err) {
-                throw new Error('Authentication server is unavailable. Please try again later.');
-            }
-
-            const data = await res.json().catch(() => null);
-            if (!res.ok) {
-                throw new Error((data && data.message) || 'Invalid username or password.');
-            }
-            if (data && data.success && data.token && data.user) {
-                this.saveSession(data.token, data.user, rememberMe);
-                return data;
-            }
-
-            throw new Error('Invalid username or password.');
+            const data = await this._postAuthWithWakeRetry(
+                '/api/auth/login',
+                { username: cleanId, password },
+                'Invalid username or password.',
+                onStatusUpdate
+            );
+            this.saveSession(data.token, data.user, rememberMe);
+            return data;
         }
 
-        async register(username, password, name, email, confirmPassword) {
+        async register(username, password, name, email, confirmPassword, onStatusUpdate = null) {
             const cleanUname = String(username || '').trim();
             const cleanEmail = String(email || '').trim().toLowerCase();
             const cleanName = String(name || '').trim();
@@ -239,34 +292,20 @@
                 throw new Error('Passwords do not match.');
             }
 
-            const apiUrl = getApiUrl('/api/auth/register');
-            let res;
-            try {
-                res = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        username: cleanUname,
-                        password,
-                        confirmPassword,
-                        name: cleanName,
-                        email: cleanEmail
-                    })
-                });
-            } catch (err) {
-                throw new Error('Registration server is unavailable. Please try again later.');
-            }
-
-            const data = await res.json().catch(() => null);
-            if (!res.ok) {
-                throw new Error((data && data.message) || 'Failed to register user account.');
-            }
-            if (data && data.success && data.token && data.user) {
-                this.saveSession(data.token, data.user);
-                return data;
-            }
-
-            throw new Error('Failed to register user account.');
+            const data = await this._postAuthWithWakeRetry(
+                '/api/auth/register',
+                {
+                    username: cleanUname,
+                    password,
+                    confirmPassword,
+                    name: cleanName,
+                    email: cleanEmail
+                },
+                'Failed to register user account.',
+                onStatusUpdate
+            );
+            this.saveSession(data.token, data.user);
+            return data;
         }
 
         async logout() {
@@ -1081,7 +1120,22 @@
     // Initialize once DOM is ready
     document.addEventListener('DOMContentLoaded', async () => {
         if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
-            navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister())).catch(() => {});
+            const hadController = Boolean(navigator.serviceWorker.controller);
+            try {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                if (regs && regs.length > 0) {
+                    await Promise.all(regs.map(r => r.unregister()));
+                    if (typeof caches !== 'undefined' && caches.keys) {
+                        const cacheNames = await caches.keys();
+                        await Promise.all(cacheNames.map(k => caches.delete(k)));
+                    }
+                    if (hadController && !sessionStorage.getItem('enh_sw_cleaned')) {
+                        sessionStorage.setItem('enh_sw_cleaned', '1');
+                        window.location.reload();
+                        return;
+                    }
+                }
+            } catch (e) {}
         }
         authService.updateHeaderUI();
         updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'syncing');

@@ -25,8 +25,9 @@ app.set('trust proxy', 1);
 // Security Headers
 app.use(helmet());
 
-// CORS Configuration (GitHub Pages + local development + explicit env allowlist)
+// CORS Configuration (Cloudflare Workers + GitHub Pages + local development + explicit env allowlist)
 const defaultAllowedOrigins = [
+    'https://notes.nmietworks.workers.dev',
     'https://todkarrohit.github.io',
     'http://localhost:3000',
     'http://localhost:5000',
@@ -39,7 +40,7 @@ const defaultAllowedOrigins = [
 ];
 const envOrigins = (process.env.CORS_ORIGIN || '')
     .split(',')
-    .map(o => o.trim())
+    .map(o => o.trim().replace(/\/+$/, ''))
     .filter(o => o && o !== '*');
 const allowedOrigins = new Set([...defaultAllowedOrigins, ...envOrigins]);
 

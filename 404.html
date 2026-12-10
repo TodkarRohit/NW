@@ -80,7 +80,8 @@
             var link = document.getElementById('homeRedirectLink');
             if (!link) return;
             var path = window.location.pathname || '';
-            link.href = path.indexOf('/NW/') === 0 ? '/NW/login/index.html' : '/login/index.html';
+            var isGitHubRepoBase = path === '/NW' || path.indexOf('/NW/') === 0;
+            link.href = isGitHubRepoBase ? '/NW/login/index.html' : '/login/index.html';
         })();
     </script>
 </body>

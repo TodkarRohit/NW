@@ -48,8 +48,19 @@ supabaseAdmin.from = (table) => {
             const row = Array.isArray(payload) ? payload[0] : payload;
             const created = { id: row.id || `user_${usersByKey.size + 1}`, ...row };
             if (table === 'users') usersByKey.set(created.username, created);
+            const resultObj = { data: [{ ...created }], error: null };
             return {
-                select() { return this; },
+                select() {
+                    return {
+                        then(resolve, reject) {
+                            return Promise.resolve(resultObj).then(resolve, reject);
+                        },
+                        async single() { return { data: { ...created }, error: null }; }
+                    };
+                },
+                then(resolve, reject) {
+                    return Promise.resolve(resultObj).then(resolve, reject);
+                },
                 async single() { return { data: { ...created }, error: null }; }
             };
         },
@@ -151,12 +162,33 @@ test('JWT tokens round-trip and reject tampered tokens', () => {
 });
 
 test('Security headers & CORS origin filtering', async () => {
-    const allowedRes = await fetch(`${baseUrl}/api/health`, {
+    const cfRes = await fetch(`${baseUrl}/api/health`, {
+        headers: { Origin: 'https://notes.nmietworks.workers.dev' }
+    });
+    assert.equal(cfRes.status, 200);
+    assert.equal(cfRes.headers.get('access-control-allow-origin'), 'https://notes.nmietworks.workers.dev');
+    assert.equal(cfRes.headers.get('access-control-allow-credentials'), 'true');
+    assert.notEqual(cfRes.headers.get('access-control-allow-origin'), '*');
+
+    const cfPreflight = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'OPTIONS',
+        headers: {
+            Origin: 'https://notes.nmietworks.workers.dev',
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'Content-Type'
+        }
+    });
+    assert.ok(cfPreflight.status === 200 || cfPreflight.status === 204);
+    assert.equal(cfPreflight.headers.get('access-control-allow-origin'), 'https://notes.nmietworks.workers.dev');
+    assert.equal(cfPreflight.headers.get('access-control-allow-credentials'), 'true');
+
+    const ghRes = await fetch(`${baseUrl}/api/health`, {
         headers: { Origin: 'https://todkarrohit.github.io' }
     });
-    assert.equal(allowedRes.status, 200);
-    assert.equal(allowedRes.headers.get('x-content-type-options'), 'nosniff');
-    assert.equal(allowedRes.headers.get('access-control-allow-origin'), 'https://todkarrohit.github.io');
+    assert.equal(ghRes.status, 200);
+    assert.equal(ghRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(ghRes.headers.get('access-control-allow-origin'), 'https://todkarrohit.github.io');
+    assert.equal(ghRes.headers.get('access-control-allow-credentials'), 'true');
 
     const blockedRes = await fetch(`${baseUrl}/api/health`, {
         headers: { Origin: 'https://evil-site.example' }
@@ -177,6 +209,23 @@ test('Auth validation & bcrypt login/register flows', async () => {
         })
     });
     assert.equal(badReg.status, 400);
+
+    const okReg = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            username: 'newuser_1',
+            email: 'newuser@example.com',
+            name: 'New User',
+            password: 'StrongPass123!',
+            confirmPassword: 'StrongPass123!'
+        })
+    });
+    assert.equal(okReg.status, 201);
+    const regJson = await okReg.json();
+    assert.equal(regJson.success, true);
+    assert.equal(regJson.user.is_admin, false);
+    assert.ok(regJson.token);
 
     const wrongLogin = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',
