@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { protect, requireAdmin } = require('../middleware/authMiddleware');
+const catalogStore = require('../utils/catalogStore');
 
 /**
  * @desc    Upsert subject (Save / Update subject)
@@ -15,17 +16,28 @@ router.post('/upsert', protect, requireAdmin, async (req, res, next) => {
             return res.status(400).json({ success: false, message: 'Invalid subject payload' });
         }
 
-        // 1. Sync global state app_data.json in Supabase Storage if state payload provided
+        // 1. Check conflict & sync global state app_data.json if state payload provided
+        let meta = null;
         if (req.body.exportData) {
-            const jsonBuffer = Buffer.from(JSON.stringify(req.body.exportData, null, 2), 'utf-8');
-            const { error: storageErr } = await supabaseAdmin.storage
-                .from('academic-files')
-                .upload('published_state/app_data.json', jsonBuffer, {
-                    contentType: 'application/json',
-                    upsert: true
+            const stateResult = await catalogStore.saveCatalogState({
+                data: req.body.exportData,
+                expectedVersion: req.body.expectedVersion,
+                forceOverwrite: Boolean(req.body.forceOverwrite)
+            });
+            if (stateResult.conflict) {
+                return res.status(409).json({
+                    success: false,
+                    code: 'VERSION_CONFLICT',
+                    message: `Catalog updated to v${stateResult.serverVersion} by another session. Reload latest changes first.`,
+                    serverVersion: stateResult.serverVersion,
+                    updatedAt: stateResult.updatedAt,
+                    latestData: stateResult.latestData
                 });
-            if (storageErr) {
-                console.warn('[SubjectRoutes] Warning publishing state to storage:', storageErr.message);
+            }
+            if (stateResult.error) {
+                console.warn('[SubjectRoutes] Warning publishing state to storage:', stateResult.error.message);
+            } else {
+                meta = { catalog_version: stateResult.catalog_version, updated_at: stateResult.updated_at };
             }
         }
 
@@ -41,9 +53,15 @@ router.post('/upsert', protect, requireAdmin, async (req, res, next) => {
             // Ignore if subjects table does not exist in DB schema
         }
 
+        if (!meta) {
+            meta = await catalogStore.bumpMetaVersion();
+        }
+
         res.status(200).json({
             success: true,
             message: 'Subject saved successfully through backend proxy.',
+            catalog_version: meta.catalog_version,
+            updated_at: meta.updated_at,
             data: dbData || subjectData
         });
     } catch (err) {
@@ -65,7 +83,30 @@ router.post('/delete', protect, requireAdmin, async (req, res, next) => {
             return res.status(400).json({ success: false, message: 'Subject ID required' });
         }
 
-        // 1. Delete from subjects table if exists
+        // 1. Check conflict & sync global state app_data.json if state payload provided
+        let meta = null;
+        if (req.body.exportData) {
+            const stateResult = await catalogStore.saveCatalogState({
+                data: req.body.exportData,
+                expectedVersion: req.body.expectedVersion,
+                forceOverwrite: Boolean(req.body.forceOverwrite)
+            });
+            if (stateResult.conflict) {
+                return res.status(409).json({
+                    success: false,
+                    code: 'VERSION_CONFLICT',
+                    message: `Catalog updated to v${stateResult.serverVersion} by another session. Reload latest changes first.`,
+                    serverVersion: stateResult.serverVersion,
+                    updatedAt: stateResult.updatedAt,
+                    latestData: stateResult.latestData
+                });
+            }
+            if (!stateResult.error) {
+                meta = { catalog_version: stateResult.catalog_version, updated_at: stateResult.updated_at };
+            }
+        }
+
+        // 2. Delete from subjects table if exists
         try {
             await supabaseAdmin
                 .from('subjects')
@@ -75,20 +116,15 @@ router.post('/delete', protect, requireAdmin, async (req, res, next) => {
             // Ignore if subjects table does not exist
         }
 
-        // 2. Sync global state app_data.json in Supabase Storage if state payload provided
-        if (req.body.exportData) {
-            const jsonBuffer = Buffer.from(JSON.stringify(req.body.exportData, null, 2), 'utf-8');
-            await supabaseAdmin.storage
-                .from('academic-files')
-                .upload('published_state/app_data.json', jsonBuffer, {
-                    contentType: 'application/json',
-                    upsert: true
-                });
+        if (!meta) {
+            meta = await catalogStore.bumpMetaVersion();
         }
 
         res.status(200).json({
             success: true,
             message: 'Subject deleted successfully through backend proxy.',
+            catalog_version: meta.catalog_version,
+            updated_at: meta.updated_at,
             id: targetId
         });
     } catch (err) {

@@ -460,6 +460,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                     else if (typeof window.showToast === 'function') window.showToast(errMsg, true);
                     throw new Error(errMsg);
                 }
+                const upsertJson = await res.json().catch(() => null);
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
+                    await window.supabaseRealtime.broadcastUpdate(upsertJson);
+                }
             } catch (dbErr) {
                 console.error('Database Insert Error:', dbErr);
                 const errMsg = dbErr.message || 'Failed to publish assignment to backend';
@@ -524,6 +528,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                     else if (typeof window.showToast === 'function') window.showToast(errMsg, true);
                     return;
                 }
+                const updJson = await res.json().catch(() => null);
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
+                    await window.supabaseRealtime.broadcastUpdate(updJson);
+                }
             } catch (dbErr) {
                 console.error('Database update solution error:', dbErr);
                 const errMsg = dbErr.message || 'Database update solution error';
@@ -569,6 +577,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (typeof showToast === 'function') showToast(errMsg, true);
                     else if (typeof window.showToast === 'function') window.showToast(errMsg, true);
                     return;
+                }
+                const delJson = await res.json().catch(() => null);
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
+                    await window.supabaseRealtime.broadcastUpdate(delJson);
                 }
             } catch (e) {
                 console.error('Database delete assignment error:', e);
@@ -1853,14 +1865,18 @@ async function initAssignmentsPage() {
         assignmentsListEl.innerHTML = loadingHTML;
     }
 
-    if (!isSubjectNotFound) {
+    const hasSyncedBefore = window.supabaseRealtime && typeof window.supabaseRealtime.hasSyncedCatalog === 'function'
+        ? window.supabaseRealtime.hasSyncedCatalog()
+        : false;
+
+    if (hasSyncedBefore && !isSubjectNotFound) {
         renderChapterNav();
         renderAssignments(searchInput ? searchInput.value : '');
     }
 
     if (window.supabaseRealtime && window.supabaseRealtime.pullLatest) {
         try {
-            await window.supabaseRealtime.pullLatest(true);
+            await window.supabaseRealtime.pullLatest(!hasSyncedBefore);
         } catch (e) {
             console.warn('Initial assignment storage pull:', e);
         }
@@ -1903,22 +1919,34 @@ window.addEventListener('auth_state_changed', () => {
     updateAdminUI();
 });
 
-window.addEventListener('academicStateRefreshed', () => {
+async function refreshAssignmentsFromCatalog() {
     if (typeof window.loadCustomSubjectsIntoData === 'function') {
         window.loadCustomSubjectsIntoData();
     }
-    fetchAssignments().then(() => {
-        renderChapterNav();
-        renderAssignments(searchInput ? searchInput.value : '');
-    });
+    const refreshed = resolveAssignmentSubject();
+    if (refreshed) {
+        isSubjectNotFound = false;
+        currentSubject = refreshed;
+        if (subjectTitleEl) subjectTitleEl.textContent = currentSubject.title;
+        if (subjectSubtitleEl) subjectSubtitleEl.textContent = currentSubject.subtitle;
+        if (typeof subjectsData !== 'undefined' && subjectsData[subjectKey] && subjectsData[subjectKey].chapters) {
+            subjectChapters = subjectsData[subjectKey].chapters;
+            if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
+        }
+        document.title = `${currentSubject.title} - Assignments | Engineering Notes Hub`;
+    }
+    await fetchAssignments();
+    renderChapterNav();
+    renderAssignments(searchInput ? searchInput.value : '');
+}
+
+window.addEventListener('academicStateRefreshed', () => {
+    refreshAssignmentsFromCatalog().catch(() => {});
 });
 
 if (window.supabaseRealtime) {
     window.supabaseRealtime.subscribe(() => {
-        fetchAssignments().then(() => {
-            renderChapterNav();
-            renderAssignments(searchInput ? searchInput.value : '');
-        });
+        refreshAssignmentsFromCatalog().catch(() => {});
     });
 }
 });

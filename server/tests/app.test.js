@@ -75,12 +75,20 @@ supabaseAdmin.from = (table) => {
     return query;
 };
 
+const storageBlobs = new Map();
 supabaseAdmin.storage = {
     from() {
         return {
-            async upload(path, _buf, opts) {
+            async upload(path, buf, opts) {
                 uploadedFiles.push({ path, opts });
+                storageBlobs.set(path, Buffer.from(buf));
                 return { data: { path }, error: null };
+            },
+            async download(pathWithQuery) {
+                const cleanPath = String(pathWithQuery || '').split('?')[0];
+                const buf = storageBlobs.get(cleanPath);
+                if (!buf) return { data: null, error: { message: 'Not found' } };
+                return { data: buf, error: null };
             },
             getPublicUrl(path) {
                 return { data: { publicUrl: `https://example.supabase.co/storage/v1/object/public/academic-files/${path}` } };
@@ -93,6 +101,7 @@ supabaseAdmin.storage = {
 };
 
 const { app } = require('../server');
+const catalogStore = require('../utils/catalogStore');
 const { generateToken, verifyToken } = require('../utils/tokenUtils');
 
 let server;
@@ -241,6 +250,87 @@ test('Upload route rejects non-PDF/spoofed files and accepts real PDF for admin'
         body: goodForm
     });
     assert.equal(goodRes.status, 200);
-    assert.equal(uploadedFiles.length, 1);
-    assert.equal(uploadedFiles[0].opts.upsert, false);
+    const pdfUploads = uploadedFiles.filter((f) => !f.path.startsWith('published_state/'));
+    assert.equal(pdfUploads.length, 1);
+    assert.equal(pdfUploads[0].opts.upsert, false);
+});
+
+test('Catalog versioning, no-store/ETag caching, and conflict protection (409)', async () => {
+    catalogStore.resetForTests();
+    storageBlobs.clear();
+    const adminToken = generateToken({ id: 'u_admin_1', username: 'admin1' });
+
+    // 1. Public GET /api/catalog/version works without login with no-store
+    const v0Res = await fetch(`${baseUrl}/api/catalog/version`);
+    assert.equal(v0Res.status, 200);
+    assert.match(v0Res.headers.get('cache-control') || '', /no-store/);
+    const v0Json = await v0Res.json();
+    assert.equal(v0Json.catalog_version, 0);
+
+    // 2. Admin publishes v1
+    const pub1 = await fetch(`${baseUrl}/api/assignments/publish-state`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`
+        },
+        body: JSON.stringify({
+            data: { modified_subjects_data: JSON.stringify({ dsa: { id: 'dsa', title: 'Data Structure' } }) }
+        })
+    });
+    assert.equal(pub1.status, 200);
+    const pub1Json = await pub1.json();
+    assert.equal(pub1Json.catalog_version, 1);
+    assert.ok(pub1Json.updated_at);
+
+    // 3. Public GET /api/catalog returns v1 and ETag supports 304
+    const cat1 = await fetch(`${baseUrl}/api/catalog`);
+    assert.equal(cat1.status, 200);
+    assert.equal(cat1.headers.get('etag'), '"v1"');
+    const cat1Json = await cat1.json();
+    assert.equal(cat1Json.catalog_version, 1);
+
+    const cat304 = await fetch(`${baseUrl}/api/catalog`, {
+        headers: { 'If-None-Match': '"v1"' }
+    });
+    assert.equal(cat304.status, 304);
+
+    // 4. Admin publishes v2 cleanly with expectedVersion: 1
+    const pub2 = await fetch(`${baseUrl}/api/assignments/publish-state`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`
+        },
+        body: JSON.stringify({
+            expectedVersion: 1,
+            data: { deleted_branches_list: '[]', modified_subjects_data: JSON.stringify({ dsa: { id: 'dsa', title: 'Data Structure' } }) }
+        })
+    });
+    assert.equal(pub2.status, 200);
+    const pub2Json = await pub2.json();
+    assert.equal(pub2Json.catalog_version, 2);
+
+    // 5. Stale admin publishing with expectedVersion: 1 gets 409 VERSION_CONFLICT without overwriting v2
+    const stalePub = await fetch(`${baseUrl}/api/assignments/publish-state`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`
+        },
+        body: JSON.stringify({
+            expectedVersion: 1,
+            data: { deleted_branches_list: '["CSE"]' }
+        })
+    });
+    assert.equal(stalePub.status, 409);
+    const staleJson = await stalePub.json();
+    assert.equal(staleJson.code, 'VERSION_CONFLICT');
+    assert.equal(staleJson.serverVersion, 2);
+
+    // Confirm v2 data stayed intact
+    const verifyCat = await fetch(`${baseUrl}/api/catalog`);
+    const verifyJson = await verifyCat.json();
+    assert.equal(verifyJson.catalog_version, 2);
+    assert.equal(verifyJson.data.deleted_branches_list, '[]');
 });

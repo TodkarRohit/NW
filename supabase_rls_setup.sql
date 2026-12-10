@@ -136,3 +136,42 @@ DROP POLICY IF EXISTS "Allow public deletes" ON storage.objects;
 CREATE POLICY "Public Access"
 ON storage.objects FOR SELECT
 USING (bucket_id = 'academic-files');
+
+-- ============================================================================
+-- 5. CATALOG_META TABLE & REALTIME PUBLICATION (Public SELECT, Admin-only writes)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.catalog_meta (
+    id text PRIMARY KEY,
+    catalog_version bigint NOT NULL DEFAULT 1,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO public.catalog_meta (id, catalog_version, updated_at)
+VALUES ('global', 1, now())
+ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE public.catalog_meta ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public Read Catalog Meta" ON public.catalog_meta;
+CREATE POLICY "Public Read Catalog Meta"
+ON public.catalog_meta FOR SELECT
+USING (true);
+
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.catalog_meta FROM anon, authenticated;
+
+-- Enable Postgres Changes Realtime on catalog tables if publication exists
+DO $$
+BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.subjects;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+DO $$
+BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.assignments;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+DO $$
+BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.catalog_meta;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;

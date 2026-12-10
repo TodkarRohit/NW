@@ -5,6 +5,7 @@ const router = express.Router();
 const multer = require('multer');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { protect, requireAdmin } = require('../middleware/authMiddleware');
+const catalogStore = require('../utils/catalogStore');
 
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp']);
 const ALLOWED_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
@@ -119,10 +120,14 @@ router.post('/upload', protect, requireAdmin, upload.single('file'), async (req,
             .from('academic-files')
             .getPublicUrl(storagePath);
 
+        const meta = await catalogStore.bumpMetaVersion();
+
         res.status(200).json({
             success: true,
             path: storagePath,
             publicUrl: urlData ? urlData.publicUrl : null,
+            catalog_version: meta.catalog_version,
+            updated_at: meta.updated_at,
             data
         });
     } catch (err) {
@@ -151,7 +156,14 @@ router.post('/delete-file', protect, requireAdmin, async (req, res, next) => {
             return res.status(500).json({ success: false, message: error.message });
         }
 
-        res.status(200).json({ success: true, data });
+        const meta = await catalogStore.bumpMetaVersion();
+
+        res.status(200).json({
+            success: true,
+            catalog_version: meta.catalog_version,
+            updated_at: meta.updated_at,
+            data
+        });
     } catch (err) {
         next(err);
     }
@@ -179,7 +191,14 @@ router.post('/upsert', protect, requireAdmin, async (req, res, next) => {
             return res.status(500).json({ success: false, message: error.message });
         }
 
-        res.status(200).json({ success: true, data });
+        const meta = await catalogStore.bumpMetaVersion();
+
+        res.status(200).json({
+            success: true,
+            catalog_version: meta.catalog_version,
+            updated_at: meta.updated_at,
+            data
+        });
     } catch (err) {
         next(err);
     }
@@ -207,7 +226,14 @@ router.post('/delete', protect, requireAdmin, async (req, res, next) => {
             return res.status(500).json({ success: false, message: error.message });
         }
 
-        res.status(200).json({ success: true, data });
+        const meta = await catalogStore.bumpMetaVersion();
+
+        res.status(200).json({
+            success: true,
+            catalog_version: meta.catalog_version,
+            updated_at: meta.updated_at,
+            data
+        });
     } catch (err) {
         next(err);
     }
@@ -220,22 +246,40 @@ router.post('/delete', protect, requireAdmin, async (req, res, next) => {
  */
 router.post('/publish-state', protect, requireAdmin, async (req, res, next) => {
     try {
-        const statePayload = req.body.data || req.body;
-        const jsonBuffer = Buffer.from(JSON.stringify(statePayload, null, 2), 'utf-8');
+        const statePayload = (req.body && req.body.data && typeof req.body.data === 'object')
+            ? req.body.data
+            : req.body;
+        const expectedVersion = req.body ? req.body.expectedVersion : undefined;
+        const forceOverwrite = Boolean(req.body && req.body.forceOverwrite);
 
-        const { data, error } = await supabaseAdmin.storage
-            .from('academic-files')
-            .upload('published_state/app_data.json', jsonBuffer, {
-                contentType: 'application/json',
-                upsert: true
+        const result = await catalogStore.saveCatalogState({
+            data: statePayload,
+            expectedVersion,
+            forceOverwrite
+        });
+
+        if (result.conflict) {
+            return res.status(409).json({
+                success: false,
+                code: 'VERSION_CONFLICT',
+                message: `Newer catalog changes (v${result.serverVersion}) were published by another session. Reload latest changes before publishing.`,
+                serverVersion: result.serverVersion,
+                updatedAt: result.updatedAt,
+                latestData: result.latestData
             });
-
-        if (error) {
-            console.error('[AssignmentRoutes] Publish state error:', error);
-            return res.status(500).json({ success: false, message: error.message });
         }
 
-        res.status(200).json({ success: true, data });
+        if (result.error) {
+            console.error('[AssignmentRoutes] Publish state error:', result.error);
+            return res.status(500).json({ success: false, message: result.error.message });
+        }
+
+        res.status(200).json({
+            success: true,
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at,
+            data: result.data
+        });
     } catch (err) {
         next(err);
     }

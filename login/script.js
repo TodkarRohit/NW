@@ -240,7 +240,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             } catch (err) {}
 
             if (this.getActiveBranch() === bCode) {
-                localStorage.setItem('user_branch', 'CE');
+                localStorage.setItem('user_branch', 'ALL');
             }
 
             showToast(`Branch "${bName}" deleted.`);
@@ -251,14 +251,33 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         async saveBranch(code, name, editCode) {
             if (!requireAdmin('save branch')) return;
+            const upperCode = String(code || '').trim().toUpperCase();
             if (!editCode) {
-                let customBranches = [];
                 try {
-                    customBranches = JSON.parse(localStorage.getItem('custom_branches_list')) || [];
+                    const deletedBranches = (JSON.parse(localStorage.getItem('deleted_branches_list')) || [])
+                        .filter(b => String(b).toUpperCase() !== upperCode);
+                    localStorage.setItem('deleted_branches_list', JSON.stringify(deletedBranches));
                 } catch (err) {}
 
-                customBranches.push({ code, name });
-                localStorage.setItem('custom_branches_list', JSON.stringify(customBranches));
+                const isDefaultBranch = typeof window.defaultBranchesList !== 'undefined' &&
+                    window.defaultBranchesList.some(b => b.code === upperCode);
+
+                if (isDefaultBranch) {
+                    try {
+                        const modifiedBranches = JSON.parse(localStorage.getItem('modified_branches_data')) || {};
+                        modifiedBranches[upperCode] = { name };
+                        localStorage.setItem('modified_branches_data', JSON.stringify(modifiedBranches));
+                    } catch (err) {}
+                } else {
+                    let customBranches = [];
+                    try {
+                        customBranches = (JSON.parse(localStorage.getItem('custom_branches_list')) || [])
+                            .filter(b => b && String(b.code).toUpperCase() !== upperCode);
+                    } catch (err) {}
+
+                    customBranches.push({ code: upperCode, name });
+                    localStorage.setItem('custom_branches_list', JSON.stringify(customBranches));
+                }
             } else {
                 let modifiedBranches = {};
                 try {
@@ -559,6 +578,9 @@ class SubjectCard {
                 }
             }
 
+            const expectedVersion = (window.supabaseRealtime && typeof window.supabaseRealtime.getCatalogVersion === 'function')
+                ? window.supabaseRealtime.getCatalogVersion()
+                : 0;
             const res = await fetch(apiUrl, {
                 method: 'POST',
                 headers: {
@@ -567,11 +589,28 @@ class SubjectCard {
                 },
                 body: JSON.stringify({
                     subject: subjObj,
-                    exportData: exportData
+                    exportData: exportData,
+                    expectedVersion: expectedVersion > 0 ? expectedVersion : undefined
                 })
             });
 
-            if (!res.ok) {
+            if (res.status === 409) {
+                const conflictJson = await res.json().catch(() => ({}));
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.handleVersionConflict === 'function') {
+                    await window.supabaseRealtime.handleVersionConflict(conflictJson);
+                }
+                return;
+            }
+
+            if (res.ok) {
+                const resJson = await res.json().catch(() => null);
+                if (resJson && resJson.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
+                    await window.supabaseRealtime.broadcastUpdate(resJson);
+                    localStorage.setItem('hasUnpublishedChanges', 'false');
+                    if (typeof window.updateUnpublishedBanner === 'function') window.updateUnpublishedBanner();
+                    return;
+                }
+            } else {
                 const errJson = await res.json().catch(() => ({ message: 'Backend upsert failed' }));
                 console.warn('[SubjectCard] Backend upsert call failed:', errJson.message);
             }
@@ -706,6 +745,9 @@ class SubjectCard {
                 }
             }
 
+            const expectedVersion = (window.supabaseRealtime && typeof window.supabaseRealtime.getCatalogVersion === 'function')
+                ? window.supabaseRealtime.getCatalogVersion()
+                : 0;
             const res = await fetch(apiUrl, {
                 method: 'POST',
                 headers: {
@@ -714,10 +756,28 @@ class SubjectCard {
                 },
                 body: JSON.stringify({
                     id: sId,
-                    exportData: exportData
+                    exportData: exportData,
+                    expectedVersion: expectedVersion > 0 ? expectedVersion : undefined
                 })
             });
-            if (!res.ok) {
+
+            if (res.status === 409) {
+                const conflictJson = await res.json().catch(() => ({}));
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.handleVersionConflict === 'function') {
+                    await window.supabaseRealtime.handleVersionConflict(conflictJson);
+                }
+                return;
+            }
+
+            if (res.ok) {
+                const resJson = await res.json().catch(() => null);
+                if (resJson && resJson.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
+                    await window.supabaseRealtime.broadcastUpdate(resJson);
+                    localStorage.setItem('hasUnpublishedChanges', 'false');
+                    if (typeof window.updateUnpublishedBanner === 'function') window.updateUnpublishedBanner();
+                    return;
+                }
+            } else {
                 const errJson = await res.json().catch(() => ({ message: 'Backend delete failed' }));
                 console.warn('[SubjectCard] Backend delete notice:', errJson.message);
             }
@@ -1327,26 +1387,37 @@ window.SubjectCard = SubjectCard;
         renderSubjectsGrid(searchInput ? searchInput.value : '');
     });
 
-    // Initial Load & Cloud Sync (Instant local render + background cloud sync)
+    // Initial Load & Cloud Sync (Skeleton on first load, instant last-synced render on repeat visits)
     async function init() {
         checkAdminState();
-        renderBranchesSidebar();
+
+        const hasSyncedBefore = window.supabaseRealtime && typeof window.supabaseRealtime.hasSyncedCatalog === 'function'
+            ? window.supabaseRealtime.hasSyncedCatalog()
+            : false;
 
         const subjectsGridEl = document.getElementById('subjectsContainer') || document.getElementById('subjectsGrid');
-        const loadingHTML = (window.LoadingContentManager && typeof window.LoadingContentManager.getLoadingSpinnerHTML === 'function')
-            ? window.LoadingContentManager.getLoadingSpinnerHTML('Loading latest data from Supabase...')
-            : '<div style="grid-column: 1 / -1; text-align: center; padding: 40px; color: #64748b;"><i class="fa-solid fa-spinner fa-spin fa-2x"></i><p style="margin-top: 10px;">Loading latest data from Supabase...</p></div>';
 
-        if (subjectsGridEl) {
-            subjectsGridEl.innerHTML = `<div style="grid-column: 1 / -1;">${loadingHTML}</div>`;
+        if (hasSyncedBefore) {
+            // Returning visitor: show last-synced catalog immediately without wrong static flash
+            renderBranchesSidebar();
+            renderSubjectsGrid(searchInput ? searchInput.value : '');
+        } else {
+            // Fresh device / cleared storage: show clean skeleton until authoritative server catalog loads
+            if (homeBranchList) {
+                homeBranchList.innerHTML = Array(5).fill('<li class="sidebar-skeleton-item" aria-hidden="true"></li>').join('');
+            }
+            const loadingHTML = (window.LoadingContentManager && typeof window.LoadingContentManager.getLoadingSpinnerHTML === 'function')
+                ? window.LoadingContentManager.getLoadingSpinnerHTML('Syncing latest catalog...')
+                : '<div style="grid-column: 1 / -1; text-align: center; padding: 40px; color: #64748b;"><i class="fa-solid fa-spinner fa-spin fa-2x"></i><p style="margin-top: 10px;">Syncing latest catalog...</p></div>';
+            if (subjectsGridEl) {
+                subjectsGridEl.style.display = 'grid';
+                subjectsGridEl.innerHTML = `<div style="grid-column: 1 / -1;">${loadingHTML}</div>`;
+            }
         }
-
-        // Render cached local subjects immediately if present
-        renderSubjectsGrid(searchInput ? searchInput.value : '');
 
         if (window.supabaseRealtime && window.supabaseRealtime.pullLatest) {
             try {
-                await window.supabaseRealtime.pullLatest(true);
+                await window.supabaseRealtime.pullLatest(!hasSyncedBefore);
             } catch (e) {
                 console.warn('Initial cloud pull error:', e);
             }

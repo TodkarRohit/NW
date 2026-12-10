@@ -15,6 +15,7 @@ const helmet = require('helmet');
 const authRoutes = require('./routes/authRoutes');
 const assignmentRoutes = require('./routes/assignmentRoutes');
 const subjectRoutes = require('./routes/subjectRoutes');
+const catalogRoutes = require('./routes/catalogRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 
 // Initialize Express App
@@ -52,7 +53,7 @@ const corsOptions = {
         return callback(null, false);
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Cache-Control', 'Pragma', 'If-None-Match'],
     credentials: true
 };
 app.use(cors(corsOptions));
@@ -74,6 +75,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/assignments', assignmentRoutes);
 app.use('/api/subjects', subjectRoutes);
+app.use('/api/catalog', catalogRoutes);
 
 // Catch 404 and forward to Centralized Error Handler
 app.use(notFoundHandler);

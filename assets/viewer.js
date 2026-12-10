@@ -358,6 +358,14 @@ document.addEventListener('DOMContentLoaded', () => {
             folderPath = `notes/${subjectKey}/${itemId}`;
         }
 
+        const sKeyCheck = getStorageKey(index, targetView);
+        try {
+            const deletedKeys = JSON.parse(localStorage.getItem('deleted_keys_global') || '[]');
+            if (Array.isArray(deletedKeys) && deletedKeys.includes(sKeyCheck)) {
+                return null;
+            }
+        } catch (e) {}
+
         const client = window.supabaseClient || (typeof getSupabaseClient === 'function' ? getSupabaseClient() : null);
         if (!client) return null;
 
@@ -367,7 +375,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 .list(folderPath, { limit: 10, sortBy: { column: 'created_at', order: 'desc' } });
 
             if (!listErr && fileList && fileList.length > 0) {
-                const file = fileList.find(f => f && f.name && !f.name.startsWith('.'));
+                const file = fileList.find(f =>
+                    f && f.id && f.name && !f.name.startsWith('.') &&
+                    /\.(pdf|png|jpe?g|webp)$/i.test(f.name)
+                );
                 if (file) {
                     const fullPath = `${folderPath}/${file.name}`;
                     const { data: urlData } = client.storage.from('academic-files').getPublicUrl(fullPath);
@@ -838,9 +849,11 @@ document.addEventListener('DOMContentLoaded', () => {
                         localStorage.setItem('deleted_keys_global', JSON.stringify(deletedKeys));
 
                         // 3. Delete physical binary file from Supabase Storage
-                        if (docData && docData.data && docData.data.includes('academic-files/')) {
+                        if (docData && docData.data && (docData.data.includes('academic-files/') || docData.data.includes('/mock-storage/'))) {
                             try {
-                                const relativePath = docData.data.split('academic-files/')[1];
+                                const relativePath = docData.data.includes('academic-files/')
+                                    ? docData.data.split('academic-files/')[1]
+                                    : docData.data.split('/mock-storage/')[1];
                                 if (relativePath) {
                                     const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
                                     const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/delete-file') : '/api/assignments/delete-file';
@@ -852,7 +865,12 @@ document.addEventListener('DOMContentLoaded', () => {
                                         },
                                         body: JSON.stringify({ path: relativePath })
                                     });
-                                    if (!res.ok) {
+                                    if (res.ok) {
+                                        const delJson = await res.json().catch(() => null);
+                                        if (delJson && delJson.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
+                                            window.supabaseRealtime.setVersionMeta(delJson.catalog_version, delJson.updated_at);
+                                        }
+                                    } else {
                                         console.warn('Backend storage delete returned HTTP', res.status);
                                     }
                                 }
@@ -1153,6 +1171,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const uploadResData = await uploadRes.json();
+                if (uploadResData && uploadResData.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
+                    window.supabaseRealtime.setVersionMeta(uploadResData.catalog_version, uploadResData.updated_at);
+                }
                 const publicUrl = uploadResData.publicUrl || (window.supabaseClient ? window.supabaseClient.storage.from('academic-files').getPublicUrl(fileName).data.publicUrl : '');
 
                 const docData = {
@@ -1165,6 +1186,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const storageKey = getStorageKey(targetIndex, selectedDocType);
                 localStorage.setItem(storageKey, JSON.stringify(docData));
+                try {
+                    const dk = (JSON.parse(localStorage.getItem('deleted_keys_global') || '[]'))
+                        .filter(k => k !== storageKey);
+                    localStorage.setItem('deleted_keys_global', JSON.stringify(dk));
+                } catch (e) {}
                 closeQbUploadModal();
 
                 activeIndex = targetIndex;
@@ -1239,6 +1265,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             const uploadResData = await uploadRes.json();
+            if (uploadResData && uploadResData.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
+                window.supabaseRealtime.setVersionMeta(uploadResData.catalog_version, uploadResData.updated_at);
+            }
             const publicUrl = uploadResData.publicUrl || (window.supabaseClient ? window.supabaseClient.storage.from('academic-files').getPublicUrl(fileName).data.publicUrl : '');
 
             const docData = {
@@ -1252,6 +1281,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const storageKey = getStorageKey(activeIndex, isQB ? currentQBView : null);
             localStorage.setItem(storageKey, JSON.stringify(docData));
+            try {
+                const dk = (JSON.parse(localStorage.getItem('deleted_keys_global') || '[]'))
+                    .filter(k => k !== storageKey);
+                localStorage.setItem('deleted_keys_global', JSON.stringify(dk));
+            } catch (e) {}
             renderItemList(chapterSearchInput.value);
             loadItemContent(activeIndex);
             showToast(`File "${file.name}" categorized as ${catLabel} & uploaded!`);
@@ -1730,47 +1764,6 @@ document.addEventListener('DOMContentLoaded', () => {
         loadItemContent(initialIndex);
     }
 
-    async function syncCloudState() {
-        if (!window.supabaseClient) return;
-        const fileNames = [
-            `published_state/${subjectKey}_${resourceType}_state.json`,
-            `published_state/app_data.json`
-        ];
-
-        let updated = false;
-        for (const fileName of fileNames) {
-            try {
-                const { data: urlData } = window.supabaseClient.storage.from('academic-files').getPublicUrl(fileName);
-                const res = await fetch(urlData.publicUrl + '?t=' + Date.now());
-                if (res.ok) {
-                    const publishedData = await res.json();
-
-                    let cloudDeleted = [];
-                    try { cloudDeleted = JSON.parse(publishedData['deleted_keys_global'] || '[]'); } catch (e) { }
-                    let localDeleted = [];
-                    try { localDeleted = JSON.parse(localStorage.getItem('deleted_keys_global') || '[]'); } catch (e) { }
-                    const mergedDeleted = Array.from(new Set([...cloudDeleted, ...localDeleted]));
-                    localStorage.setItem('deleted_keys_global', JSON.stringify(mergedDeleted));
-
-                    mergedDeleted.forEach(delKey => {
-                        localStorage.removeItem(delKey);
-                    });
-
-                    for (const key in publishedData) {
-                        if (!mergedDeleted.includes(key)) {
-                            localStorage.setItem(key, publishedData[key]);
-                        }
-                    }
-                    updated = true;
-                }
-            } catch (e) { }
-        }
-
-        if (updated) {
-            refreshDataAndUI();
-        }
-    }
-
     let activePdfMode = 'normal';
 
     function setPdfViewMode(mode) {
@@ -1930,11 +1923,17 @@ document.addEventListener('DOMContentLoaded', () => {
             itemListEl.innerHTML = loadingHTML;
         }
 
-        refreshDataAndUI();
+        const hasSyncedBefore = window.supabaseRealtime && typeof window.supabaseRealtime.hasSyncedCatalog === 'function'
+            ? window.supabaseRealtime.hasSyncedCatalog()
+            : false;
+
+        if (hasSyncedBefore) {
+            refreshDataAndUI();
+        }
 
         if (window.supabaseRealtime && window.supabaseRealtime.pullLatest) {
             try {
-                await window.supabaseRealtime.pullLatest(true);
+                await window.supabaseRealtime.pullLatest(!hasSyncedBefore);
             } catch (e) {
                 console.warn('Initial cloud pull:', e);
             }

@@ -372,13 +372,97 @@
     };
 
     // ---------------------------------------------------------
-    // Supabase Realtime Synchronization Service
-    // Handles real-time folder/file additions, updates, deletions
+    // Supabase Realtime & Fast Catalog Synchronization Service
+    // Handles instant Broadcast, Postgres Changes, polling, focus/online refetch & conflict protection
     // ---------------------------------------------------------
     let realtimeChannel = null;
     const registeredRealtimeCallbacks = [];
     const myClientId = 'client_' + Math.random().toString(36).substring(2, 9);
     window.clientId = myClientId;
+
+    const CATALOG_VER_KEY = 'enh_catalog_version';
+    const CATALOG_TIME_KEY = 'enh_catalog_updated_at';
+    const CATALOG_SYNCED_KEY = 'enh_has_synced_catalog';
+    const POLL_INTERVAL_MS = 8000;
+
+    let pollingTimerId = null;
+    let checkInFlight = null;
+    let pullInFlight = null;
+    let lastCheckAt = 0;
+    let currentSyncState = navigator.onLine === false ? 'offline' : 'syncing';
+    let lastKnownStateSig = '';
+
+    function getCatalogVersion() {
+        const val = parseInt(localStorage.getItem(CATALOG_VER_KEY) || '0', 10);
+        return Number.isFinite(val) && val > 0 ? val : 0;
+    }
+
+    function setVersionMeta(version, updatedAt) {
+        const ver = parseInt(version, 10);
+        if (Number.isFinite(ver) && ver > 0) {
+            localStorage.setItem(CATALOG_VER_KEY, String(ver));
+        }
+        if (updatedAt) {
+            localStorage.setItem(CATALOG_TIME_KEY, String(updatedAt));
+        }
+        localStorage.setItem(CATALOG_SYNCED_KEY, 'true');
+    }
+
+    function hasSyncedCatalog() {
+        return localStorage.getItem(CATALOG_SYNCED_KEY) === 'true';
+    }
+
+    function formatShortTime(isoOrMs) {
+        try {
+            const d = isoOrMs ? new Date(isoOrMs) : new Date();
+            if (isNaN(d.getTime())) return '';
+            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } catch {
+            return '';
+        }
+    }
+
+    function ensureSyncPillElement() {
+        let pill = document.getElementById('catalogSyncStatus');
+        if (pill) return pill;
+        const rightActions = document.querySelector('.header-right-actions');
+        if (!rightActions) return null;
+        pill = document.createElement('span');
+        pill.id = 'catalogSyncStatus';
+        pill.className = 'catalog-sync-pill syncing';
+        pill.setAttribute('aria-live', 'polite');
+        rightActions.insertBefore(pill, rightActions.firstChild);
+        return pill;
+    }
+
+    function updateSyncStatusUI(state, detailText = '') {
+        currentSyncState = state;
+        const pill = ensureSyncPillElement();
+        if (!pill) return;
+
+        const ver = getCatalogVersion();
+        const savedAt = localStorage.getItem(CATALOG_TIME_KEY);
+        const timeStr = formatShortTime(savedAt || Date.now());
+        pill.classList.remove('syncing', 'synced', 'offline', 'error');
+
+        if (state === 'syncing') {
+            pill.classList.add('syncing');
+            pill.innerHTML = '<i class="fa-solid fa-rotate fa-spin" aria-hidden="true"></i> <span>Syncing...</span>';
+            pill.title = 'Checking for latest catalog updates...';
+        } else if (state === 'offline') {
+            pill.classList.add('offline');
+            pill.innerHTML = '<i class="fa-solid fa-wifi" aria-hidden="true"></i> <span>Offline • Cached</span>';
+            pill.title = savedAt ? `Offline — showing last synced catalog (${timeStr})` : 'Offline — showing cached data';
+        } else if (state === 'error') {
+            pill.classList.add('error');
+            pill.innerHTML = '<i class="fa-solid fa-cloud-exclamation" aria-hidden="true"></i> <span>Sync paused</span>';
+            pill.title = detailText || 'Unable to reach server; showing cached data.';
+        } else {
+            pill.classList.add('synced');
+            pill.innerHTML = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> <span>Synced • ${escapeHTML(timeStr || 'Now')}</span>`;
+            pill.title = `Catalog v${ver || 1}${savedAt ? ` • Updated ${formatShortTime(savedAt)}` : ''}`;
+        }
+    }
 
     // Unpublished changes banner/indicator helper
     function updateUnpublishedBanner() {
@@ -413,199 +497,349 @@
         updateUnpublishedBanner();
     };
 
-    async function pullLatestStateFromSupabase(force = false) {
-        const isAdminUser = typeof checkIsAdmin === 'function' ? checkIsAdmin() : false;
+    function applyPublishedCatalogPayload(publishedData, serverVersion, serverUpdatedAt) {
+        if (!publishedData || typeof publishedData !== 'object') return false;
 
-        // Non-admin devices cannot publish; clear stale flag and always pull fresh central data
-        if (!isAdminUser) {
-            localStorage.setItem('hasUnpublishedChanges', 'false');
-            updateUnpublishedBanner();
-        } else if (!force && localStorage.getItem('hasUnpublishedChanges') === 'true') {
-            return false;
+        window.lastCloudSyncTime = Date.now();
+        const syncPrefixes = [
+            'doc_upload_',
+            'custom_items_',
+            'modified_items_',
+            'modified_units_',
+            'deleted_units_',
+            'custom_assignments_',
+            'deleted_keys_',
+            'custom_subjects_',
+            'modified_subjects_',
+            'deleted_subjects_',
+            'custom_branches_',
+            'modified_branches_',
+            'deleted_branches_'
+        ];
+
+        // 1. Purge existing local sync keys so server snapshot is authoritative
+        const allKeys = Object.keys(localStorage);
+        allKeys.forEach(k => {
+            if (syncPrefixes.some(p => k.startsWith(p))) {
+                localStorage.removeItem(k);
+            }
+        });
+
+        // 2. Apply authoritative server keys
+        for (const key in publishedData) {
+            if (syncPrefixes.some(p => key.startsWith(p))) {
+                if (publishedData[key] !== null && publishedData[key] !== undefined) {
+                    localStorage.setItem(key, publishedData[key]);
+                }
+            }
         }
 
-        const client = window.supabaseClient || getSupabaseClient();
-        if (!client) return false;
+        // 3. Authoritative deleted_subjects_list & deleted_keys_global
+        let cloudDeletedSubjects = [];
         try {
-            let publishedData = null;
+            cloudDeletedSubjects = JSON.parse(publishedData['deleted_subjects_list'] || '[]');
+        } catch (e) {}
 
-            // 1. Primary Cache-Busted Fetch via Public CDN URL
-            const fetchViaPublicUrl = async () => {
+        localStorage.setItem('deleted_subjects_list', JSON.stringify(cloudDeletedSubjects));
+        sessionStorage.setItem('deleted_subjects_list', JSON.stringify(cloudDeletedSubjects));
+        localStorage.setItem('enh_permanent_deleted_subjects', JSON.stringify(cloudDeletedSubjects));
+
+        let cloudDeletedKeys = [];
+        try {
+            cloudDeletedKeys = JSON.parse(publishedData['deleted_keys_global'] || '[]');
+        } catch (e) {}
+        cloudDeletedKeys.forEach(delKey => localStorage.removeItem(delKey));
+
+        // 4. Record authoritative version & timestamps
+        const resolvedVer = Number(serverVersion || publishedData.__catalog_version || getCatalogVersion() || 1);
+        const resolvedUpdated = serverUpdatedAt || publishedData.__updated_at || new Date().toISOString();
+        setVersionMeta(resolvedVer, resolvedUpdated);
+
+        localStorage.setItem('hasUnpublishedChanges', 'false');
+        updateUnpublishedBanner();
+
+        if (typeof window.loadCustomSubjectsIntoData === 'function') {
+            window.loadCustomSubjectsIntoData();
+        }
+
+        updateSyncStatusUI('synced');
+
+        try {
+            window.dispatchEvent(new CustomEvent('academicStateRefreshed', {
+                detail: { catalog_version: resolvedVer, updated_at: resolvedUpdated }
+            }));
+        } catch (e) {}
+
+        registeredRealtimeCallbacks.forEach(cb => {
+            try { cb(); } catch (e) {}
+        });
+
+        return true;
+    }
+
+    async function pullLatestStateFromSupabase(force = false) {
+        if (navigator.onLine === false) {
+            updateSyncStatusUI('offline');
+            return false;
+        }
+        if (pullInFlight) return pullInFlight;
+
+        pullInFlight = (async () => {
+            const isAdminUser = typeof checkIsAdmin === 'function' ? checkIsAdmin() : false;
+
+            if (!isAdminUser) {
+                localStorage.setItem('hasUnpublishedChanges', 'false');
+                updateUnpublishedBanner();
+            } else if (!force && localStorage.getItem('hasUnpublishedChanges') === 'true') {
+                return false;
+            }
+
+            updateSyncStatusUI('syncing');
+
+            const localVer = getCatalogVersion();
+            let publishedData = null;
+            let resolvedVer = localVer;
+            let resolvedUpdatedAt = null;
+            let reachedSource = false;
+
+            // 1. Primary authoritative backend API (no-store + ?sinceVersion=)
+            try {
+                const apiUrl = getApiUrl(`/api/catalog?sinceVersion=${force ? 0 : localVer}&v=${localVer || 0}&t=${Date.now()}`);
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 4500);
+                const res = await fetch(apiUrl, {
+                    method: 'GET',
+                    cache: 'no-store',
+                    signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+
+                if (res.status === 304) {
+                    reachedSource = true;
+                    localStorage.setItem(CATALOG_SYNCED_KEY, 'true');
+                    updateSyncStatusUI('synced');
+                    return false;
+                }
+                if (res.ok) {
+                    reachedSource = true;
+                    const json = await res.json();
+                    if (json && json.unchanged) {
+                        setVersionMeta(json.catalog_version || localVer, json.updated_at);
+                        updateSyncStatusUI('synced');
+                        return false;
+                    }
+                    if (json && json.data && typeof json.data === 'object' && Object.keys(json.data).length > 0) {
+                        publishedData = json.data;
+                        resolvedVer = json.catalog_version || json.data.__catalog_version || localVer || 1;
+                        resolvedUpdatedAt = json.updated_at || json.data.__updated_at;
+                    }
+                }
+            } catch (apiErr) {
+                // Backend might be sleeping or offline; fall back cleanly to Supabase direct read
+            }
+
+            // 2. Fallback to Supabase Storage (cache-busted public CDN + Storage API download)
+            if (!publishedData) {
+                const client = window.supabaseClient || getSupabaseClient();
+                if (client) {
+                    const fetchViaPublicUrl = async () => {
+                        try {
+                            const { data: urlData } = client.storage
+                                .from('academic-files')
+                                .getPublicUrl('published_state/app_data.json');
+                            if (urlData && urlData.publicUrl) {
+                                const controller = new AbortController();
+                                const timeoutId = setTimeout(() => controller.abort(), 3500);
+                                const res = await fetch(`${urlData.publicUrl}?v=${localVer || 0}&t=${Date.now()}`, {
+                                    cache: 'no-store',
+                                    signal: controller.signal
+                                });
+                                clearTimeout(timeoutId);
+                                if (res.ok) return await res.json();
+                            }
+                        } catch (e) {}
+                        return null;
+                    };
+
+                    const fetchViaStorageApi = async () => {
+                        try {
+                            const { data: blobData, error: downloadErr } = await client.storage
+                                .from('academic-files')
+                                .download(`published_state/app_data.json?t=${Date.now()}`);
+                            if (!downloadErr && blobData) {
+                                const text = await blobData.text();
+                                return JSON.parse(text);
+                            }
+                        } catch (e) {}
+                        return null;
+                    };
+
+                    try {
+                        const results = await Promise.allSettled([fetchViaPublicUrl(), fetchViaStorageApi()]);
+                        for (const r of results) {
+                            if (r.status === 'fulfilled' && r.value && typeof r.value === 'object') {
+                                reachedSource = true;
+                                publishedData = r.value;
+                                resolvedVer = r.value.__catalog_version || localVer || 1;
+                                resolvedUpdatedAt = r.value.__updated_at || null;
+                                break;
+                            }
+                        }
+                    } catch (e) {}
+                }
+            }
+
+            if (publishedData) {
+                return applyPublishedCatalogPayload(publishedData, resolvedVer, resolvedUpdatedAt);
+            }
+
+            if (reachedSource) {
+                localStorage.setItem(CATALOG_SYNCED_KEY, 'true');
+                updateSyncStatusUI('synced');
+            } else {
+                updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error');
+            }
+            return false;
+        })();
+
+        try {
+            return await pullInFlight;
+        } finally {
+            pullInFlight = null;
+        }
+    }
+
+    async function checkForCatalogUpdates(force = false) {
+        if (navigator.onLine === false) {
+            updateSyncStatusUI('offline');
+            return false;
+        }
+        const now = Date.now();
+        if (!force && now - lastCheckAt < 1500) return false;
+        if (checkInFlight) return checkInFlight;
+
+        lastCheckAt = now;
+        const localVer = getCatalogVersion();
+        const isAdminUnpublished = (typeof checkIsAdmin === 'function' && checkIsAdmin()) && localStorage.getItem('hasUnpublishedChanges') === 'true';
+
+        checkInFlight = (async () => {
+            try {
+                // 1. Lightweight /api/catalog/version check (no-store + ?t=)
+                const apiUrl = getApiUrl(`/api/catalog/version?v=${localVer}&t=${Date.now()}`);
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 3500);
+                const res = await fetch(apiUrl, {
+                    method: 'GET',
+                    cache: 'no-store',
+                    signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+
+                if (res.ok) {
+                    const meta = await res.json();
+                    const serverVer = Number(meta && meta.catalog_version ? meta.catalog_version : 0);
+                    if (serverVer > 0 && serverVer > localVer) {
+                        if (isAdminUnpublished) {
+                            updateSyncStatusUI('error', `Newer catalog v${serverVer} available on server`);
+                            return false;
+                        }
+                        return await pullLatestStateFromSupabase(true);
+                    }
+                    if (!hasSyncedCatalog()) {
+                        return await pullLatestStateFromSupabase(true);
+                    }
+                    if (meta && meta.updated_at) {
+                        setVersionMeta(serverVer || localVer, meta.updated_at);
+                    }
+                    updateSyncStatusUI('synced');
+                    return false;
+                }
+            } catch (e) {}
+
+            // 2. Fallback: check Supabase storage app_data.json HEAD ETag / Last-Modified
+            const client = window.supabaseClient || getSupabaseClient();
+            if (client) {
                 try {
                     const { data: urlData } = client.storage
                         .from('academic-files')
                         .getPublicUrl('published_state/app_data.json');
                     if (urlData && urlData.publicUrl) {
-                        const controller = new AbortController();
-                        const timeoutId = setTimeout(() => controller.abort(), 3500);
-                        const res = await fetch(urlData.publicUrl + '?t=' + Date.now(), {
-                            cache: 'no-store',
-                            headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' },
-                            signal: controller.signal
-                        });
-                        clearTimeout(timeoutId);
+                        const res = await fetch(`${urlData.publicUrl}?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store' });
                         if (res.ok) {
-                            return await res.json();
+                            const sig = res.headers.get('etag') || res.headers.get('last-modified') || '';
+                            if (sig && sig !== lastKnownStateSig) {
+                                lastKnownStateSig = sig;
+                                if (!isAdminUnpublished) {
+                                    return await pullLatestStateFromSupabase(true);
+                                }
+                            }
+                            updateSyncStatusUI('synced');
+                            return false;
                         }
                     }
                 } catch (e) {}
-                return null;
-            };
-
-            // 2. Secondary Cache-Busted Fetch via Storage API Download
-            const fetchViaStorageApi = async () => {
-                try {
-                    const { data: blobData, error: downloadErr } = await client.storage
-                        .from('academic-files')
-                        .download(`published_state/app_data.json?t=${Date.now()}`);
-                    if (!downloadErr && blobData) {
-                        const text = await blobData.text();
-                        return JSON.parse(text);
-                    }
-                } catch (e) {}
-                return null;
-            };
-
-            try {
-                const results = await Promise.allSettled([
-                    fetchViaPublicUrl(),
-                    fetchViaStorageApi()
-                ]);
-                for (const res of results) {
-                    if (res.status === 'fulfilled' && res.value && typeof res.value === 'object') {
-                        publishedData = res.value;
-                        break;
-                    }
-                }
-            } catch (e) {}
-
-            // Fallback to Supabase DB Table (public.assignments) if storage files fail
-            if (!publishedData) {
-                try {
-                    const { data: dbRows } = await client
-                        .from('assignments')
-                        .select('question_data_url')
-                        .eq('id', '__published_state__');
-
-                    if (dbRows && dbRows.length > 0 && dbRows[0].question_data_url) {
-                        publishedData = JSON.parse(dbRows[0].question_data_url);
-                    }
-                } catch (dbErr) {
-                    console.warn('DB table state pull fallback:', dbErr);
-                }
             }
 
-            if (publishedData && typeof publishedData === 'object') {
-                window.lastCloudSyncTime = Date.now();
-
-                const syncPrefixes = [
-                    'doc_upload_',
-                    'custom_items_',
-                    'modified_items_',
-                    'modified_units_',
-                    'deleted_units_',
-                    'custom_assignments_',
-                    'deleted_keys_',
-                    'custom_subjects_',
-                    'modified_subjects_',
-                    'deleted_subjects_',
-                    'custom_branches_',
-                    'modified_branches_',
-                    'deleted_branches_'
-                ];
-
-                // 1. Purge all existing local sync keys to prevent stale leftovers (using safe snapshot of keys)
-                const allKeys = Object.keys(localStorage);
-                allKeys.forEach(k => {
-                    if (syncPrefixes.some(p => k.startsWith(p))) {
-                        localStorage.removeItem(k);
-                    }
-                });
-
-                // 2. Set all authoritative sync keys directly from Cloud published state
-                for (const key in publishedData) {
-                    if (syncPrefixes.some(p => key.startsWith(p))) {
-                        if (publishedData[key] !== null && publishedData[key] !== undefined) {
-                            localStorage.setItem(key, publishedData[key]);
-                        }
-                    }
-                }
-
-                // 3. Synchronize deleted_subjects_list authoritatively from central published state
-                let cloudDeletedSubjects = [];
-                try {
-                    cloudDeletedSubjects = JSON.parse(publishedData['deleted_subjects_list'] || '[]');
-                } catch (e) {}
-
-                localStorage.setItem('deleted_subjects_list', JSON.stringify(cloudDeletedSubjects));
-                sessionStorage.setItem('deleted_subjects_list', JSON.stringify(cloudDeletedSubjects));
-                localStorage.setItem('enh_permanent_deleted_subjects', JSON.stringify(cloudDeletedSubjects));
-
-                // 4. Remove deleted keys specified in cloud's deleted_keys_global
-                let cloudDeletedKeys = [];
-                try {
-                    cloudDeletedKeys = JSON.parse(publishedData['deleted_keys_global'] || '[]');
-                } catch (e) {}
-                cloudDeletedKeys.forEach(delKey => localStorage.removeItem(delKey));
-
-                // 5. Mark unpublished changes as false
-                localStorage.setItem('hasUnpublishedChanges', 'false');
-                updateUnpublishedBanner();
-
-                // 6. Reload in-memory structures
-                if (typeof window.loadCustomSubjectsIntoData === 'function') {
-                    window.loadCustomSubjectsIntoData();
-                }
-
-                try {
-                    window.dispatchEvent(new CustomEvent('academicStateRefreshed'));
-                } catch (e) {}
-
-                registeredRealtimeCallbacks.forEach(cb => {
-                    try { cb(); } catch (e) {}
-                });
-
-                return true;
+            if (navigator.onLine === false) {
+                updateSyncStatusUI('offline');
             }
-        } catch (e) {
-            console.warn('[SYNC DEBUG] Error pulling state from Supabase:', e);
-        }
-        return false;
-    }
+            return false;
+        })();
 
-    let lastKnownStateSig = '';
-    async function checkStateUpdateTimestamp() {
-        const client = window.supabaseClient || getSupabaseClient();
-        if (!client) return false;
         try {
-            const { data: urlData } = client.storage
-                .from('academic-files')
-                .getPublicUrl('published_state/app_data.json');
+            return await checkInFlight;
+        } finally {
+            checkInFlight = null;
+        }
+    }
 
-            if (urlData && urlData.publicUrl) {
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 4000);
-                const res = await fetch(urlData.publicUrl + '?t=' + Date.now(), { method: 'HEAD', cache: 'no-store', signal: controller.signal });
-                clearTimeout(timeoutId);
-                if (res.ok) {
-                    const lastModified = res.headers.get('last-modified') || res.headers.get('etag');
-                    if (lastModified && lastModified !== lastKnownStateSig) {
-                        lastKnownStateSig = lastModified;
-                        const pulled = await pullLatestStateFromSupabase(true);
-                        return pulled;
-                    }
-                }
+    async function handleVersionConflict(conflictJson, retryFn) {
+        const serverVer = conflictJson && conflictJson.serverVersion ? conflictJson.serverVersion : 'newer';
+        const msg = `Conflict detected: Another admin session published updates (v${serverVer}) while you were editing. Reload the latest server catalog now? (Press Cancel to keep reviewing your local edits.)`;
+        const confirmFn = typeof window.customConfirm === 'function'
+            ? window.customConfirm
+            : (m) => Promise.resolve(window.confirm(m));
+        const shouldReload = await confirmFn(msg);
+        if (shouldReload) {
+            await pullLatestStateFromSupabase(true);
+            if (typeof retryFn === 'function') {
+                return await retryFn();
             }
-        } catch (e) {}
+            return false;
+        }
+        updateSyncStatusUI('error', `Conflict: server is at v${serverVer}`);
         return false;
     }
 
-    async function pushAndBroadcastStateChange() {
+    async function broadcastUpdate(versionMeta = null) {
+        if (versionMeta && versionMeta.catalog_version) {
+            setVersionMeta(versionMeta.catalog_version, versionMeta.updated_at);
+        }
+        updateSyncStatusUI('synced');
+        if (realtimeChannel) {
+            try {
+                await realtimeChannel.send({
+                    type: 'broadcast',
+                    event: 'academic_state_updated',
+                    payload: {
+                        timestamp: Date.now(),
+                        catalog_version: versionMeta && versionMeta.catalog_version ? versionMeta.catalog_version : getCatalogVersion(),
+                        sender: window.clientId || 'default'
+                    }
+                });
+            } catch (e) {
+                console.warn('Broadcast notice error:', e);
+            }
+        }
+    }
+
+    async function pushAndBroadcastStateChange(options = {}) {
         if (typeof window.requireAdmin === 'function' && !window.requireAdmin('publish changes')) {
             console.warn('[Publish State] Blocked: User is not an authenticated admin.');
             return false;
         }
         window.lastLocalSaveTime = Date.now();
+        updateSyncStatusUI('syncing');
 
         const exportData = {};
         for (let i = 0; i < localStorage.length; i++) {
@@ -629,7 +863,10 @@
             }
         }
 
+        const expectedVersion = getCatalogVersion();
         let publishSuccess = false;
+        let publishedMeta = null;
+
         try {
             const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
             const apiUrl = typeof getApiUrl === 'function' ? getApiUrl('/api/assignments/publish-state') : '/api/assignments/publish-state';
@@ -639,11 +876,25 @@
                     'Content-Type': 'application/json',
                     'Authorization': 'Bearer ' + (token || '')
                 },
-                body: JSON.stringify({ data: exportData })
+                body: JSON.stringify({
+                    data: exportData,
+                    expectedVersion: expectedVersion > 0 ? expectedVersion : undefined,
+                    forceOverwrite: Boolean(options.forceOverwrite)
+                })
             });
+
+            if (res.status === 409) {
+                const errJson = await res.json().catch(() => ({}));
+                await handleVersionConflict(errJson);
+                return false;
+            }
 
             if (res.ok) {
                 publishSuccess = true;
+                publishedMeta = await res.json().catch(() => null);
+                if (publishedMeta && publishedMeta.catalog_version) {
+                    setVersionMeta(publishedMeta.catalog_version, publishedMeta.updated_at);
+                }
             } else {
                 const errJson = await res.json().catch(() => ({ message: 'Publish failed' }));
                 console.warn(`[Publish State] Server returned HTTP ${res.status}:`, errJson.message);
@@ -656,70 +907,86 @@
         }
 
         if (!publishSuccess) {
+            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error');
             console.warn('[Publish State] Cloud sync could not be completed.');
             if (typeof showToast === 'function') {
                 showToast('Cloud sync failed: Changes saved locally only. Please check connection.', true);
             }
+            return false;
         }
 
-        // Only broadcast & clear unpublished changes flag if publish succeeded
-        if (publishSuccess) {
-            if (realtimeChannel) {
-                try {
-                    await realtimeChannel.send({
-                        type: 'broadcast',
-                        event: 'academic_state_updated',
-                        payload: { timestamp: Date.now(), sender: window.clientId || 'default' }
-                    });
-                } catch (e) {
-                    console.warn('Broadcast notice error:', e);
-                }
-            }
-
-            localStorage.setItem('hasUnpublishedChanges', 'false');
-            updateUnpublishedBanner();
-            return true;
-        }
-
-        return false;
+        await broadcastUpdate(publishedMeta);
+        localStorage.setItem('hasUnpublishedChanges', 'false');
+        updateUnpublishedBanner();
+        return true;
     }
 
     async function cleanOrphansStorage() {
-        // Safe stub / helper function for storage orphan cleanup
         return true;
+    }
+
+    function startPeriodicStatePolling() {
+        if (pollingTimerId) return;
+        pollingTimerId = setInterval(() => {
+            if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+                checkForCatalogUpdates();
+            }
+        }, POLL_INTERVAL_MS);
     }
 
     function initSupabaseRealtime() {
         const client = window.supabaseClient || getSupabaseClient();
-        if (!client) return;
-
-        try {
-            realtimeChannel = client.channel('academic_hub_realtime', {
-                config: { broadcast: { self: false } }
-            });
-            realtimeChannel.on('broadcast', { event: 'academic_state_updated' }, async () => {
-                await pullLatestStateFromSupabase(true);
-                if (typeof window.loadCustomSubjectsIntoData === 'function') {
-                    window.loadCustomSubjectsIntoData();
-                }
-                try {
-                    window.dispatchEvent(new CustomEvent('academicStateRefreshed'));
-                } catch (e) {}
-                registeredRealtimeCallbacks.forEach(cb => {
-                    try { cb(); } catch (e) {}
+        if (client) {
+            try {
+                realtimeChannel = client.channel('academic_hub_realtime', {
+                    config: { broadcast: { self: false } }
                 });
-            });
-            realtimeChannel.subscribe();
-        } catch (e) {
-            console.warn('Realtime channel init warning:', e);
+
+                realtimeChannel.on('broadcast', { event: 'academic_state_updated' }, async (msg) => {
+                    const incomingVer = msg && msg.payload ? Number(msg.payload.catalog_version || 0) : 0;
+                    const localVer = getCatalogVersion();
+                    if (!incomingVer || incomingVer > localVer) {
+                        await pullLatestStateFromSupabase(true);
+                    }
+                });
+
+                // Subscribe to Postgres Changes on catalog tables for instant sync even across external DB/API edits
+                const handleDbChange = () => {
+                    checkForCatalogUpdates(true);
+                };
+                realtimeChannel
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'subjects' }, handleDbChange)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'assignments' }, handleDbChange)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'catalog_meta' }, handleDbChange);
+
+                realtimeChannel.subscribe();
+            } catch (e) {
+                console.warn('Realtime channel init warning:', e);
+            }
         }
 
-        // Periodic state polling disabled to prevent auto-reloading
-        // startPeriodicStatePolling();
-    }
+        startPeriodicStatePolling();
 
-    function startPeriodicStatePolling() {
-        // Disabled: Page loads once and stays stable. Reloads occur only when user manually refreshes or clicks Publish.
+        window.addEventListener('focus', () => {
+            if (navigator.onLine !== false) {
+                checkForCatalogUpdates();
+            }
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+                checkForCatalogUpdates();
+            }
+        });
+
+        window.addEventListener('online', () => {
+            updateSyncStatusUI('syncing');
+            checkForCatalogUpdates(true);
+        });
+
+        window.addEventListener('offline', () => {
+            updateSyncStatusUI('offline');
+        });
     }
 
     async function deleteSupabaseFolder(folderPath) {
@@ -837,8 +1104,15 @@
             }
         },
         pushAndBroadcast: pushAndBroadcastStateChange,
+        broadcastUpdate: broadcastUpdate,
         cleanOrphans: cleanOrphansStorage,
         pullLatest: pullLatestStateFromSupabase,
+        checkUpdates: checkForCatalogUpdates,
+        getCatalogVersion: getCatalogVersion,
+        setVersionMeta: setVersionMeta,
+        hasSyncedCatalog: hasSyncedCatalog,
+        handleVersionConflict: handleVersionConflict,
+        updateSyncStatusUI: updateSyncStatusUI,
         deleteFolder: deleteSupabaseFolder,
         createFolders: createSubjectFolders,
         renameFolders: renameSubjectFolders,
@@ -848,13 +1122,14 @@
     // Initialize once DOM is ready
     document.addEventListener('DOMContentLoaded', async () => {
         authService.updateHeaderUI();
+        updateSyncStatusUI(navigator.onLine === false ? 'offline' : (hasSyncedCatalog() ? 'syncing' : 'syncing'));
         await authService.verifySession();
         initSupabaseRealtime();
         updateUnpublishedBanner();
 
         if (localStorage.getItem('hasUnpublishedChanges') !== 'true') {
             try {
-                await pullLatestStateFromSupabase(true);
+                await pullLatestStateFromSupabase(false);
             } catch (e) {}
         }
     });
