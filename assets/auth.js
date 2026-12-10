@@ -504,7 +504,7 @@
             pill.title = detailText || 'Unable to reach server; showing cached data.';
         } else {
             pill.classList.add('synced');
-            pill.innerHTML = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> <span>Synced • ${escapeHTML(timeStr || 'Now')}</span>`;
+            pill.innerHTML = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> <span>Synced<span class="sync-time-detail"> • ${escapeHTML(timeStr || 'Now')}</span></span>`;
             pill.title = `Catalog v${ver || 1}${savedAt ? ` • Updated ${formatShortTime(savedAt)}` : ''}`;
         }
     }

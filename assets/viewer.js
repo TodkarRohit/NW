@@ -232,9 +232,15 @@ document.addEventListener('DOMContentLoaded', () => {
         return null;
     }
 
-    // 5. Render Sidebar Items List
+    // 5. Render Sidebar Items List (staggered entrance runs strictly once on initial load)
+    let hasPlayedChapterEntrance = false;
     function renderItemList(filterText = '') {
         chapterList.innerHTML = '';
+        const shouldStaggerOnce = !hasPlayedChapterEntrance && items.length > 0;
+        chapterList.classList.toggle('is-entering', shouldStaggerOnce);
+        if (shouldStaggerOnce) {
+            hasPlayedChapterEntrance = true;
+        }
         const searchLower = (filterText || '').toLowerCase();
 
         chapterCount.textContent = `${items.length} ${items.length === 1 ? itemSingular : itemPlural}`;
@@ -260,6 +266,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const hasDoc = !isItemComingSoon && uploadedFiles.length > 0;
 
                 const itemBtn = document.createElement('li');
+                itemBtn.style.setProperty('--stagger', String(Math.min(index, 6)));
                 itemBtn.style.display = 'flex';
                 itemBtn.style.flexDirection = 'column';
                 itemBtn.style.gap = '0';
@@ -546,7 +553,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         ${safeDocSrc && String(docData.mime || docData.type || '').startsWith('image/') ? `
                             <img src="${escapeHTML(safeDocSrc)}" alt="Document Preview" style="max-width: 100%; max-height: 480px; object-fit: contain; border-radius: 6px;">
                         ` : safeDocSrc && (!docData.mime || docData.mime === 'application/pdf' || docData.type === 'application/pdf') ? `
-                            <iframe src="${escapeHTML(safeDocSrc)}" title="PDF Preview"></iframe>
+                            <iframe src="${escapeHTML(safeDocSrc)}" loading="lazy" title="PDF Preview"></iframe>
                         ` : safeDocSrc ? `
                             <div style="text-align: center; padding: 2rem; color: #475569;">
                                 <p style="font-size: 1.1rem; font-weight: 600; margin-bottom: 0.5rem;">📄 ${safeDocName}</p>

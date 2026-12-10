@@ -344,10 +344,12 @@ class SubjectCard {
         this.assignments = Array.isArray(subj.assignments) ? subj.assignments : [];
     }
 
-    render(isAdmin = false) {
+    render(isAdmin = false, staggerIdx = 0) {
         const branchesDisplay = (this.branches || ['ALL']).join(', ');
         const res = this.resources || { notes: true, qb: true, assignments: true };
         const customLinks = this.customLinks || [];
+        const unitCount = Array.isArray(this.chapters) ? this.chapters.length : 0;
+        const qbCount = Array.isArray(this.questionBanks) ? this.questionBanks.length : 0;
 
         let resourceLinksHTML = '';
 
@@ -368,39 +370,42 @@ class SubjectCard {
         if (isNotesEnabled) {
             resourceLinksHTML += `
                 <a href="${escapeHTML(notesUrl)}" class="btn btn-notes">
-                    <i class="fa-solid fa-book-open"></i> Study Notes
+                    <i class="fa-solid fa-book-open"></i> <span>Study Notes</span>
                 </a>
             `;
         } else {
             resourceLinksHTML += `
-                <button type="button" class="btn btn-notes btn-coming-soon" disabled title="Study Notes coming soon" style="opacity: 0.55; cursor: not-allowed;">
-                    <i class="fa-solid fa-book-open"></i> Study Notes (Coming soon)
+                <button type="button" class="btn btn-coming-soon" disabled title="Study Notes coming soon">
+                    <span class="btn-label"><i class="fa-solid fa-book-open"></i> Study Notes</span>
+                    <span class="btn-soon-pill">Coming Soon</span>
                 </button>
             `;
         }
         if (isQbEnabled) {
             resourceLinksHTML += `
                 <a href="${escapeHTML(qbUrl)}" class="btn btn-qb">
-                    <i class="fa-solid fa-circle-question"></i> Question Banks
+                    <i class="fa-solid fa-circle-question"></i> <span>Question Banks</span>
                 </a>
             `;
         } else {
             resourceLinksHTML += `
-                <button type="button" class="btn btn-qb btn-coming-soon" disabled title="Question Banks coming soon" style="opacity: 0.55; cursor: not-allowed;">
-                    <i class="fa-solid fa-circle-question"></i> Question Banks (Coming soon)
+                <button type="button" class="btn btn-coming-soon" disabled title="Question Banks coming soon">
+                    <span class="btn-label"><i class="fa-solid fa-circle-question"></i> Question Banks</span>
+                    <span class="btn-soon-pill">Coming Soon</span>
                 </button>
             `;
         }
         if (isAssEnabled) {
             resourceLinksHTML += `
                 <a href="${escapeHTML(assUrl)}" class="btn btn-assignments">
-                    <i class="fa-solid fa-folder-open"></i> Assignments
+                    <i class="fa-solid fa-folder-open"></i> <span>Assignments</span>
                 </a>
             `;
         } else {
             resourceLinksHTML += `
-                <button type="button" class="btn btn-assignments btn-coming-soon" disabled title="Assignments coming soon" style="opacity: 0.55; cursor: not-allowed;">
-                    <i class="fa-solid fa-folder-open"></i> Assignments (Coming soon)
+                <button type="button" class="btn btn-coming-soon" disabled title="Assignments coming soon">
+                    <span class="btn-label"><i class="fa-solid fa-folder-open"></i> Assignments</span>
+                    <span class="btn-soon-pill">Coming Soon</span>
                 </button>
             `;
         }
@@ -408,40 +413,40 @@ class SubjectCard {
         customLinks.forEach(link => {
             if (link && link.title && link.url && /^https?:\/\//i.test(String(link.url).trim())) {
                 resourceLinksHTML += `
-                    <a href="${escapeHTML(link.url.trim())}" target="_blank" rel="noopener noreferrer" class="btn btn-notes" style="background: rgba(14, 165, 233, 0.1); color: #0ea5e9; border: 1px solid rgba(14, 165, 233, 0.3);">
-                        <i class="${escapeHTML(link.icon || 'fa-solid fa-link')}"></i> ${escapeHTML(link.title)}
+                    <a href="${escapeHTML(link.url.trim())}" target="_blank" rel="noopener noreferrer" class="btn btn-custom-link">
+                        <i class="${escapeHTML(link.icon || 'fa-solid fa-link')}"></i> <span>${escapeHTML(link.title)}</span>
                     </a>
                 `;
             }
         });
 
+        const safeStagger = Math.min(Math.max(0, Number(staggerIdx) || 0), 5);
+        const countLabel = unitCount > 0 ? `${unitCount} ${unitCount === 1 ? 'Unit' : 'Units'}` : (qbCount > 0 ? `${qbCount} QB` : '');
+
         return `
-            <div class="subject-card" data-subject="${safeSubjIdAttr}">
-                <div class="card-header" style="position: relative; padding-right: ${isAdmin ? '125px' : '16px'};">
-                    <h2>${escapeHTML(this.title)}</h2>
-                    <div style="display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap;">
-                        ${this.code ? `<span class="semester-tag" style="background: rgba(99, 102, 241, 0.12); color: #6366f1;">${escapeHTML(this.code)}</span>` : ''}
+            <article class="subject-card" data-subject="${safeSubjIdAttr}" style="--stagger:${safeStagger};">
+                <div class="card-header" style="position: relative; padding-right: ${isAdmin ? '125px' : '0'};">
+                    <div class="subject-eyebrow">
+                        ${this.code ? `<span class="subject-code-badge">${escapeHTML(this.code)}</span>` : ''}
                         <span class="semester-tag">${escapeHTML(this.semester || 'Semester 2')}</span>
-                        <span class="semester-tag" style="background: rgba(14, 165, 233, 0.15); color: #0ea5e9;">${escapeHTML(branchesDisplay)}</span>
-                        ${this.comingSoon ? `<span class="coming-soon-badge">Coming soon</span>` : ''}
+                        <span class="branch-meta-pill">${escapeHTML(branchesDisplay)}</span>
+                        ${countLabel ? `<span class="count-meta-pill">${escapeHTML(countLabel)}</span>` : ''}
+                        ${this.comingSoon ? `<span class="coming-soon-badge">Coming Soon</span>` : ''}
                     </div>
+                    <h2>${escapeHTML(this.title)}</h2>
                     ${isAdmin ? `
-                        <div class="card-admin-actions" style="position: absolute; top: 12px; right: 12px; display: flex; gap: 4px;">
+                        <div class="card-admin-actions" style="position: absolute; top: 0; right: 0; display: flex; gap: 4px;">
                             <button type="button" class="reorder-btn move-subject-up-btn" data-id="${safeSubjIdAttr}" title="Move Up" aria-label="Move subject up"><i class="fa-solid fa-arrow-up"></i></button>
                             <button type="button" class="reorder-btn move-subject-down-btn" data-id="${safeSubjIdAttr}" title="Move Down" aria-label="Move subject down"><i class="fa-solid fa-arrow-down"></i></button>
-                            <button type="button" class="edit-subject-btn" data-id="${safeSubjIdAttr}" style="background: rgba(14, 165, 233, 0.1); border: none; color: #0ea5e9; padding: 6px 8px; border-radius: 6px; cursor: pointer;" title="Edit Subject">
-                                <i class="fa-solid fa-pen-to-square"></i>
-                            </button>
-                            <button type="button" class="delete-subject-btn" data-id="${safeSubjIdAttr}" style="background: rgba(239, 68, 68, 0.1); border: none; color: #ef4444; padding: 6px 8px; border-radius: 6px; cursor: pointer;" title="Delete Subject">
-                                <i class="fa-solid fa-trash"></i>
-                            </button>
+                            <button type="button" class="edit-subject-btn" data-id="${safeSubjIdAttr}" title="Edit Subject"><i class="fa-solid fa-pen-to-square"></i></button>
+                            <button type="button" class="delete-subject-btn" data-id="${safeSubjIdAttr}" title="Delete Subject"><i class="fa-solid fa-trash"></i></button>
                         </div>
                     ` : ''}
                 </div>
                 <div class="resource-links">
                     ${resourceLinksHTML}
                 </div>
-            </div>
+            </article>
         `;
     }
 
@@ -527,7 +532,8 @@ window.SubjectCard = SubjectCard;
         return title.includes(searchLower) || sem.includes(searchLower) || id.includes(searchLower) || code.includes(searchLower) || aliases.includes(searchLower);
     }
 
-    // Dynamic Grid Renderer
+    // Dynamic Grid Renderer (replays stagger entrance strictly once on initial load, never on sync/poll)
+    let hasPlayedInitialCardEntrance = false;
     function renderSubjectsGrid(query = '') {
         if (!subjectsContainer) return;
 
@@ -594,7 +600,12 @@ window.SubjectCard = SubjectCard;
         }
 
         // Render HTML for matching subjects using SubjectCard class
-        subjectsContainer.innerHTML = visibleSubjects.map(subj => new SubjectCard(subj).render(isAdmin)).join('');
+        const shouldStaggerOnce = !hasPlayedInitialCardEntrance && visibleSubjects.length > 0;
+        subjectsContainer.classList.toggle('is-entering', shouldStaggerOnce);
+        if (shouldStaggerOnce) {
+            hasPlayedInitialCardEntrance = true;
+        }
+        subjectsContainer.innerHTML = visibleSubjects.map((subj, idx) => new SubjectCard(subj).render(isAdmin, idx)).join('');
 
         // Attach Edit, Delete & Reorder Listeners for Subject Cards
         if (isAdmin) {

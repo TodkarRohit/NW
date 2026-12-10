@@ -26,7 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
 
             <form id="adminLoginForm" class="login-modal-body custom-login-body" novalidate>
-                <p class="login-hint" id="authModeHint" style="font-size: 0.85rem; color: #fff; margin-bottom: 1rem; text-align: center;">Enter your credentials to save your preferences and session. Browsing is always free without logging in.</p>
+                <p class="login-hint" id="authModeHint">Enter your credentials to save your preferences and session. Browsing is always free without logging in.</p>
                 
                 <div class="form-group custom-form-group custom-labeled-group" id="nameFormGroup" style="display:none;">
                     <label class="custom-field-label" for="adminNameInput">Full Name</label>
