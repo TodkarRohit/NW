@@ -344,10 +344,12 @@ class SubjectCard {
         this.assignments = Array.isArray(subj.assignments) ? subj.assignments : [];
     }
 
-    render(isAdmin = false) {
+    render(isAdmin = false, staggerIdx = 0) {
         const branchesDisplay = (this.branches || ['ALL']).join(', ');
         const res = this.resources || { notes: true, qb: true, assignments: true };
         const customLinks = this.customLinks || [];
+        const unitCount = Array.isArray(this.chapters) ? this.chapters.length : 0;
+        const qbCount = Array.isArray(this.questionBanks) ? this.questionBanks.length : 0;
 
         let resourceLinksHTML = '';
 
@@ -357,91 +359,98 @@ class SubjectCard {
         const qbUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getQuestionBankUrl(this.id) : `../question_bank/viewer.html?subject=${safeSubjId}&type=qb`;
         const assUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getAssignmentsUrl(this.id) : `../assignments/assignments.html?subject=${safeSubjId}`;
 
-        function isResEnabled(val) {
-            return val !== false && val !== 'false' && val !== 0 && val !== '0' && val !== undefined;
-        }
+        const isResEnabled = (val) => val !== false && val !== 'false' && val !== 0 && val !== '0';
 
-        const isNotesEnabled = !this.comingSoon && isResEnabled(res.notes);
-        const isQbEnabled = !this.comingSoon && isResEnabled(res.qb);
-        const isAssEnabled = !this.comingSoon && isResEnabled(res.assignments);
+        const resourceSpecs = [
+            {
+                key: 'notes',
+                label: 'Study Notes',
+                icon: 'fa-solid fa-book-open',
+                btnClass: 'btn-notes',
+                url: notesUrl,
+                publicEnabled: !this.comingSoon && isResEnabled(res.notes)
+            },
+            {
+                key: 'qb',
+                label: 'Question Banks',
+                icon: 'fa-solid fa-circle-question',
+                btnClass: 'btn-qb',
+                url: qbUrl,
+                publicEnabled: !this.comingSoon && isResEnabled(res.qb)
+            },
+            {
+                key: 'assignments',
+                label: 'Assignments',
+                icon: 'fa-solid fa-folder-open',
+                btnClass: 'btn-assignments',
+                url: assUrl,
+                publicEnabled: !this.comingSoon && isResEnabled(res.assignments)
+            }
+        ];
 
-        if (isNotesEnabled) {
-            resourceLinksHTML += `
-                <a href="${escapeHTML(notesUrl)}" class="btn btn-notes">
-                    <i class="fa-solid fa-book-open"></i> Study Notes
-                </a>
-            `;
-        } else {
-            resourceLinksHTML += `
-                <button type="button" class="btn btn-notes btn-coming-soon" disabled title="Study Notes coming soon" style="opacity: 0.55; cursor: not-allowed;">
-                    <i class="fa-solid fa-book-open"></i> Study Notes (Coming soon)
-                </button>
-            `;
-        }
-        if (isQbEnabled) {
-            resourceLinksHTML += `
-                <a href="${escapeHTML(qbUrl)}" class="btn btn-qb">
-                    <i class="fa-solid fa-circle-question"></i> Question Banks
-                </a>
-            `;
-        } else {
-            resourceLinksHTML += `
-                <button type="button" class="btn btn-qb btn-coming-soon" disabled title="Question Banks coming soon" style="opacity: 0.55; cursor: not-allowed;">
-                    <i class="fa-solid fa-circle-question"></i> Question Banks (Coming soon)
-                </button>
-            `;
-        }
-        if (isAssEnabled) {
-            resourceLinksHTML += `
-                <a href="${escapeHTML(assUrl)}" class="btn btn-assignments">
-                    <i class="fa-solid fa-folder-open"></i> Assignments
-                </a>
-            `;
-        } else {
-            resourceLinksHTML += `
-                <button type="button" class="btn btn-assignments btn-coming-soon" disabled title="Assignments coming soon" style="opacity: 0.55; cursor: not-allowed;">
-                    <i class="fa-solid fa-folder-open"></i> Assignments (Coming soon)
-                </button>
-            `;
-        }
+        resourceSpecs.forEach((spec) => {
+            if (spec.publicEnabled) {
+                resourceLinksHTML += `
+                    <a href="${escapeHTML(spec.url)}" class="btn ${spec.btnClass}">
+                        <i class="${spec.icon}"></i> <span>${spec.label}</span>
+                    </a>
+                `;
+            } else if (isAdmin) {
+                resourceLinksHTML += `
+                    <a href="${escapeHTML(spec.url)}" class="btn btn-coming-soon btn-admin-manage" title="${spec.label} is Coming Soon to public — Click to add/edit/publish as Admin">
+                        <span class="btn-label"><i class="${spec.icon}"></i> ${spec.label}</span>
+                        <span class="btn-soon-pill btn-soon-admin-pill">Coming soon &bull; Admin</span>
+                    </a>
+                `;
+            } else {
+                resourceLinksHTML += `
+                    <button type="button" class="btn btn-coming-soon" disabled title="${spec.label} coming soon">
+                        <span class="btn-label"><i class="${spec.icon}"></i> ${spec.label}</span>
+                        <span class="btn-soon-pill">Coming Soon</span>
+                    </button>
+                `;
+            }
+        });
 
         customLinks.forEach(link => {
             if (link && link.title && link.url && /^https?:\/\//i.test(String(link.url).trim())) {
                 resourceLinksHTML += `
-                    <a href="${escapeHTML(link.url.trim())}" target="_blank" rel="noopener noreferrer" class="btn btn-notes" style="background: rgba(14, 165, 233, 0.1); color: #0ea5e9; border: 1px solid rgba(14, 165, 233, 0.3);">
-                        <i class="${escapeHTML(link.icon || 'fa-solid fa-link')}"></i> ${escapeHTML(link.title)}
+                    <a href="${escapeHTML(link.url.trim())}" target="_blank" rel="noopener noreferrer" class="btn btn-custom-link">
+                        <i class="${escapeHTML(link.icon || 'fa-solid fa-link')}"></i> <span>${escapeHTML(link.title)}</span>
                     </a>
                 `;
             }
         });
 
+        const safeStagger = Math.min(Math.max(0, Number(staggerIdx) || 0), 5);
+        const countLabel = unitCount > 0 ? `${unitCount} ${unitCount === 1 ? 'Unit' : 'Units'}` : (qbCount > 0 ? `${qbCount} QB` : '');
+
         return `
-            <div class="subject-card" data-subject="${safeSubjIdAttr}">
-                <div class="card-header" style="position: relative; padding-right: ${isAdmin ? '125px' : '16px'};">
-                    <h2>${escapeHTML(this.title)}</h2>
-                    <div style="display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap;">
-                        ${this.code ? `<span class="semester-tag" style="background: rgba(99, 102, 241, 0.12); color: #6366f1;">${escapeHTML(this.code)}</span>` : ''}
-                        <span class="semester-tag">${escapeHTML(this.semester || 'Semester 2')}</span>
-                        <span class="semester-tag" style="background: rgba(14, 165, 233, 0.15); color: #0ea5e9;">${escapeHTML(branchesDisplay)}</span>
-                        ${this.comingSoon ? `<span class="coming-soon-badge">Coming soon</span>` : ''}
-                    </div>
-                    ${isAdmin ? `
-                        <div class="card-admin-actions" style="position: absolute; top: 12px; right: 12px; display: flex; gap: 4px;">
-                            <button type="button" class="reorder-btn move-subject-up-btn" data-id="${safeSubjIdAttr}" title="Move Up" aria-label="Move subject up"><i class="fa-solid fa-arrow-up"></i></button>
-                            <button type="button" class="reorder-btn move-subject-down-btn" data-id="${safeSubjIdAttr}" title="Move Down" aria-label="Move subject down"><i class="fa-solid fa-arrow-down"></i></button>
-                            <button type="button" class="edit-subject-btn" data-id="${safeSubjIdAttr}" style="background: rgba(14, 165, 233, 0.1); border: none; color: #0ea5e9; padding: 6px 8px; border-radius: 6px; cursor: pointer;" title="Edit Subject">
-                                <i class="fa-solid fa-pen-to-square"></i>
-                            </button>
-                            <button type="button" class="delete-subject-btn" data-id="${safeSubjIdAttr}" style="background: rgba(239, 68, 68, 0.1); border: none; color: #ef4444; padding: 6px 8px; border-radius: 6px; cursor: pointer;" title="Delete Subject">
-                                <i class="fa-solid fa-trash"></i>
-                            </button>
+            <article class="subject-card" data-subject="${safeSubjIdAttr}" style="--stagger:${safeStagger};">
+                <div class="card-header">
+                    <div class="card-header-top">
+                        <div class="subject-eyebrow">
+                            ${this.code ? `<span class="subject-code-badge">${escapeHTML(this.code)}</span>` : ''}
+                            <span class="semester-tag">${escapeHTML(this.semester || 'Semester 2')}</span>
+                            <span class="branch-meta-pill">${escapeHTML(branchesDisplay)}</span>
+                            ${countLabel ? `<span class="count-meta-pill">${escapeHTML(countLabel)}</span>` : ''}
+                            ${this.comingSoon ? `<span class="coming-soon-badge">Coming Soon</span>` : ''}
                         </div>
-                    ` : ''}
+                        ${isAdmin ? `
+                            <div class="card-admin-actions">
+                                <button type="button" class="reorder-btn move-subject-up-btn" data-id="${safeSubjIdAttr}" title="Move Up" aria-label="Move subject up"><i class="fa-solid fa-arrow-up"></i></button>
+                                <button type="button" class="reorder-btn move-subject-down-btn" data-id="${safeSubjIdAttr}" title="Move Down" aria-label="Move subject down"><i class="fa-solid fa-arrow-down"></i></button>
+                                <button type="button" class="edit-subject-btn" data-id="${safeSubjIdAttr}" title="Edit Subject" aria-label="Edit subject"><i class="fa-solid fa-pen-to-square"></i></button>
+                                <button type="button" class="delete-subject-btn" data-id="${safeSubjIdAttr}" title="Delete Subject" aria-label="Delete subject"><i class="fa-solid fa-trash"></i></button>
+                            </div>
+                        ` : ''}
+                    </div>
+                    <h2>${escapeHTML(this.title)}</h2>
                 </div>
                 <div class="resource-links">
                     ${resourceLinksHTML}
                 </div>
-            </div>
+            </article>
         `;
     }
 
@@ -527,7 +536,8 @@ window.SubjectCard = SubjectCard;
         return title.includes(searchLower) || sem.includes(searchLower) || id.includes(searchLower) || code.includes(searchLower) || aliases.includes(searchLower);
     }
 
-    // Dynamic Grid Renderer
+    // Dynamic Grid Renderer (replays stagger entrance strictly once on initial load, never on sync/poll)
+    let hasPlayedInitialCardEntrance = false;
     function renderSubjectsGrid(query = '') {
         if (!subjectsContainer) return;
 
@@ -594,7 +604,12 @@ window.SubjectCard = SubjectCard;
         }
 
         // Render HTML for matching subjects using SubjectCard class
-        subjectsContainer.innerHTML = visibleSubjects.map(subj => new SubjectCard(subj).render(isAdmin)).join('');
+        const shouldStaggerOnce = !hasPlayedInitialCardEntrance && visibleSubjects.length > 0;
+        subjectsContainer.classList.toggle('is-entering', shouldStaggerOnce);
+        if (shouldStaggerOnce) {
+            hasPlayedInitialCardEntrance = true;
+        }
+        subjectsContainer.innerHTML = visibleSubjects.map((subj, idx) => new SubjectCard(subj).render(isAdmin, idx)).join('');
 
         // Attach Edit, Delete & Reorder Listeners for Subject Cards
         if (isAdmin) {
@@ -1063,8 +1078,18 @@ window.SubjectCard = SubjectCard;
     }
 
 
-    // Search Input Listeners
+    // Search Input Listeners & Responsive Placeholder
+    function updateSearchPlaceholder() {
+        if (!searchInput) return;
+        const isNarrow = window.innerWidth <= 640;
+        searchInput.placeholder = isNarrow
+            ? 'Search subjects, units, codes...'
+            : 'Search by subject, topic, or code (e.g. DSA, OOP)...';
+    }
+
     if (searchInput) {
+        updateSearchPlaceholder();
+        window.addEventListener('resize', updateSearchPlaceholder);
         searchInput.addEventListener('input', (e) => renderSubjectsGrid(e.target.value));
 
         document.addEventListener('keydown', (e) => {

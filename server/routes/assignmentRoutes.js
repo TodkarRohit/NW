@@ -166,6 +166,7 @@ router.post('/delete-file', protect, requireAdmin, async (req, res, next) => {
             catalog_version: meta.catalog_version,
             updated_at: meta.updated_at,
             updated_by: meta.updated_by,
+            catalog: meta.catalog || null,
             data
         });
     } catch (err) {
@@ -203,7 +204,51 @@ router.post('/upsert', protect, requireAdmin, async (req, res, next) => {
             catalog_version: meta.catalog_version,
             updated_at: meta.updated_at,
             updated_by: meta.updated_by,
+            catalog: meta.catalog || null,
             data
+        });
+    } catch (err) {
+        next(err);
+    }
+});
+
+/**
+ * @desc    Reorder assignments in catalog (and persist order metadata)
+ * @route   POST /api/assignments/reorder
+ * @access  Protected (Admin only)
+ */
+router.post('/reorder', protect, requireAdmin, async (req, res, next) => {
+    try {
+        const { subjectKey, orderedIds, expectedVersion, forceOverwrite } = req.body || {};
+        if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+            return res.status(400).json({ success: false, message: 'orderedIds array is required' });
+        }
+
+        const actor = (req.user && req.user.username) || 'admin';
+        const result = await catalogStore.reorderAssignments(
+            { subjectKey, orderedIds },
+            { expectedVersion, forceOverwrite: Boolean(forceOverwrite), updatedBy: actor }
+        );
+
+        if (result && result.validationError) {
+            return res.status(400).json({ success: false, message: result.validationError });
+        }
+        if (result && result.conflict) {
+            return res.status(409).json({
+                success: false,
+                code: 'VERSION_CONFLICT',
+                message: `Newer catalog changes (v${result.serverVersion}) were published by ${result.updatedBy || 'another session'}.`,
+                serverVersion: result.serverVersion,
+                latestData: result.latestCatalog
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at,
+            updated_by: result.updated_by,
+            catalog: result.catalog || null
         });
     } catch (err) {
         next(err);
@@ -240,6 +285,7 @@ router.post('/delete', protect, requireAdmin, async (req, res, next) => {
             catalog_version: meta.catalog_version,
             updated_at: meta.updated_at,
             updated_by: meta.updated_by,
+            catalog: meta.catalog || null,
             data
         });
     } catch (err) {

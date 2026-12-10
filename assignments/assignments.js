@@ -565,6 +565,136 @@ document.addEventListener('DOMContentLoaded', async () => {
             this.dbAssignments = this.dbAssignments.filter(a => a.id !== assId);
             this.saveLocalCache();
         }
+
+        async editAssignment(params) {
+            if (!requireAdmin('edit assignments')) return null;
+            const { assId, targetSubjectKey, targetChapterId, targetChObj, assNum, assTitle, qFile, aFile, qNotes, aNotes } = params;
+            const existing = this.dbAssignments.find(a => a.id === assId);
+            if (!existing) throw new Error('Assignment not found.');
+
+            let nextQFile = existing.questionFile || '';
+            let nextQDataUrl = existing.questionDataUrl || '';
+            let nextQPreview = existing.questionPreview || '';
+
+            if (qFile) {
+                if (existing.questionDataUrl) {
+                    await StorageManager.removeFile(existing.questionDataUrl);
+                }
+                const qPath = `assignments/${targetSubjectKey}/${targetChapterId}/questions/${Date.now()}_${qFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
+                nextQDataUrl = await StorageManager.uploadWithFallback('academic-files', qPath, qFile);
+                nextQFile = qFile.name;
+                nextQPreview = `
+                    <div class="pdf-doc-view">
+                        <div class="pdf-doc-title"><i class="fa-solid fa-file-pdf" style="color:#0284c7"></i> ${escapeHtml(qFile.name)}</div>
+                        <p>${escapeHtml(qNotes || 'Uploaded PDF Question Document. Click Download below to get full PDF file.')}</p>
+                        <div class="pdf-doc-meta" style="margin-top:8px;">File size: ${formatFileSize(qFile.size)} • PDF Document</div>
+                    </div>
+                `;
+            } else if (qNotes) {
+                nextQPreview = `
+                    <div class="pdf-doc-view">
+                        <div class="pdf-doc-title"><i class="fa-solid fa-file-pdf" style="color:#0284c7"></i> ${escapeHtml(nextQFile || assTitle)}</div>
+                        <p>${escapeHtml(qNotes)}</p>
+                    </div>
+                `;
+            }
+
+            let nextAFile = existing.answerFile || '';
+            let nextADataUrl = existing.answerDataUrl || '';
+            let nextAPreview = existing.answerPreview || '';
+
+            if (aFile) {
+                if (existing.answerDataUrl) {
+                    await StorageManager.removeFile(existing.answerDataUrl);
+                }
+                const aPath = `assignments/${targetSubjectKey}/${targetChapterId}/solutions/${Date.now()}_${aFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
+                nextADataUrl = await StorageManager.uploadWithFallback('academic-files', aPath, aFile);
+                nextAFile = aFile.name;
+                nextAPreview = `
+                    <div class="pdf-doc-view">
+                        <div class="pdf-doc-title"><i class="fa-solid fa-file-pdf" style="color:#16a34a"></i> ${escapeHtml(aFile.name)}</div>
+                        <p>${escapeHtml(aNotes || 'Uploaded PDF Solution Document. Click Download below to get full PDF file.')}</p>
+                        <div class="pdf-doc-meta" style="margin-top:8px;">File size: ${formatFileSize(aFile.size)} • PDF Document</div>
+                    </div>
+                `;
+            } else if (aNotes) {
+                nextAPreview = nextAFile
+                    ? `<div class="pdf-doc-view"><div class="pdf-doc-title"><i class="fa-solid fa-file-pdf" style="color:#16a34a"></i> ${escapeHtml(nextAFile)}</div><p>${escapeHtml(aNotes)}</p></div>`
+                    : `<div class="pdf-doc-view" style="text-align:center; padding:1.5rem 1rem;"><i class="fa-solid fa-hourglass-half" style="font-size:2rem; color:#f59e0b; margin-bottom:0.5rem;"></i><div class="pdf-doc-title" style="color:#f1f5f9; font-weight:600;">Solution Document Coming Soon</div><p style="font-size:0.85rem; color:#94a3b8; margin-top:4px;">${escapeHtml(aNotes)}</p></div>`;
+            }
+
+            const updatedUnit = targetChObj ? (targetChObj.unit || 'Unit 1') : (existing.unit || 'Unit 1');
+            const updatedChapterTitle = targetChObj ? (targetChObj.name || targetChObj.title) : (existing.chapterTitle || 'Unit 1');
+
+            const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
+            const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/upsert') : '/api/assignments/upsert';
+            const res = await fetch(apiUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + (token || '')
+                },
+                body: JSON.stringify({
+                    id: assId,
+                    subject_key: targetSubjectKey,
+                    chapter_id: targetChapterId,
+                    unit: updatedUnit,
+                    chapter_title: updatedChapterTitle,
+                    num: assNum,
+                    title: assTitle,
+                    question_file: nextQFile,
+                    answer_file: nextAFile,
+                    question_data_url: nextQDataUrl,
+                    answer_data_url: nextADataUrl,
+                    question_preview: nextQPreview,
+                    answer_preview: nextAPreview
+                })
+            });
+
+            if (!res.ok) {
+                const errJson = await res.json().catch(() => ({ message: 'Failed to update assignment' }));
+                throw new Error(errJson.message || `Update failed with status ${res.status}`);
+            }
+            const upsertJson = await res.json().catch(() => null);
+            if (window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
+                await window.supabaseRealtime.broadcastUpdate(upsertJson);
+            }
+
+            Object.assign(existing, {
+                chapterId: targetChapterId,
+                unit: updatedUnit,
+                chapterTitle: updatedChapterTitle,
+                num: assNum,
+                title: assTitle,
+                questionFile: nextQFile,
+                answerFile: nextAFile,
+                questionDataUrl: nextQDataUrl,
+                answerDataUrl: nextADataUrl,
+                questionPreview: nextQPreview,
+                answerPreview: nextAPreview
+            });
+            return existing;
+        }
+
+        async reorderAssignments(orderedIds) {
+            if (!requireAdmin('reorder assignments')) return false;
+            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                const res = await window.supabaseRealtime.apiPost('/api/assignments/reorder', {
+                    subjectKey: this.subjectKey,
+                    orderedIds
+                });
+                if (!res.ok) {
+                    if (!res.conflict && typeof showToast === 'function') {
+                        showToast(res.message || 'Failed to reorder assignments.', true);
+                    }
+                    return false;
+                }
+                const rank = new Map(orderedIds.map((id, i) => [id, i]));
+                this.dbAssignments.sort((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
+                return true;
+            }
+            return false;
+        }
     }
 
     const assignmentService = new AssignmentManager(subjectKey);
@@ -639,6 +769,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (openUploadModalBtn) {
             openUploadModalBtn.style.display = isAdminMode ? 'inline-flex' : 'none';
         }
+        if (typeof NavigationManager !== 'undefined' && subjectKey) {
+            NavigationManager.connectHeaderTabs(subjectKey, 'assignments');
+        }
 
         renderAdminUploadSection();
         renderChapterNav();
@@ -648,7 +781,86 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function renderAdminUploadSection() {
         if (!adminUploadPortalSection) return;
-        adminUploadPortalSection.innerHTML = '';
+        if (!isAdminMode) {
+            adminUploadPortalSection.style.display = 'none';
+            adminUploadPortalSection.innerHTML = '';
+            return;
+        }
+
+        const rawSubj = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(subjectKey) : null;
+        const assResFlag = !rawSubj || !rawSubj.resources || rawSubj.resources.assignments !== false;
+        const isPublicVisible = Boolean(rawSubj && !rawSubj.comingSoon && assResFlag);
+
+        adminUploadPortalSection.style.display = 'flex';
+        adminUploadPortalSection.innerHTML = `
+            <div class="admin-ass-status-group">
+                <span class="admin-vis-pill ${isPublicVisible ? 'is-live' : 'is-soon'}" id="assVisibilityPill">
+                    <i class="fa-solid ${isPublicVisible ? 'fa-eye' : 'fa-eye-slash'}"></i>
+                    ${isPublicVisible ? 'Assignments: Live to Public' : 'Assignments: Coming Soon to Public (Admin Manage)'}
+                </span>
+                <button type="button" class="ass-admin-mini-btn" id="toggleAssVisibilityBtn">
+                    <i class="fa-solid ${isPublicVisible ? 'fa-lock' : 'fa-globe'}"></i>
+                    ${isPublicVisible ? 'Set Coming Soon' : 'Publish Live to Public'}
+                </button>
+            </div>
+            <div class="admin-ass-actions-group">
+                <button type="button" class="ass-admin-mini-btn" id="inlineManageUnitsBtn">
+                    <i class="fa-solid fa-folder-tree"></i> Manage Units (${subjectChapters.length})
+                </button>
+                <button type="button" class="action-btn primary-btn" id="inlineAddAssignmentBtn" style="padding: 8px 14px; font-size: 0.84rem;">
+                    <i class="fa-solid fa-plus"></i> Add Assignment
+                </button>
+            </div>
+        `;
+
+        const inlineAddBtn = document.getElementById('inlineAddAssignmentBtn');
+        if (inlineAddBtn) {
+            inlineAddBtn.addEventListener('click', () => openUploadModalForAdd());
+        }
+
+        const inlineUnitsBtn = document.getElementById('inlineManageUnitsBtn');
+        if (inlineUnitsBtn) {
+            inlineUnitsBtn.addEventListener('click', () => openAssUnitManagerModal());
+        }
+
+        const visBtn = document.getElementById('toggleAssVisibilityBtn');
+        if (visBtn && rawSubj) {
+            visBtn.addEventListener('click', async () => {
+                if (!requireAdmin('change assignment visibility')) return;
+                if (!window.supabaseRealtime || typeof window.supabaseRealtime.apiPost !== 'function') {
+                    showToast('Catalog sync service unavailable.', true);
+                    return;
+                }
+                const nextEnable = !isPublicVisible;
+                const currentRes = (rawSubj.resources && typeof rawSubj.resources === 'object')
+                    ? rawSubj.resources
+                    : { notes: true, qb: true, assignments: true };
+                const payload = {
+                    ...rawSubj,
+                    comingSoon: nextEnable ? false : Boolean(rawSubj.comingSoon),
+                    resources: {
+                        notes: currentRes.notes !== false,
+                        qb: currentRes.qb !== false,
+                        assignments: nextEnable
+                    }
+                };
+                visBtn.disabled = true;
+                try {
+                    const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects', payload);
+                    if (res.ok) {
+                        showToast(nextEnable
+                            ? 'Assignments published live! Public users can now open Assignments.'
+                            : 'Assignments set to Coming Soon for public users (Admin access stays active).');
+                        await refreshAssignmentsFromCatalog();
+                        renderAdminUploadSection();
+                    } else if (!res.conflict) {
+                        showToast(res.message || 'Failed to update visibility.', true);
+                    }
+                } finally {
+                    visBtn.disabled = false;
+                }
+            });
+        }
     }
 
     function syncGetUnitMod(sKey, itemId, unitName, idx) {
@@ -854,9 +1066,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 (subjectChapters.find(ch => ch.id === activeChapterId && (item.unit === ch.unit || item.chapterTitle === ch.title)));
 
             const matchesSearch = !term ||
-                item.title.toLowerCase().includes(term) ||
-                item.questionFile.toLowerCase().includes(term) ||
-                item.answerFile.toLowerCase().includes(term) ||
+                (item.title || '').toLowerCase().includes(term) ||
+                (item.questionFile || '').toLowerCase().includes(term) ||
+                (item.answerFile || '').toLowerCase().includes(term) ||
                 (item.chapterTitle && item.chapterTitle.toLowerCase().includes(term)) ||
                 (item.unit && item.unit.toLowerCase().includes(term));
 
@@ -871,13 +1083,27 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <div class="empty-assignments-box">
                     <i class="fa-solid fa-file-circle-xmark"></i>
                     <h3>No assignments found for ${escapeHtml(chLabel)}</h3>
-                    <p>${isAdminMode ? 'As Admin, you can use the upload portal above to upload Question & Solution PDF files for this chapter.' : 'No assignments have been uploaded for this chapter yet. Try selecting another chapter.'}</p>
+                    <p>${isAdminMode ? 'Upload Question & Solution PDF files for this chapter or manage subject units.' : 'No assignments have been uploaded for this chapter yet. Try selecting another chapter.'}</p>
+                    ${isAdminMode ? `
+                        <div style="margin-top: 1.25rem; display: inline-flex; gap: 10px; flex-wrap: wrap; justify-content: center;">
+                            <button type="button" class="action-btn primary-btn" id="emptyAddAssignmentBtn" style="padding: 10px 18px; border-radius: 9999px;">
+                                <i class="fa-solid fa-plus"></i> Add Assignment
+                            </button>
+                            <button type="button" class="action-btn" id="emptyManageUnitsBtn" style="padding: 10px 16px; border-radius: 9999px;">
+                                <i class="fa-solid fa-folder-tree"></i> Manage Units
+                            </button>
+                        </div>
+                    ` : ''}
                 </div>
             `;
+            const emptyAddBtn = document.getElementById('emptyAddAssignmentBtn');
+            if (emptyAddBtn) emptyAddBtn.addEventListener('click', () => openUploadModalForAdd());
+            const emptyUnitsBtn = document.getElementById('emptyManageUnitsBtn');
+            if (emptyUnitsBtn) emptyUnitsBtn.addEventListener('click', () => openAssUnitManagerModal());
             return;
         }
 
-        filteredList.forEach(ass => {
+        filteredList.forEach((ass, assIdx) => {
             const counts = getStoredCounts(ass.id, ass.views, ass.downloads);
             const comments = getStoredComments(ass.id, ass.comments);
 
@@ -892,10 +1118,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             card.className = 'assignment-card';
             card.setAttribute('data-id', ass.id);
 
+            const matchedCh = subjectChapters.find(c => c.id === ass.chapterId);
+            const unitTag = ass.unit || (matchedCh && (matchedCh.unit || matchedCh.title)) || 'Unit 1';
             const safeAssId = escapeHtml(ass.id);
             const safeUnitTag = escapeHtml(unitTag);
-            const safeAssNum = escapeHtml(ass.num);
-            const safeChapterId = escapeHtml(ass.chapterId);
+            const safeAssNum = escapeHtml(ass.num || (assIdx + 1));
+            const safeChapterId = escapeHtml(ass.chapterId || 'unit-1');
 
             const adminDeleteBtnHtml = isAdminMode ? `
                 <button class="action-btn admin-delete-btn" data-id="${safeAssId}" title="Delete Assignment (Admin)">
@@ -1000,7 +1228,30 @@ document.addEventListener('DOMContentLoaded', async () => {
                 </div>
             `;
 
+            const adminCardHeaderHtml = isAdminMode ? `
+                <div class="ass-admin-card-bar">
+                    <span class="ass-admin-card-label">
+                        <i class="fa-solid fa-sliders"></i> Admin Controls &bull; Assignment ${safeAssNum}
+                    </span>
+                    <div class="ass-admin-card-btns">
+                        <button type="button" class="ass-admin-mini-btn ass-move-up-btn" data-id="${safeAssId}" ${assIdx === 0 ? 'disabled' : ''} title="Move Assignment Up">
+                            <i class="fa-solid fa-arrow-up"></i>
+                        </button>
+                        <button type="button" class="ass-admin-mini-btn ass-move-down-btn" data-id="${safeAssId}" ${assIdx === filteredList.length - 1 ? 'disabled' : ''} title="Move Assignment Down">
+                            <i class="fa-solid fa-arrow-down"></i>
+                        </button>
+                        <button type="button" class="ass-admin-mini-btn ass-edit-btn" data-id="${safeAssId}" title="Edit Assignment / Replace PDFs">
+                            <i class="fa-solid fa-pen-to-square"></i> Edit
+                        </button>
+                        <button type="button" class="ass-admin-mini-btn danger admin-delete-btn" data-id="${safeAssId}" title="Delete Assignment">
+                            <i class="fa-solid fa-trash-can"></i> Delete
+                        </button>
+                    </div>
+                </div>
+            ` : '';
+
             card.innerHTML = `
+                ${adminCardHeaderHtml}
                 <div class="qa-grid">
                     <!-- LEFT BOX: QUESTION BOX -->
                     <div class="qa-box question-box">
@@ -1202,6 +1453,40 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 showToast('No PDF uploaded for this assignment yet.', true);
             });
+        });
+
+        // Admin Edit Assignment Buttons
+        document.querySelectorAll('.ass-edit-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (!requireAdmin('edit assignment')) return;
+                const assId = btn.getAttribute('data-id');
+                const assObj = getCombinedAssignments(subjectKey).find(a => a.id === assId);
+                if (assObj) openUploadModalForEdit(assObj);
+            });
+        });
+
+        // Admin Reorder Assignment Buttons
+        const reorderAss = async (assId, dir) => {
+            if (!requireAdmin('reorder assignments')) return;
+            const list = getCombinedAssignments(subjectKey);
+            const idx = list.findIndex(a => a && a.id === assId);
+            const swapIdx = idx + dir;
+            if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return;
+            const orderedIds = list.map(a => a.id);
+            const [moved] = orderedIds.splice(idx, 1);
+            orderedIds.splice(swapIdx, 0, moved);
+            const ok = await assignmentService.reorderAssignments(orderedIds);
+            if (ok) {
+                showToast('Assignments reordered.');
+                renderAssignments(searchInput ? searchInput.value : '');
+            }
+        };
+
+        document.querySelectorAll('.ass-move-up-btn').forEach(btn => {
+            btn.addEventListener('click', () => reorderAss(btn.getAttribute('data-id'), -1));
+        });
+        document.querySelectorAll('.ass-move-down-btn').forEach(btn => {
+            btn.addEventListener('click', () => reorderAss(btn.getAttribute('data-id'), 1));
         });
 
         // Admin Delete Buttons
@@ -1522,23 +1807,73 @@ document.addEventListener('DOMContentLoaded', async () => {
     const qPdfNameDisplay = document.getElementById('qPdfName');
     const aPdfNameDisplay = document.getElementById('aPdfName');
 
+    const uploadModalTitleEl = document.getElementById('uploadModalTitle');
+    const uploadEditingAssIdEl = document.getElementById('uploadEditingAssId');
+    const qPdfCurrentHintEl = document.getElementById('qPdfCurrentHint');
+    const uploadSubmitBtn = document.getElementById('uploadSubmitBtn');
+
+    function openUploadModalForAdd() {
+        if (!isAdminMode) {
+            if (document.getElementById('adminToggleBtn')) document.getElementById('adminToggleBtn').click();
+            return;
+        }
+        if (uploadEditingAssIdEl) uploadEditingAssIdEl.value = '';
+        if (uploadModalTitleEl) uploadModalTitleEl.textContent = 'Upload New Assignment (Admin)';
+        if (uploadSubmitBtn) uploadSubmitBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Save &amp; Publish Assignment';
+        if (qPdfCurrentHintEl) {
+            qPdfCurrentHintEl.style.display = 'none';
+            qPdfCurrentHintEl.textContent = '';
+        }
+        if (adminUploadForm) adminUploadForm.reset();
+        if (qPdfNameDisplay) qPdfNameDisplay.textContent = 'Choose Question PDF...';
+        if (aPdfNameDisplay) aPdfNameDisplay.textContent = 'Choose Solution PDF (Optional)...';
+        populateUploadSubjectSelect(subjectKey);
+        updateUploadChapterDropdown(subjectKey);
+        const chSel = document.getElementById('uploadChapterSelect');
+        if (chSel && activeChapterId && activeChapterId !== 'all') {
+            if (Array.from(chSel.options).some(o => o.value === activeChapterId)) {
+                chSel.value = activeChapterId;
+            }
+        }
+        if (uploadModalBackdrop) uploadModalBackdrop.classList.add('active');
+    }
+
+    function openUploadModalForEdit(assObj) {
+        if (!requireAdmin('edit assignments')) return;
+        if (!assObj) return;
+        if (uploadEditingAssIdEl) uploadEditingAssIdEl.value = assObj.id || '';
+        if (uploadModalTitleEl) uploadModalTitleEl.textContent = 'Edit Assignment (Admin)';
+        if (uploadSubmitBtn) uploadSubmitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Changes';
+        populateUploadSubjectSelect(subjectKey);
+        updateUploadChapterDropdown(subjectKey);
+        const chSel = document.getElementById('uploadChapterSelect');
+        if (chSel && assObj.chapterId) chSel.value = assObj.chapterId;
+        const numInput = document.getElementById('uploadAssNum');
+        if (numInput) numInput.value = assObj.num || 1;
+        const titleInput = document.getElementById('uploadAssTitle');
+        if (titleInput) titleInput.value = assObj.title || '';
+        const qNotesInput = document.getElementById('uploadQuestionNotes');
+        if (qNotesInput) qNotesInput.value = '';
+        const aNotesInput = document.getElementById('uploadAnswerNotes');
+        if (aNotesInput) aNotesInput.value = '';
+        if (qPdfNameDisplay) qPdfNameDisplay.textContent = assObj.questionFile ? `Current: ${assObj.questionFile}` : 'Choose New Question PDF (Optional)...';
+        if (aPdfNameDisplay) aPdfNameDisplay.textContent = assObj.answerFile ? `Current: ${assObj.answerFile}` : 'Choose Solution PDF (Optional)...';
+        if (qPdfCurrentHintEl) {
+            qPdfCurrentHintEl.style.display = 'block';
+            qPdfCurrentHintEl.textContent = 'Leave PDFs blank to keep existing files, or choose a new PDF to replace.';
+        }
+        if (uploadModalBackdrop) uploadModalBackdrop.classList.add('active');
+    }
+
     if (openUploadModalBtn) {
-        openUploadModalBtn.addEventListener('click', () => {
-            if (!isAdminMode) {
-                if (document.getElementById('adminToggleBtn')) document.getElementById('adminToggleBtn').click();
-                return;
-            }
-            if (uploadModalBackdrop) {
-                populateUploadSubjectSelect(subjectKey);
-                updateUploadChapterDropdown(subjectKey);
-                uploadModalBackdrop.classList.add('active');
-            }
-        });
+        openUploadModalBtn.addEventListener('click', () => openUploadModalForAdd());
     }
 
     function closeUploadModal() {
         if (uploadModalBackdrop) uploadModalBackdrop.classList.remove('active');
         if (adminUploadForm) adminUploadForm.reset();
+        if (uploadEditingAssIdEl) uploadEditingAssIdEl.value = '';
+        if (qPdfCurrentHintEl) qPdfCurrentHintEl.style.display = 'none';
         if (qPdfNameDisplay) qPdfNameDisplay.textContent = 'Choose Question PDF...';
         if (aPdfNameDisplay) aPdfNameDisplay.textContent = 'Choose Solution PDF (Optional)...';
     }
@@ -1583,11 +1918,164 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    // Unit / Chapter Manager Modal Logic (Admin)
+    const assUnitModalBackdrop = document.getElementById('assUnitModalBackdrop');
+    const closeAssUnitModalBtn = document.getElementById('closeAssUnitModalBtn');
+    const assUnitForm = document.getElementById('assUnitForm');
+    const assEditingUnitIdEl = document.getElementById('assEditingUnitId');
+    const assUnitLabelInput = document.getElementById('assUnitLabelInput');
+    const assUnitTitleInput = document.getElementById('assUnitTitleInput');
+    const cancelEditAssUnitBtn = document.getElementById('cancelEditAssUnitBtn');
+    const assUnitsManagerList = document.getElementById('assUnitsManagerList');
+
+    function resetAssUnitForm() {
+        if (assEditingUnitIdEl) assEditingUnitIdEl.value = '';
+        if (assUnitLabelInput) assUnitLabelInput.value = `Unit ${subjectChapters.length + 1}`;
+        if (assUnitTitleInput) assUnitTitleInput.value = '';
+        if (cancelEditAssUnitBtn) cancelEditAssUnitBtn.style.display = 'none';
+    }
+
+    function renderAssUnitsManagerList() {
+        if (!assUnitsManagerList) return;
+        if (!subjectChapters || subjectChapters.length === 0) {
+            assUnitsManagerList.innerHTML = '<p style="color: var(--text-muted); font-size: 0.85rem; margin: 0;">No units added yet. Add Unit 1 above.</p>';
+            return;
+        }
+        assUnitsManagerList.innerHTML = subjectChapters.map((ch, idx) => `
+            <div class="ass-unit-manage-row">
+                <div style="min-width:0; flex:1;">
+                    <div style="font-weight:700; font-size:0.86rem; color:var(--text-dark); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(ch.title || ch.name || ch.unit)}</div>
+                    <div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(ch.unit || `Unit ${idx + 1}`)}</div>
+                </div>
+                <div style="display:flex; gap:4px; flex-shrink:0;">
+                    <button type="button" class="ass-admin-mini-btn unit-mgr-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} title="Move Up"><i class="fa-solid fa-arrow-up"></i></button>
+                    <button type="button" class="ass-admin-mini-btn unit-mgr-down" data-idx="${idx}" ${idx === subjectChapters.length - 1 ? 'disabled' : ''} title="Move Down"><i class="fa-solid fa-arrow-down"></i></button>
+                    <button type="button" class="ass-admin-mini-btn unit-mgr-edit" data-idx="${idx}" title="Edit Unit"><i class="fa-solid fa-pen-to-square"></i></button>
+                    <button type="button" class="ass-admin-mini-btn danger unit-mgr-del" data-idx="${idx}" title="Delete Unit"><i class="fa-solid fa-trash-can"></i></button>
+                </div>
+            </div>
+        `).join('');
+
+        assUnitsManagerList.querySelectorAll('.unit-mgr-edit').forEach(b => {
+            b.addEventListener('click', () => {
+                const ch = subjectChapters[Number(b.getAttribute('data-idx'))];
+                if (!ch) return;
+                if (assEditingUnitIdEl) assEditingUnitIdEl.value = ch.id || '';
+                if (assUnitLabelInput) assUnitLabelInput.value = ch.unit || 'Unit 1';
+                if (assUnitTitleInput) assUnitTitleInput.value = ch.name || ch.title || '';
+                if (cancelEditAssUnitBtn) cancelEditAssUnitBtn.style.display = 'inline-flex';
+            });
+        });
+
+        const moveUnit = async (idx, dir) => {
+            if (!requireAdmin('reorder units')) return;
+            const swapIdx = idx + dir;
+            if (swapIdx < 0 || swapIdx >= subjectChapters.length) return;
+            const orderedIds = subjectChapters.map(c => c.id);
+            const [moved] = orderedIds.splice(idx, 1);
+            orderedIds.splice(swapIdx, 0, moved);
+            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters/reorder', {
+                    subjectId: subjectKey,
+                    resourceType: 'notes',
+                    orderedIds
+                });
+                if (res.ok) {
+                    await refreshAssignmentsFromCatalog();
+                    renderAssUnitsManagerList();
+                    showToast('Units reordered.');
+                }
+            }
+        };
+
+        assUnitsManagerList.querySelectorAll('.unit-mgr-up').forEach(b => b.addEventListener('click', () => moveUnit(Number(b.getAttribute('data-idx')), -1)));
+        assUnitsManagerList.querySelectorAll('.unit-mgr-down').forEach(b => b.addEventListener('click', () => moveUnit(Number(b.getAttribute('data-idx')), 1)));
+
+        assUnitsManagerList.querySelectorAll('.unit-mgr-del').forEach(b => {
+            b.addEventListener('click', async () => {
+                if (!requireAdmin('delete unit')) return;
+                const ch = subjectChapters[Number(b.getAttribute('data-idx'))];
+                if (!ch) return;
+                if (!(await customConfirm(`Delete unit "${ch.title || ch.name}"?`))) return;
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                    const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters/delete', {
+                        subjectId: subjectKey,
+                        resourceType: 'notes',
+                        chapterId: ch.id
+                    });
+                    if (res.ok) {
+                        if (activeChapterId === ch.id) activeChapterId = 'all';
+                        await refreshAssignmentsFromCatalog();
+                        renderAssUnitsManagerList();
+                        renderAdminUploadSection();
+                        showToast('Unit deleted.');
+                    }
+                }
+            });
+        });
+    }
+
+    function openAssUnitManagerModal() {
+        if (!requireAdmin('manage units')) return;
+        resetAssUnitForm();
+        renderAssUnitsManagerList();
+        if (assUnitModalBackdrop) assUnitModalBackdrop.classList.add('active');
+    }
+
+    function closeAssUnitModal() {
+        if (assUnitModalBackdrop) assUnitModalBackdrop.classList.remove('active');
+        resetAssUnitForm();
+    }
+
+    if (closeAssUnitModalBtn) closeAssUnitModalBtn.addEventListener('click', closeAssUnitModal);
+    if (cancelEditAssUnitBtn) cancelEditAssUnitBtn.addEventListener('click', resetAssUnitForm);
+    if (assUnitModalBackdrop) {
+        assUnitModalBackdrop.addEventListener('click', (e) => {
+            if (e.target === assUnitModalBackdrop) closeAssUnitModal();
+        });
+    }
+    if (assUnitForm) {
+        assUnitForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!requireAdmin('save unit')) return;
+            const unitLabel = (assUnitLabelInput ? assUnitLabelInput.value : '').trim() || 'Unit 1';
+            const unitName = (assUnitTitleInput ? assUnitTitleInput.value : '').trim();
+            if (!unitName) {
+                showToast('Please enter a chapter/unit name.', true);
+                return;
+            }
+            const editingId = assEditingUnitIdEl ? assEditingUnitIdEl.value.trim() : '';
+            const fullTitle = unitName.startsWith(unitLabel) ? unitName : `${unitLabel}: ${unitName}`;
+            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
+                const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters', {
+                    subjectId: subjectKey,
+                    resourceType: 'notes',
+                    chapter: {
+                        id: editingId || undefined,
+                        unit: unitLabel,
+                        name: unitName,
+                        title: fullTitle
+                    }
+                });
+                if (res.ok) {
+                    resetAssUnitForm();
+                    await refreshAssignmentsFromCatalog();
+                    renderAssUnitsManagerList();
+                    renderAdminUploadSection();
+                    showToast(editingId ? 'Unit updated!' : 'Unit added!');
+                } else if (!res.conflict) {
+                    showToast(res.message || 'Failed to save unit.', true);
+                }
+            }
+        });
+    }
+
     if (adminUploadForm) {
         adminUploadForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             if (!requireAdmin('upload assignments')) return;
 
+            const editingAssId = uploadEditingAssIdEl ? uploadEditingAssIdEl.value.trim() : '';
             const targetSubjectKey = document.getElementById('uploadSubjectSelect').value;
             const targetChapterId = document.getElementById('uploadChapterSelect').value;
             const assNum = parseInt(document.getElementById('uploadAssNum').value, 10);
@@ -1598,8 +2086,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             const qFile = uploadQuestionPdfInput ? uploadQuestionPdfInput.files[0] : null;
             const aFile = uploadAnswerPdfInput ? uploadAnswerPdfInput.files[0] : null;
 
-            if (!qFile) {
-                showToast('Please select a Question PDF file!');
+            if (!editingAssId && !qFile) {
+                showToast('Please select a Question PDF file!', true);
                 return;
             }
 
@@ -1607,11 +2095,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             const origHtml = submitBtn ? submitBtn.innerHTML : '';
             if (submitBtn) {
                 submitBtn.disabled = true;
-                submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Publishing...';
+                submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${editingAssId ? 'Saving...' : 'Publishing...'}`;
             }
 
             try {
-                showToast('Uploading assignment PDF files...');
                 const matchedSub = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(targetSubjectKey) : null;
                 let targetChObj = matchedSub && Array.isArray(matchedSub.chapters)
                     ? matchedSub.chapters.find(c => c.id === targetChapterId)
@@ -1620,23 +2107,41 @@ document.addEventListener('DOMContentLoaded', async () => {
                     targetChObj = subjectChapters.find(c => c.id === targetChapterId) || { unit: 'Unit 1', title: 'Unit 1' };
                 }
 
-                await assignmentService.publishAssignment({
-                    targetSubjectKey: (matchedSub && matchedSub.id) || targetSubjectKey,
-                    targetChapterId: targetChapterId,
-                    targetChObj: targetChObj,
-                    assNum: assNum,
-                    assTitle: assTitle,
-                    qFile: qFile,
-                    aFile: aFile,
-                    qNotes: qNotes,
-                    aNotes: aNotes
-                });
-
-                closeUploadModal();
-                showToast('Assignment Published Successfully!');
+                if (editingAssId) {
+                    showToast('Saving assignment changes...');
+                    await assignmentService.editAssignment({
+                        assId: editingAssId,
+                        targetSubjectKey: (matchedSub && matchedSub.id) || targetSubjectKey,
+                        targetChapterId,
+                        targetChObj,
+                        assNum,
+                        assTitle,
+                        qFile,
+                        aFile,
+                        qNotes,
+                        aNotes
+                    });
+                    closeUploadModal();
+                    showToast('Assignment Updated Successfully!');
+                } else {
+                    showToast('Uploading assignment PDF files...');
+                    await assignmentService.publishAssignment({
+                        targetSubjectKey: (matchedSub && matchedSub.id) || targetSubjectKey,
+                        targetChapterId,
+                        targetChObj,
+                        assNum,
+                        assTitle,
+                        qFile,
+                        aFile,
+                        qNotes,
+                        aNotes
+                    });
+                    closeUploadModal();
+                    showToast('Assignment Published Successfully!');
+                }
 
                 if ((matchedSub && matchedSub.id === subjectKey) || targetSubjectKey === subjectKey) {
-                    activeChapterId = 'all';
+                    if (!editingAssId) activeChapterId = 'all';
                     await fetchAssignments();
                     renderChapterNav();
                     renderAssignments(searchInput ? searchInput.value : '');
@@ -1645,7 +2150,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             } catch (err) {
                 console.error(err);
-                showToast('Error processing PDF file upload.', true);
+                showToast(err.message || 'Error processing PDF file upload.', true);
             } finally {
                 if (submitBtn) {
                     submitBtn.disabled = false;

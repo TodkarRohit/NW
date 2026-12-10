@@ -641,8 +641,37 @@ async function upsertAssignmentInCatalog(assPayload, opts = {}) {
     return mutateCatalog((cat) => {
         cat.assignments = Array.isArray(cat.assignments) ? cat.assignments : [];
         const idx = cat.assignments.findIndex(a => a && a.id === assPayload.id);
-        if (idx >= 0) cat.assignments[idx] = { ...cat.assignments[idx], ...assPayload };
-        else cat.assignments.unshift(assPayload);
+        if (idx >= 0) {
+            cat.assignments[idx] = { ...cat.assignments[idx], ...assPayload };
+        } else {
+            const nextOrder = Number.isFinite(Number(assPayload.order))
+                ? Number(assPayload.order)
+                : (cat.assignments.reduce((max, a) => Math.max(max, Number(a && a.order) || 0), 0) + 1);
+            cat.assignments.push({ ...assPayload, order: nextOrder });
+        }
+    }, opts);
+}
+
+async function reorderAssignments({ subjectKey, orderedIds }, opts = {}) {
+    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+        return { validationError: 'orderedIds array is required.' };
+    }
+    return mutateCatalog((cat) => {
+        cat.assignments = Array.isArray(cat.assignments) ? cat.assignments : [];
+        const idRank = new Map(orderedIds.map((id, i) => [String(id), i]));
+        const rankedItems = [];
+        const unrankedItems = [];
+        cat.assignments.forEach((a) => {
+            if (!a || !a.id) return;
+            if (idRank.has(String(a.id))) rankedItems.push(a);
+            else unrankedItems.push(a);
+        });
+        rankedItems.sort((a, b) => idRank.get(String(a.id)) - idRank.get(String(b.id)));
+        const merged = [...rankedItems, ...unrankedItems].map((a, i) => ({
+            ...a,
+            order: i + 1
+        }));
+        cat.assignments = merged;
     }, opts);
 }
 
@@ -716,6 +745,7 @@ module.exports = {
     attachChapterFile,
     removeChapterFile,
     upsertAssignmentInCatalog,
+    reorderAssignments,
     deleteAssignmentFromCatalog,
     bumpMetaVersion,
     resetForTests

@@ -430,8 +430,10 @@
     let lastCheckAt = 0;
     let currentSyncState = navigator.onLine === false ? 'offline' : 'syncing';
     let lastKnownStateSig = '';
+    let inMemoryCatalogVersion = 0;
 
     function getCatalogVersion() {
+        if (inMemoryCatalogVersion > 0) return inMemoryCatalogVersion;
         const val = parseInt(localStorage.getItem(CATALOG_VER_KEY) || '0', 10);
         return Number.isFinite(val) && val > 0 ? val : 0;
     }
@@ -439,6 +441,7 @@
     function setVersionMeta(version, updatedAt) {
         const ver = parseInt(version, 10);
         if (Number.isFinite(ver) && ver > 0) {
+            inMemoryCatalogVersion = ver;
             localStorage.setItem(CATALOG_VER_KEY, String(ver));
         }
         if (updatedAt) {
@@ -504,7 +507,7 @@
             pill.title = detailText || 'Unable to reach server; showing cached data.';
         } else {
             pill.classList.add('synced');
-            pill.innerHTML = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> <span>Synced • ${escapeHTML(timeStr || 'Now')}</span>`;
+            pill.innerHTML = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> <span>Synced<span class="sync-time-detail"> • ${escapeHTML(timeStr || 'Now')}</span></span>`;
             pill.title = `Catalog v${ver || 1}${savedAt ? ` • Updated ${formatShortTime(savedAt)}` : ''}`;
         }
     }
@@ -736,7 +739,8 @@
         if (checkInFlight) return checkInFlight;
 
         lastCheckAt = now;
-        const localVer = getCatalogVersion();
+        const effectiveVer = inMemoryCatalogVersion > 0 ? inMemoryCatalogVersion : getCatalogVersion();
+        const localVer = effectiveVer;
         const isAdminUnpublished = (typeof checkIsAdmin === 'function' && checkIsAdmin()) && localStorage.getItem('hasUnpublishedChanges') === 'true';
 
         checkInFlight = (async () => {
@@ -755,7 +759,7 @@
                 if (res.ok) {
                     const meta = await res.json();
                     const serverVer = Number(meta && meta.catalog_version ? meta.catalog_version : 0);
-                    if (!hasSyncedCatalog() || (serverVer > 0 && serverVer > localVer)) {
+                    if (!hasSyncedCatalog() || (serverVer > 0 && serverVer !== inMemoryCatalogVersion) || (serverVer > 0 && serverVer > localVer)) {
                         if (isAdminUnpublished && serverVer > localVer) {
                             updateSyncStatusUI('error', `Newer catalog v${serverVer} available on server`);
                             return false;
@@ -826,7 +830,14 @@
     }
 
     async function broadcastUpdate(versionMeta = null) {
-        if (versionMeta && versionMeta.catalog_version) {
+        if (versionMeta && versionMeta.catalog) {
+            applyPublishedCatalogPayload(
+                versionMeta.catalog,
+                versionMeta.catalog_version,
+                versionMeta.updated_at,
+                versionMeta.updated_by
+            );
+        } else if (versionMeta && versionMeta.catalog_version) {
             setVersionMeta(versionMeta.catalog_version, versionMeta.updated_at);
         }
         updateSyncStatusUI('synced');
@@ -1142,6 +1153,28 @@
         await authService.verifySession();
         initSupabaseRealtime();
         updateUnpublishedBanner();
+
+        // Sync open tabs sharing the same origin immediately when another tab publishes/updates catalog
+        window.addEventListener('storage', (e) => {
+            if (!e) return;
+            if (e.key === 'enh_catalog_v2_cache' || e.key === CATALOG_VER_KEY) {
+                if (typeof window.loadCatalogCache === 'function') {
+                    const reloaded = window.loadCatalogCache();
+                    if (reloaded && reloaded.catalog_version) {
+                        inMemoryCatalogVersion = Number(reloaded.catalog_version) || inMemoryCatalogVersion;
+                    }
+                }
+                updateSyncStatusUI('synced');
+                try {
+                    window.dispatchEvent(new CustomEvent('academicStateRefreshed', {
+                        detail: { catalog_version: getCatalogVersion() }
+                    }));
+                } catch (err) {}
+                registeredRealtimeCallbacks.forEach(cb => {
+                    try { cb(); } catch (err) {}
+                });
+            }
+        });
 
         if (localStorage.getItem('hasUnpublishedChanges') !== 'true') {
             try {

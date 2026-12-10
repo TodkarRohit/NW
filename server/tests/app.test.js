@@ -76,7 +76,18 @@ supabaseAdmin.from = (table) => {
                 }
             };
         },
-        async upsert() { return { data: null, error: null }; },
+        upsert(payload) {
+            const rows = Array.isArray(payload) ? payload : (payload ? [payload] : []);
+            const resObj = { data: rows, error: null };
+            return {
+                select() {
+                    return Promise.resolve(resObj);
+                },
+                then(resolve, reject) {
+                    return Promise.resolve(resObj).then(resolve, reject);
+                }
+            };
+        },
         delete() {
             return {
                 async eq() { return { data: null, error: null }; }
@@ -579,4 +590,98 @@ test('Dynamic catalog v2 CRUD, Reorder, Coming Soon, Stable ID/Aliases, File Att
     assert.equal(pubCatRes.status, 200);
     const pubCatJson = await pubCatRes.json();
     assert.equal(pubCatJson.catalog.subjects[0].title, 'Data Structure');
+});
+
+test('Missing resource flags normalize cleanly and assignment reorder enforces RBAC', async () => {
+    catalogStore.resetForTests();
+    storageBlobs.clear();
+    const adminToken = generateToken({ id: 'u_admin_1', username: 'admin1' });
+    const studentToken = generateToken({ id: 'u_student_1', username: 'student1' });
+
+    // Create subject omitting resources.assignments and comingSoon: true
+    const createSubj = await fetch(`${baseUrl}/api/catalog/subjects`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`
+        },
+        body: JSON.stringify({
+            id: 'legacy-os',
+            code: 'PCC-301',
+            title: 'Operating System',
+            branches: ['CSE', 'IT'],
+            semester: 'Semester 3',
+            comingSoon: false,
+            resources: { notes: true, qb: true }
+        })
+    });
+    assert.equal(createSubj.status, 200);
+    const createJson = await createSubj.json();
+    const osSubj = createJson.catalog.subjects.find(s => s.id === 'legacy-os');
+    assert.deepEqual(osSubj.resources, { notes: true, qb: true, assignments: true });
+
+    // Explicitly disable assignments -> stays false in catalog while backend stays queryable
+    const disableAss = await fetch(`${baseUrl}/api/catalog/subjects`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`
+        },
+        body: JSON.stringify({
+            id: 'legacy-os',
+            code: 'PCC-301',
+            title: 'Operating System',
+            branches: ['CSE', 'IT'],
+            semester: 'Semester 3',
+            comingSoon: true,
+            resources: { notes: true, qb: true, assignments: false }
+        })
+    });
+    assert.equal(disableAss.status, 200);
+    const disJson = await disableAss.json();
+    const disSubj = disJson.catalog.subjects.find(s => s.id === 'legacy-os');
+    assert.equal(disSubj.comingSoon, true);
+    assert.equal(disSubj.resources.assignments, false);
+
+    // Upsert two assignments and verify reorder RBAC + ordering
+    for (const [id, num, title] of [['ass-1', 1, 'Process Scheduling'], ['ass-2', 2, 'Memory Paging']]) {
+        const upRes = await fetch(`${baseUrl}/api/assignments/upsert`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${adminToken}`
+            },
+            body: JSON.stringify({ id, subject_key: 'legacy-os', chapter_id: 'unit-1', num, title })
+        });
+        assert.equal(upRes.status, 200);
+    }
+
+    const anonReorder = await fetch(`${baseUrl}/api/assignments/reorder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subjectKey: 'legacy-os', orderedIds: ['ass-2', 'ass-1'] })
+    });
+    assert.equal(anonReorder.status, 401);
+
+    const userReorder = await fetch(`${baseUrl}/api/assignments/reorder`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${studentToken}`
+        },
+        body: JSON.stringify({ subjectKey: 'legacy-os', orderedIds: ['ass-2', 'ass-1'] })
+    });
+    assert.equal(userReorder.status, 403);
+
+    const adminReorder = await fetch(`${baseUrl}/api/assignments/reorder`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`
+        },
+        body: JSON.stringify({ subjectKey: 'legacy-os', orderedIds: ['ass-2', 'ass-1'] })
+    });
+    assert.equal(adminReorder.status, 200);
+    const reorderJson = await adminReorder.json();
+    assert.deepEqual(reorderJson.catalog.assignments.map(a => a.id), ['ass-2', 'ass-1']);
 });

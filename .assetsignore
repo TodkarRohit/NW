@@ -19,3 +19,5 @@ server
 server/**
 scripts
 scripts/**
+docs
+docs/**
