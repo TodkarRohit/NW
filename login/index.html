@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="../assets/styles.css?v=4.2">
+    <link rel="stylesheet" href="../assets/styles.css?v=4.3">
 </head>
 
 <body>
@@ -59,25 +59,35 @@
     </header>
 
     <div class="home-layout">
-        <!-- Sidebar for Branch Selection -->
+        <!-- Sidebar for Semester & Branch Selection -->
         <aside class="home-sidebar" id="homeSidebar">
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0 4px; margin-bottom: 0.8rem;">
-                <h2 class="home-sidebar-title" style="margin: 0; padding: 0;">Branch</h2>
-                <div style="display: flex; align-items: center; gap: 6px;">
-                    <button type="button" id="addBranchBtn" style="display: none; background: rgba(14, 165, 233, 0.12); border: none; color: #0ea5e9; padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; cursor: pointer;" title="Add New Branch">
-                        <i class="fa-solid fa-plus"></i> Add
+            <div class="sidebar-section" data-sidebar-section="semester">
+                <div class="sidebar-section-header">
+                    <button type="button" class="sidebar-collapse-btn" id="semesterSectionToggle" aria-expanded="true" aria-controls="homeSemesterList">
+                        <span class="home-sidebar-title">Semester</span>
+                        <i class="fa-solid fa-chevron-down sidebar-chevron" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="mobile-home-sidebar-close" id="mobileHomeSidebarClose" aria-label="Close Branch Menu">
+                    <button type="button" class="mobile-home-sidebar-close" id="mobileHomeSidebarClose" aria-label="Close Filter Menu">
                         <i class="fa-solid fa-xmark"></i>
                     </button>
                 </div>
+                <ul class="branch-list semester-list" id="homeSemesterList"></ul>
             </div>
-            <ul class="branch-list" id="homeBranchList"></ul>
+
             <div class="sidebar-divider"></div>
-            <div class="sidebar-section-header">
-                <h2 class="home-sidebar-title">Semester</h2>
+
+            <div class="sidebar-section" data-sidebar-section="branch">
+                <div class="sidebar-section-header">
+                    <button type="button" class="sidebar-collapse-btn" id="branchSectionToggle" aria-expanded="true" aria-controls="homeBranchList">
+                        <span class="home-sidebar-title">Branch</span>
+                        <i class="fa-solid fa-chevron-down sidebar-chevron" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" id="addBranchBtn" style="display: none; background: rgba(14, 165, 233, 0.12); border: none; color: #0ea5e9; padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; cursor: pointer;" title="Add New Branch">
+                        <i class="fa-solid fa-plus"></i> Add
+                    </button>
+                </div>
+                <ul class="branch-list" id="homeBranchList"></ul>
             </div>
-            <ul class="branch-list semester-list" id="homeSemesterList"></ul>
         </aside>
 
         <!-- Main Content Area -->
@@ -368,7 +378,7 @@
     <script defer src="../assets/data.js?v=4.1"></script>
     <script defer src="../assets/auth.js?v=4.1"></script>
     <script defer src="../assets/loading-content.js?v=4.1"></script>
-    <script defer src="script.js?v=4.2"></script>
+    <script defer src="script.js?v=4.3"></script>
     <script defer src="../assets/auth-modal.js?v=4.1"></script>
     <script defer src="../assets/ai-launcher.js?v=4.1"></script>
 </body>

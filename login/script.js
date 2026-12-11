@@ -13,6 +13,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     const homeBranchList = document.getElementById('homeBranchList');
     const homeSemesterList = document.getElementById('homeSemesterList');
     const semesterFilterSelect = document.getElementById('semesterFilterSelect');
+    const semesterSectionToggle = document.getElementById('semesterSectionToggle');
+    const branchSectionToggle = document.getElementById('branchSectionToggle');
+
+    function initCollapsibleSidebarSection(toggleBtn, listEl) {
+        if (!toggleBtn || !listEl) return;
+        listEl.classList.remove('is-section-collapsed');
+        toggleBtn.setAttribute('aria-expanded', 'true');
+        toggleBtn.addEventListener('click', () => {
+            const isCollapsed = listEl.classList.toggle('is-section-collapsed');
+            toggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+        });
+    }
+    initCollapsibleSidebarSection(semesterSectionToggle, homeSemesterList);
+    initCollapsibleSidebarSection(branchSectionToggle, homeBranchList);
     const addBranchBtn = document.getElementById('addBranchBtn');
     const branchModalBackdrop = document.getElementById('branchModalBackdrop');
     const closeBranchModalBtn = document.getElementById('closeBranchModalBtn');
@@ -141,8 +155,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     class BranchManager {
         getActiveBranch() {
-            const activeItem = document.querySelector('.branch-item.active');
-            return activeItem ? activeItem.dataset.branch : (localStorage.getItem('user_branch') || 'ALL');
+            const activeItem = homeBranchList
+                ? homeBranchList.querySelector('.branch-item[data-branch].active')
+                : document.querySelector('#homeBranchList .branch-item[data-branch].active');
+            return (activeItem && activeItem.dataset.branch) || localStorage.getItem('user_branch') || 'ALL';
         }
 
         renderSidebar() {
@@ -187,10 +203,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             `;
             }).join('');
 
-            document.querySelectorAll('.branch-item').forEach(item => {
+            homeBranchList.querySelectorAll('.branch-item[data-branch]').forEach(item => {
                 item.addEventListener('click', (e) => {
                     e.preventDefault();
-                    document.querySelectorAll('.branch-item').forEach(b => b.classList.remove('active'));
+                    homeBranchList.querySelectorAll('.branch-item[data-branch]').forEach(b => b.classList.remove('active'));
                     item.classList.add('active');
                     const branchName = item.dataset.branch;
 

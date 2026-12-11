@@ -131,13 +131,60 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0 4px;
-    margin-bottom: 0.7rem;
+    gap: 6px;
+    padding: 0;
+    margin-bottom: 0.55rem;
 }
 
 .sidebar-section-header .home-sidebar-title {
     margin: 0;
     padding: 0;
+}
+
+.sidebar-collapse-btn {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    padding: 6px 8px;
+    min-height: 38px;
+    color: var(--text-dark);
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.16s ease;
+}
+
+.sidebar-collapse-btn:hover {
+    background: var(--surface-secondary);
+}
+
+.sidebar-collapse-btn:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
+.sidebar-chevron {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    transition: transform 0.2s var(--ease-spring);
+}
+
+.sidebar-collapse-btn[aria-expanded="false"] .sidebar-chevron {
+    transform: rotate(-90deg);
+}
+
+.branch-list.is-section-collapsed {
+    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sidebar-chevron {
+        transition: none !important;
+    }
 }
 
 .semester-item {
