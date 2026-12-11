@@ -59,9 +59,9 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 
-// Body Parsers
-app.use(express.json({ limit: '2mb' }));
-app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+// Body Parsers (headroom for multi-subject edits; catalog sanitizer prevents base64 bloat)
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Root / Health Check API
 app.get('/api/health', (req, res) => {

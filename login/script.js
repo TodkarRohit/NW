@@ -103,7 +103,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     await window.supabaseRealtime.cleanOrphans();
                 }
                 const success = await window.supabaseRealtime.pushAndBroadcast();
-                if (success) {
+                if (success === true) {
                     localStorage.setItem('hasUnpublishedChanges', 'false');
                     if (typeof window.updateUnpublishedBanner === 'function') {
                         window.updateUnpublishedBanner();
@@ -113,7 +113,19 @@ document.addEventListener('DOMContentLoaded', async () => {
                         renderSubjectsGrid(searchInput ? searchInput.value : '');
                     }
                 } else {
-                    showToast('Publish failed: Could not update Supabase cloud storage.', true);
+                    const lastErr = typeof window.supabaseRealtime.getLastPublishError === 'function'
+                        ? window.supabaseRealtime.getLastPublishError()
+                        : null;
+                    if (typeof window.updateUnpublishedBanner === 'function') {
+                        window.updateUnpublishedBanner();
+                    }
+                    if (lastErr && lastErr.reloaded) {
+                        showToast(lastErr.message || 'Reloaded latest server catalog.');
+                        renderBranchesSidebar();
+                        renderSubjectsGrid(searchInput ? searchInput.value : '');
+                    } else {
+                        showToast((lastErr && lastErr.message) || 'Publish failed: Changes kept locally.', true);
+                    }
                 }
             } catch (err) {
                 console.error('Publish error:', err);
@@ -310,7 +322,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             try {
                 const editCode = branchModalEditCode.value;
-                const code = branchCodeInput.value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '_');
+                const rawCodeInput = branchCodeInput.value.trim().toUpperCase();
+                const code = (typeof window.canonicalBranchCode === 'function')
+                    ? window.canonicalBranchCode(rawCodeInput)
+                    : rawCodeInput.replace(/[^A-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
                 const name = branchNameInput.value.trim();
 
                 if (!code || !name) {
@@ -1162,17 +1177,22 @@ window.SubjectCard = SubjectCard;
     });
 
     let toastTimer = null;
-    function showToast(message) {
+    function showToast(message, isError = false) {
         const toast = document.getElementById('toast');
         const toastMessage = document.getElementById('toastMessage');
         if (!toast || !toastMessage || !message) return;
 
+        const icon = toast.querySelector('i');
+        if (icon) {
+            icon.className = isError ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check';
+        }
+        toast.classList.toggle('toast-error', Boolean(isError));
         toastMessage.textContent = message;
         toast.classList.add('show');
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => {
             toast.classList.remove('show');
-        }, 3000);
+        }, isError ? 4500 : 3000);
     }
 
     window.addEventListener('pageshow', () => {
