@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="../assets/styles.css?v=4.1">
+    <link rel="stylesheet" href="../assets/styles.css?v=4.2">
 </head>
 
 <body>
@@ -73,24 +73,38 @@
                 </div>
             </div>
             <ul class="branch-list" id="homeBranchList"></ul>
+            <div class="sidebar-divider"></div>
+            <div class="sidebar-section-header">
+                <h2 class="home-sidebar-title">Semester</h2>
+            </div>
+            <ul class="branch-list semester-list" id="homeSemesterList"></ul>
         </aside>
 
         <!-- Main Content Area -->
         <main class="home-main">
             <div class="container main-content">
-        <!-- Search Bar -->
+        <!-- Search Bar & Semester Filter -->
         <section class="search-section">
-            <div class="search-box-wrapper">
-                <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                <label for="searchInput" class="sr-only">Search subjects by name, topic, or code</label>
-                <input type="text" id="searchInput"
-                    placeholder="Search by subject name, topic, or code (e.g. DSA, OOP, OS)..."
-                    aria-label="Search subjects by name, topic, or code" autocomplete="off">
-                <button type="button" class="search-clear-btn" id="searchClearBtn" style="display:none;"
-                    title="Clear Search (Esc)">
-                    <i class="fa-solid fa-circle-xmark"></i>
-                </button>
-                <span class="search-kbd-badge" title="Press Ctrl+K to search"><kbd>Ctrl</kbd> <kbd>K</kbd></span>
+            <div class="search-filter-row">
+                <div class="search-box-wrapper">
+                    <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                    <label for="searchInput" class="sr-only">Search subjects by name, topic, or code</label>
+                    <input type="text" id="searchInput"
+                        placeholder="Search by subject name, topic, or code (e.g. DSA, OOP, OS)..."
+                        aria-label="Search subjects by name, topic, or code" autocomplete="off">
+                    <button type="button" class="search-clear-btn" id="searchClearBtn" style="display:none;"
+                        title="Clear Search (Esc)">
+                        <i class="fa-solid fa-circle-xmark"></i>
+                    </button>
+                    <span class="search-kbd-badge" title="Press Ctrl+K to search"><kbd>Ctrl</kbd> <kbd>K</kbd></span>
+                </div>
+                <div class="semester-select-wrap">
+                    <i class="fa-solid fa-layer-group semester-select-icon" aria-hidden="true"></i>
+                    <label for="semesterFilterSelect" class="sr-only">Filter subjects by semester</label>
+                    <select id="semesterFilterSelect" class="semester-filter-select" aria-label="Filter by semester">
+                        <option value="ALL">All Semesters</option>
+                    </select>
+                </div>
             </div>
             <div id="searchCounter" class="search-counter-badge" style="display:none;"></div>
         </section>
@@ -354,7 +368,7 @@
     <script defer src="../assets/data.js?v=4.1"></script>
     <script defer src="../assets/auth.js?v=4.1"></script>
     <script defer src="../assets/loading-content.js?v=4.1"></script>
-    <script defer src="script.js?v=4.1"></script>
+    <script defer src="script.js?v=4.2"></script>
     <script defer src="../assets/auth-modal.js?v=4.1"></script>
     <script defer src="../assets/ai-launcher.js?v=4.1"></script>
 </body>
