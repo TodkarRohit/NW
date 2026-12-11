@@ -185,10 +185,6 @@
                         </div>
                     </div>
                     <div class="study-ai-header-actions">
-                        <button type="button" class="study-ai-dock-btn" id="studyAiDockToggleBtn" title="Switch Ask AI between Header Dock & Floating Corner">
-                            <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
-                            <span id="studyAiDockToggleLabel">Float Pill</span>
-                        </button>
                         <button type="button" class="study-ai-close-btn" id="studyAiCloseBtn" aria-label="Close Study AI panel">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
@@ -239,16 +235,6 @@
 
         const closeBtn = backdrop.querySelector('#studyAiCloseBtn');
         if (closeBtn) closeBtn.addEventListener('click', closePanel);
-        const dockBtn = backdrop.querySelector('#studyAiDockToggleBtn');
-        if (dockBtn) {
-            dockBtn.addEventListener('click', () => {
-                if (typeof window.getStudyAIDockMode === 'function' && typeof window.setStudyAIDockMode === 'function') {
-                    const current = window.getStudyAIDockMode();
-                    const next = current === 'header' ? 'floating' : 'header';
-                    window.setStudyAIDockMode(next);
-                }
-            });
-        }
         backdrop.addEventListener('click', (e) => {
             if (e.target === backdrop) closePanel();
         });
@@ -571,11 +557,6 @@
         backdrop.querySelectorAll('.study-ai-tab-btn').forEach((btn) => {
             btn.classList.toggle('active', (btn.getAttribute('data-ai-tab') || 'chat') === state.activeTab);
         });
-
-        const dockToggleLabel = backdrop.querySelector('#studyAiDockToggleLabel');
-        if (dockToggleLabel && typeof window.getStudyAIDockMode === 'function') {
-            dockToggleLabel.textContent = window.getStudyAIDockMode() === 'header' ? 'Float Pill' : 'Dock Header';
-        }
 
         const composeForm = backdrop.querySelector('#studyAiComposeForm');
         if (composeForm) {
