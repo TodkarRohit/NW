@@ -120,8 +120,7 @@ router.post('/upload', protect, requireAdmin, upload.single('file'), async (req,
             .from('academic-files')
             .getPublicUrl(storagePath);
 
-        const actor = (req.user && req.user.username) || 'admin';
-        const meta = await catalogStore.bumpMetaVersion(actor);
+        const meta = await catalogStore.getVersionMeta(false);
 
         res.status(200).json({
             success: true,
@@ -158,15 +157,13 @@ router.post('/delete-file', protect, requireAdmin, async (req, res, next) => {
             return res.status(500).json({ success: false, message: error.message });
         }
 
-        const actor = (req.user && req.user.username) || 'admin';
-        const meta = await catalogStore.bumpMetaVersion(actor);
+        const meta = await catalogStore.getVersionMeta(false);
 
         res.status(200).json({
             success: true,
             catalog_version: meta.catalog_version,
             updated_at: meta.updated_at,
             updated_by: meta.updated_by,
-            catalog: meta.catalog || null,
             data
         });
     } catch (err) {

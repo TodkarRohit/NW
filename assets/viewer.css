@@ -875,8 +875,91 @@ body[data-theme="dark"] .action-btn.primary-btn:disabled {
     max-width: 280px;
 }
 
+.close-mobile-sidebar-btn {
+    display: none;
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-page);
+    color: var(--text-heading);
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 1rem;
+}
+
+.mobile-pdf-fallback-card {
+    width: 100%;
+    max-width: 480px;
+    margin: 0.75rem auto;
+    padding: 1.5rem 1.25rem;
+    border-radius: 14px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+}
+
+.mobile-pdf-badge {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--primary-color);
+    background: var(--primary-light);
+    padding: 4px 10px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.mobile-pdf-filename {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text-heading);
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+}
+
+.mobile-pdf-meta {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+}
+
+.mobile-pdf-actions {
+    margin-top: 6px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.mobile-pdf-open-btn {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 10px 20px;
+    border-radius: 9999px;
+}
+
 /* Responsive */
 @media (max-width: 900px) {
+    .close-mobile-sidebar-btn {
+        display: inline-flex !important;
+    }
+
+    #toggleSidebarCollapseBtn {
+        display: none !important;
+    }
     .viewer-header {
         flex-direction: column;
         align-items: stretch;
@@ -914,13 +997,24 @@ body[data-theme="dark"] .action-btn.primary-btn:disabled {
         bottom: 0;
         width: 85%;
         max-width: 320px;
-        z-index: 999;
-        transition: left 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-        box-shadow: 6px 0 24px rgba(0, 0, 0, 0.25);
+        margin-left: 0 !important;
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        visibility: visible !important;
+        z-index: 1500;
+        transition: left 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+        box-shadow: 6px 0 24px rgba(0, 0, 0, 0.28);
     }
 
     .sidebar-panel.open {
         left: 0;
+    }
+
+    .sidebar-panel.collapsed {
+        margin-left: 0 !important;
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        visibility: visible !important;
     }
 
     .sidebar-backdrop {
@@ -928,7 +1022,7 @@ body[data-theme="dark"] .action-btn.primary-btn:disabled {
         position: fixed;
         inset: 0;
         background: rgba(0, 0, 0, 0.5);
-        z-index: 998;
+        z-index: 1490;
         backdrop-filter: blur(4px);
     }
 
@@ -941,11 +1035,18 @@ body[data-theme="dark"] .action-btn.primary-btn:disabled {
     }
 
     .preview-panel {
-        padding: 1.25rem 0.85rem;
+        padding: 1.25rem 0.85rem 92px 0.85rem;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
     }
 
     .notes-document {
-        padding: 1.25rem 0.85rem;
+        padding: 1.15rem 0.85rem;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
     }
 
     .qb-tab-bar {
@@ -2516,21 +2617,43 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
     }
 
     .preview-panel {
-        padding: 10px !important;
+        padding: 10px 10px 92px 10px !important;
         width: 100% !important;
         max-width: 100% !important;
+        min-width: 0 !important;
         box-sizing: border-box !important;
     }
 
-    .chapter-pagination {
-        flex-wrap: wrap !important;
-        gap: 6px !important;
-        justify-content: center !important;
+    .structure-header h2,
+    .uploaded-doc-header,
+    .doc-info,
+    .doc-name {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        overflow-wrap: anywhere !important;
+        word-break: break-word !important;
     }
 
-    .chapter-pagination button {
-        padding: 6px 12px !important;
-        font-size: 0.8rem !important;
+    .chapter-pagination {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
+    .chapter-pagination .page-btn {
+        max-width: 100% !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        padding: 10px 12px !important;
+        box-sizing: border-box !important;
+    }
+
+    .chapter-pagination .nav-title {
+        max-width: 100% !important;
+        font-size: 0.84rem !important;
+        overflow-wrap: anywhere !important;
     }
 
     .resource-switcher-nav {

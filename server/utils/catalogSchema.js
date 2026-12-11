@@ -96,12 +96,18 @@ function normalizeFileObj(doc) {
     return result;
 }
 
+function formatUnitTitle(str) {
+    return String(str || '')
+        .trim()
+        .replace(/^((?:Unit|Chapter|Module|Mod)\s*\d+\s*):(\S)/i, '$1: $2');
+}
+
 function normalizeChapterItem(raw, idx = 0) {
     if (!raw || typeof raw !== 'object') return null;
     const id = String(raw.id || `unit-${idx + 1}`).trim();
-    const unit = String(raw.unit || `Unit ${idx + 1}`).trim();
-    const name = String(raw.name || raw.title || unit).trim();
-    const title = String(raw.title || (name.startsWith(unit) ? name : `${unit}: ${name}`)).trim();
+    const unit = formatUnitTitle(raw.unit || `Unit ${idx + 1}`);
+    const name = formatUnitTitle(raw.name || raw.title || unit);
+    const title = formatUnitTitle(raw.title || (name.startsWith(unit) ? name : `${unit}: ${name}`));
 
     const files = {};
     if (raw.files && typeof raw.files === 'object') {

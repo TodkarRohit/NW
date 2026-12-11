@@ -433,6 +433,15 @@
     let inMemoryCatalogVersion = 0;
     let knownServerVersion = 0;
     let lastPublishError = null;
+    let conflictPromptInFlight = null;
+
+    function isLocalDraftDirty() {
+        try {
+            return typeof localStorage !== 'undefined' && localStorage.getItem('hasUnpublishedChanges') === 'true';
+        } catch (e) {
+            return false;
+        }
+    }
 
     function getCatalogVersion() {
         if (inMemoryCatalogVersion > 0) return inMemoryCatalogVersion;
@@ -621,7 +630,7 @@
         if (pullInFlight) return pullInFlight;
 
         pullInFlight = (async () => {
-            const isAdminUser = typeof checkIsAdmin === 'function' ? checkIsAdmin() : false;
+            const isAdminUser = typeof window.checkIsAdmin === 'function' ? window.checkIsAdmin() : authService.isAdmin();
 
             if (!isAdminUser) {
                 localStorage.setItem('hasUnpublishedChanges', 'false');
@@ -772,7 +781,7 @@
         lastCheckAt = now;
         const effectiveVer = inMemoryCatalogVersion > 0 ? inMemoryCatalogVersion : getCatalogVersion();
         const localVer = effectiveVer;
-        const isAdminUnpublished = (typeof checkIsAdmin === 'function' && checkIsAdmin()) && localStorage.getItem('hasUnpublishedChanges') === 'true';
+        const isAdminUnpublished = (typeof window.checkIsAdmin === 'function' ? window.checkIsAdmin() : authService.isAdmin()) && isLocalDraftDirty();
 
         checkInFlight = (async () => {
             try {
@@ -848,22 +857,44 @@
         if (conflictJson && conflictJson.serverVersion) {
             knownServerVersion = Math.max(knownServerVersion, Number(conflictJson.serverVersion) || 0);
         }
-        const msg = `Conflict detected: Another admin session published updates (v${serverVer}) while you were editing. Reload the latest server catalog now? (Press Cancel to keep your local edits without reloading.)`;
-        const confirmFn = typeof window.customConfirm === 'function'
-            ? window.customConfirm
-            : (m) => Promise.resolve(window.confirm(m));
-        const shouldReload = await confirmFn(msg);
-        if (shouldReload) {
+
+        const isAdmin = typeof window.checkIsAdmin === 'function' ? window.checkIsAdmin() : authService.isAdmin();
+        const hasLocalEdits = isLocalDraftDirty();
+
+        // Read-only / viewer sessions or admins without unpublished local edits must never be interrupted with a conflict modal
+        if (!isAdmin || !hasLocalEdits) {
             await pullLatestStateFromSupabase(true);
-            localStorage.setItem('hasUnpublishedChanges', 'false');
-            updateUnpublishedBanner();
-            if (typeof retryFn === 'function') {
-                return await retryFn();
-            }
-            return { reloaded: true };
+            return { reloaded: true, silent: true };
         }
-        updateSyncStatusUI('error', `Conflict: server is at v${serverVer}`);
-        return { reloaded: false };
+
+        if (conflictPromptInFlight) {
+            return conflictPromptInFlight;
+        }
+
+        conflictPromptInFlight = (async () => {
+            const msg = `Conflict detected: Another admin session published updates (v${serverVer}) while you were editing. Reload the latest server catalog now? (Press Cancel to keep your local edits without reloading.)`;
+            const confirmFn = typeof window.customConfirm === 'function'
+                ? window.customConfirm
+                : (m) => Promise.resolve(window.confirm(m));
+            const shouldReload = await confirmFn(msg);
+            if (shouldReload) {
+                await pullLatestStateFromSupabase(true);
+                localStorage.setItem('hasUnpublishedChanges', 'false');
+                updateUnpublishedBanner();
+                if (typeof retryFn === 'function') {
+                    return await retryFn();
+                }
+                return { reloaded: true };
+            }
+            updateSyncStatusUI('error', `Conflict: server is at v${serverVer}`);
+            return { reloaded: false };
+        })();
+
+        try {
+            return await conflictPromptInFlight;
+        } finally {
+            conflictPromptInFlight = null;
+        }
     }
 
     async function broadcastUpdate(versionMeta = null) {

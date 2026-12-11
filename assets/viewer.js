@@ -19,8 +19,37 @@ document.addEventListener('DOMContentLoaded', () => {
                 candidate = String(rawUrl).split('?')[0].split('/').pop() || '';
             }
         }
-        candidate = candidate.replace(/^\d{10,}[_-](?:[0-9a-f]{6,12}[_-])?/i, '');
+        candidate = candidate.replace(/^\d{10,16}[_-](?:[0-9a-f]{4,16}[_-])?/i, '');
         return candidate || 'document.pdf';
+    }
+
+    function formatUnitDisplayTitle(rawTitle) {
+        return String(rawTitle || '')
+            .trim()
+            .replace(/^((?:Unit|Chapter|Module|Mod)\s*\d+\s*):(\S)/i, '$1: $2');
+    }
+
+    function dedupeFileList(files) {
+        const seen = new Set();
+        const result = [];
+        (Array.isArray(files) ? files : []).forEach((f) => {
+            if (!f || typeof f !== 'object') return;
+            const rawUrl = String(f.url || f.data || '').split('?')[0].trim().toLowerCase();
+            const cleanName = getDisplayFileName(f.name, f.url || f.data).toLowerCase();
+            const key = `${cleanName}|${rawUrl}`;
+            if (seen.has(key) || (cleanName && seen.has(`name:${cleanName}`))) return;
+            seen.add(key);
+            if (cleanName) seen.add(`name:${cleanName}`);
+            result.push(f);
+        });
+        return result;
+    }
+
+    function isMobilePdfFallbackBrowser() {
+        const ua = (navigator && navigator.userAgent) || '';
+        const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+        const isSmallCoarse = window.innerWidth <= 768 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        return isMobileUA || isSmallCoarse;
     }
     class ThemeManager {
         static init() {
@@ -247,8 +276,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         items.forEach((item, index) => {
             if (!item) return;
-            const displayTitle = item.title || item.name || `Unit ${index + 1}`;
-            const displayName = item.name || item.title || '';
+            const displayTitle = formatUnitDisplayTitle(item.title || item.name || `Unit ${index + 1}`);
+            const displayName = formatUnitDisplayTitle(item.name || item.title || '');
             const matches = displayTitle.toLowerCase().includes(searchLower) || displayName.toLowerCase().includes(searchLower);
 
             if (matches) {
@@ -265,6 +294,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const nFile = getItemDocFile(index, 'notes');
                     if (nFile) uploadedFiles.push(nFile);
                 }
+                uploadedFiles = dedupeFileList(uploadedFiles);
                 const hasDoc = !isBlockedComingSoon && uploadedFiles.length > 0;
                 const statusBadgeHtml = hasDoc
                     ? (isAdminMode && isPublicComingSoon
@@ -388,7 +418,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     btnInner.style.borderBottom = '1px solid transparent';
 
                     dropdown.innerHTML = uploadedFiles.map(f => {
-                        const displayFile = getDisplayFileName(f.name, f.data);
+                        const displayFile = getDisplayFileName(f.name, f.url || f.data);
                         return `
                         <div style="display: flex; align-items: center; gap: 8px; color: var(--text-muted);">
                             <i class="fa-regular fa-file-pdf" style="color: #ef4444; font-size: 1.1rem; flex-shrink: 0;"></i>
@@ -400,15 +430,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     itemBtn.appendChild(dropdown);
                 }
 
-                itemBtn.addEventListener('click', () => {
+                itemBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
                     activeIndex = index;
                     renderItemList(chapterSearchInput.value);
                     loadItemContent(activeIndex);
 
-                    // Close mobile sidebar if opened
-                    if (window.innerWidth <= 900) {
+                    // Auto-close mobile drawer on chapter selection and reset toggle button text
+                    if (window.innerWidth <= 900 && sidebarPanel) {
                         sidebarPanel.classList.remove('open');
-                        sidebarBackdrop.classList.remove('active');
+                        sidebarPanel.classList.remove('collapsed');
+                        if (sidebarBackdrop) sidebarBackdrop.classList.remove('active');
+                        const toggleTextEl = document.getElementById('toggleSidebarText');
+                        const toggleIconEl = document.getElementById('toggleSidebarIcon');
+                        if (toggleTextEl) toggleTextEl.textContent = 'Chapters';
+                        if (toggleIconEl) toggleIconEl.className = 'fa-solid fa-bars';
                     }
                 });
 
@@ -491,7 +527,8 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) { }
 
         const currentItem = items[index];
-        currentChapterName.textContent = currentItem.title;
+        const formattedTitle = formatUnitDisplayTitle(currentItem.title || currentItem.name || `Unit ${index + 1}`);
+        currentChapterName.textContent = formattedTitle;
 
         // Question Bank / Assignment Sub-Tab Bar HTML
         let qbTabBarHTML = '';
@@ -542,11 +579,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const safeDocName = escapeHTML(rawDisplayDocName);
             const safeDocDate = escapeHTML(docData.date || '');
             const safeDocSize = escapeHTML(formatFileSize(docData.size));
-            const safeItemTitle = escapeHTML(currentItem.title);
-            const safeItemLabel = escapeHTML(currentItem.name || currentItem.title);
+            const safeItemTitle = escapeHTML(formattedTitle);
+            const safeItemLabel = escapeHTML(formatUnitDisplayTitle(currentItem.name || formattedTitle));
             const safeSubjTitle = escapeHTML(subjectData.title);
             const safeSubjSem = escapeHTML(subjectData.semester);
             const safeTypeLabel = escapeHTML(typeLabel);
+            const isPdfFile = Boolean(safeDocSrc && (!docData.mime || docData.mime === 'application/pdf' || docData.type === 'application/pdf'));
+            const useMobilePdfCard = isPdfFile && isMobilePdfFallbackBrowser();
 
             notesDocument.innerHTML = `
                 ${qbTabBarHTML}
@@ -560,7 +599,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="doc-preview-body">
                         ${safeDocSrc && String(docData.mime || docData.type || '').startsWith('image/') ? `
                             <img src="${escapeHTML(safeDocSrc)}" alt="Document Preview" style="max-width: 100%; max-height: 480px; object-fit: contain; border-radius: 6px;">
-                        ` : safeDocSrc && (!docData.mime || docData.mime === 'application/pdf' || docData.type === 'application/pdf') ? `
+                        ` : useMobilePdfCard ? `
+                            <div class="mobile-pdf-fallback-card">
+                                <div class="mobile-pdf-badge"><i class="fa-solid fa-file-pdf"></i> PDF Document Ready</div>
+                                <div class="mobile-pdf-filename">${safeDocName}</div>
+                                <div class="mobile-pdf-meta">${safeDocSize}${safeDocDate ? ` &bull; ${safeDocDate}` : ''}</div>
+                                <div class="mobile-pdf-actions">
+                                    <a href="${escapeHTML(safeDocSrc)}" target="_blank" rel="noopener noreferrer" class="upload-action-pill mobile-pdf-open-btn">
+                                        <i class="fa-solid fa-arrow-up-right-from-square"></i> Open PDF
+                                    </a>
+                                </div>
+                            </div>
+                        ` : isPdfFile ? `
                             <iframe src="${escapeHTML(safeDocSrc)}" loading="lazy" title="PDF Preview"></iframe>
                         ` : safeDocSrc ? `
                             <div style="text-align: center; padding: 2rem; color: #475569;">
@@ -578,7 +628,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <div class="doc-file-icon">📄</div>
                             <div>
                                 <div class="doc-name">${safeDocName}</div>
-                                <div class="doc-meta">Uploaded on ${safeDocDate} &bull; ${safeDocSize}</div>
+                                <div class="doc-meta">${safeDocDate ? `Uploaded on ${safeDocDate} &bull; ` : ''}${safeDocSize}</div>
                             </div>
                         </div>
                         <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
@@ -589,16 +639,6 @@ document.addEventListener('DOMContentLoaded', () => {
                                 ` : ''}
                             </div>
                         </div>
-                    </div>
-                </div>
-
-                <div class="document-outline-card">
-                    <h4>📋 ${isQB ? (currentQBView === 'questions' ? 'Question Bank Paper' : 'Answer Key & Solutions') : 'Chapter'} Details</h4>
-                    <div class="outline-sections-grid">
-                        <div class="outline-item"><span class="outline-item-num">01</span> ${safeItemLabel}</div>
-                        <div class="outline-item"><span class="outline-item-num">02</span> Subject: ${safeSubjTitle}</div>
-                        <div class="outline-item"><span class="outline-item-num">03</span> Semester: ${safeSubjSem}</div>
-                        <div class="outline-item"><span class="outline-item-num">04</span> View Mode: ${isQB ? escapeHTML(currentQBView.toUpperCase()) : 'Study Notes'}</div>
                     </div>
                 </div>
             `;
@@ -945,9 +985,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const uploadResData = await uploadRes.json();
-                if (uploadResData && uploadResData.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
-                    window.supabaseRealtime.setVersionMeta(uploadResData.catalog_version, uploadResData.updated_at);
-                }
                 const publicUrl = uploadResData.publicUrl || '';
 
                 const docData = {
@@ -966,7 +1003,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         chapterId: items[targetIndex] ? items[targetIndex].id : '',
                         view: selectedDocType,
                         file: docData
-                    }, { expectedVersion: uploadResData.catalog_version });
+                    });
                     if (!attachRes.ok) {
                         if (!attachRes.conflict) showToast(attachRes.message || 'Failed to attach uploaded file to catalog.', true);
                         return;
@@ -1043,9 +1080,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             const uploadResData = await uploadRes.json();
-            if (uploadResData && uploadResData.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
-                window.supabaseRealtime.setVersionMeta(uploadResData.catalog_version, uploadResData.updated_at);
-            }
             const publicUrl = uploadResData.publicUrl || '';
 
             const docData = {
@@ -1064,7 +1098,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     chapterId: items[activeIndex] ? items[activeIndex].id : '',
                     view: isQB ? currentQBView : 'notes',
                     file: docData
-                }, { expectedVersion: uploadResData.catalog_version });
+                });
                 if (!attachRes.ok) {
                     if (!attachRes.conflict) showToast(attachRes.message || 'Failed to attach uploaded file to catalog.', true);
                     return;
@@ -1192,7 +1226,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function updatePagination(index) {
         if (index > 0 && items[index - 1]) {
             prevChapterBtn.disabled = false;
-            prevChapterTitle.textContent = items[index - 1].title;
+            prevChapterTitle.textContent = formatUnitDisplayTitle(items[index - 1].title);
         } else {
             prevChapterBtn.disabled = true;
             prevChapterTitle.textContent = 'None';
@@ -1200,7 +1234,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (index < items.length - 1 && items[index + 1]) {
             nextChapterBtn.disabled = false;
-            nextChapterTitle.textContent = items[index + 1].title;
+            nextChapterTitle.textContent = formatUnitDisplayTitle(items[index + 1].title);
         } else {
             nextChapterBtn.disabled = true;
             nextChapterTitle.textContent = 'End of List';
@@ -1390,19 +1424,25 @@ document.addEventListener('DOMContentLoaded', () => {
             publishBtn.disabled = true;
 
             try {
+                let success = false;
                 if (window.supabaseRealtime && typeof window.supabaseRealtime.pushAndBroadcast === 'function') {
-                    await window.supabaseRealtime.pushAndBroadcast();
+                    success = await window.supabaseRealtime.pushAndBroadcast();
                 } else if (typeof pushAndBroadcastStateChange === 'function') {
-                    await pushAndBroadcastStateChange();
+                    success = await pushAndBroadcastStateChange();
                 }
-                localStorage.setItem('hasUnpublishedChanges', 'false');
-                if (typeof window.updateUnpublishedBanner === 'function') {
-                    window.updateUnpublishedBanner();
-                }
-                if (typeof showToast === 'function') {
-                    showToast('Changes published successfully to all users!');
+                if (success === true) {
+                    localStorage.setItem('hasUnpublishedChanges', 'false');
+                    if (typeof window.updateUnpublishedBanner === 'function') {
+                        window.updateUnpublishedBanner();
+                    }
+                    if (typeof showToast === 'function') {
+                        showToast('Changes published successfully to all users!');
+                    }
                 } else {
-                    alert('Changes published successfully!');
+                    const lastErr = window.supabaseRealtime && typeof window.supabaseRealtime.getLastPublishError === 'function'
+                        ? window.supabaseRealtime.getLastPublishError()
+                        : null;
+                    showToast((lastErr && lastErr.message) || 'Publish failed: Changes kept locally.', true);
                 }
             } catch (err) {
                 console.error(err);
@@ -1573,16 +1613,28 @@ document.addEventListener('DOMContentLoaded', () => {
         const mobileSidebarToggle = document.getElementById('mobileSidebarToggle');
         const toggleSidebarDesktopBtn = document.getElementById('toggleSidebarDesktopBtn');
         const toggleSidebarCollapseBtn = document.getElementById('toggleSidebarCollapseBtn');
+        const closeMobileSidebarBtn = document.getElementById('closeMobileSidebarBtn');
         const toggleSidebarText = document.getElementById('toggleSidebarText');
         const toggleSidebarIcon = document.getElementById('toggleSidebarIcon');
 
-        function updateSidebarToggleLabel(isCollapsed) {
+        function updateSidebarToggleLabel(isHidden) {
+            const isMobile = window.innerWidth <= 900;
             if (toggleSidebarText) {
-                toggleSidebarText.textContent = isCollapsed ? 'Show Sidebar' : 'Hide Sidebar';
+                toggleSidebarText.textContent = isHidden
+                    ? (isMobile ? 'Chapters' : 'Show Sidebar')
+                    : (isMobile ? 'Hide Chapters' : 'Hide Sidebar');
             }
             if (toggleSidebarIcon) {
-                toggleSidebarIcon.className = isCollapsed ? 'fa-solid fa-bars' : 'fa-solid fa-bars-staggered';
+                toggleSidebarIcon.className = isHidden ? 'fa-solid fa-bars' : 'fa-solid fa-bars-staggered';
             }
+        }
+
+        function closeMobileDrawer() {
+            if (!sidebarPanel) return;
+            sidebarPanel.classList.remove('open');
+            sidebarPanel.classList.remove('collapsed');
+            if (sidebarBackdrop) sidebarBackdrop.classList.remove('active');
+            updateSidebarToggleLabel(true);
         }
 
         function toggleSidebar(e) {
@@ -1610,20 +1662,38 @@ document.addEventListener('DOMContentLoaded', () => {
         if (toggleSidebarCollapseBtn) {
             toggleSidebarCollapseBtn.addEventListener('click', toggleSidebar);
         }
+        if (closeMobileSidebarBtn) {
+            closeMobileSidebarBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                closeMobileDrawer();
+            });
+        }
 
         document.addEventListener('click', (e) => {
             if (window.innerWidth <= 900 && sidebarPanel && sidebarPanel.classList.contains('open')) {
                 if (!sidebarPanel.contains(e.target) && (!mobileSidebarToggle || !mobileSidebarToggle.contains(e.target)) && (!toggleSidebarDesktopBtn || !toggleSidebarDesktopBtn.contains(e.target))) {
-                    sidebarPanel.classList.remove('open');
-                    sidebarPanel.classList.add('collapsed');
+                    closeMobileDrawer();
                 }
             }
         });
 
-        if (localStorage.getItem('sidebarCollapsed') === 'true' && sidebarPanel && window.innerWidth > 900) {
+        window.addEventListener('resize', () => {
+            if (window.innerWidth <= 900) {
+                if (sidebarPanel && !sidebarPanel.classList.contains('open')) {
+                    closeMobileDrawer();
+                }
+            } else if (sidebarBackdrop) {
+                sidebarBackdrop.classList.remove('active');
+                if (sidebarPanel) sidebarPanel.classList.remove('open');
+                updateSidebarToggleLabel(sidebarPanel ? sidebarPanel.classList.contains('collapsed') : false);
+            }
+        });
+
+        if (window.innerWidth <= 900) {
+            closeMobileDrawer();
+        } else if (localStorage.getItem('sidebarCollapsed') === 'true' && sidebarPanel) {
             sidebarPanel.classList.add('collapsed');
-            if (toggleSidebarText) toggleSidebarText.textContent = 'Show Sidebar';
-            if (toggleSidebarIcon) toggleSidebarIcon.className = 'fa-solid fa-bars';
+            updateSidebarToggleLabel(true);
         }
 
         window.addEventListener('academicStateRefreshed', () => {

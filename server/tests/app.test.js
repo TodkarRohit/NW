@@ -767,3 +767,53 @@ test('Base64 bloat offloads to storage URL, AI___DS canonicalizes to AIDS, >2MB 
     assert.ok(qbFiles.qb_answers.url.startsWith('https://'));
     assert.equal(Object.keys(getJson.catalog.docs || {}).length, 0);
 });
+
+test('File upload + attach increments catalog_version once and formats chapter colon spacing', async () => {
+    catalogStore.resetForTests();
+    storageBlobs.clear();
+    uploadedFiles = [];
+    const adminToken = generateToken({ id: 'u_admin_1', username: 'admin1' });
+
+    const seedRes = await fetch(`${baseUrl}/api/catalog/subjects`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+            id: 'os',
+            code: 'OS',
+            title: 'Operating System and Administration [OS]',
+            chapters: [{ id: 'os-u1', unit: 'Unit 1', name: 'Unit 1:Processes', title: 'Unit 1:Processes' }]
+        })
+    });
+    assert.equal(seedRes.status, 200);
+    const seedJson = await seedRes.json();
+    const verBefore = seedJson.catalog_version;
+    assert.equal(seedJson.catalog.subjects[0].chapters[0].title, 'Unit 1: Processes');
+
+    const upForm = new FormData();
+    upForm.append('file', new Blob(['%PDF-1.4\n%%EOF'], { type: 'application/pdf' }), '1788715532774_OSA_unit1_notes.pdf');
+    upForm.append('path', 'notes/os/os-u1/OSA_unit1_notes.pdf');
+    const upRes = await fetch(`${baseUrl}/api/assignments/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: upForm
+    });
+    assert.equal(upRes.status, 200);
+    const upJson = await upRes.json();
+    assert.equal(upJson.catalog_version, verBefore);
+
+    const attRes = await fetch(`${baseUrl}/api/catalog/files`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+            action: 'attach',
+            subjectId: 'os',
+            resourceType: 'notes',
+            chapterId: 'os-u1',
+            view: 'notes',
+            file: { name: '1788715532774_OSA_unit1_notes.pdf', url: upJson.publicUrl, size: 128, mime: 'application/pdf' }
+        })
+    });
+    assert.equal(attRes.status, 200);
+    const attJson = await attRes.json();
+    assert.equal(attJson.catalog_version, verBefore + 1);
+});

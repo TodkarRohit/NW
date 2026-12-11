@@ -55,6 +55,8 @@
                 letter-spacing: -0.01em;
                 box-shadow: 0 10px 28px rgba(0, 113, 227, 0.28), 0 2px 8px rgba(0, 0, 0, 0.12);
                 cursor: pointer;
+                transform: translateZ(0);
+                will-change: transform, opacity;
                 transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, background-color 0.2s ease;
                 -webkit-tap-highlight-color: transparent;
             }
@@ -64,6 +66,11 @@
             }
             .ask-ai-fab:active {
                 transform: scale(0.96);
+            }
+            .ask-ai-fab.is-tucked {
+                opacity: 0 !important;
+                pointer-events: none !important;
+                transform: translateY(16px) scale(0.92) !important;
             }
             .ask-ai-fab:focus-visible {
                 outline: 2px solid #0071e3;
@@ -158,6 +165,29 @@
         }
     }
 
+    function updateFabOverlapState() {
+        const fab = document.getElementById('askAiFloatingBtn');
+        if (!fab) return;
+        const navTargets = document.querySelectorAll('.chapter-pagination, .page-btn, footer');
+        if (!navTargets || navTargets.length === 0) {
+            fab.classList.remove('is-tucked');
+            return;
+        }
+        const fabRect = fab.getBoundingClientRect();
+        const vh = window.innerHeight || document.documentElement.clientHeight;
+        let overlaps = false;
+        navTargets.forEach((el) => {
+            if (!el || el.offsetParent === null) return;
+            const r = el.getBoundingClientRect();
+            const verticallyNear = r.top < vh - 8 && r.bottom > vh - 96;
+            const horizontallyNear = r.right > Math.max(0, (window.innerWidth || 390) - fabRect.width - 42);
+            if (verticallyNear && horizontallyNear) {
+                overlaps = true;
+            }
+        });
+        fab.classList.toggle('is-tucked', overlaps);
+    }
+
     function syncLauncherVisibility() {
         const existing = document.getElementById('askAiFloatingBtn');
         const enabled = isEnabled();
@@ -165,7 +195,10 @@
             if (existing) existing.remove();
             return;
         }
-        if (existing) return;
+        if (existing) {
+            updateFabOverlapState();
+            return;
+        }
 
         injectMinimalFabStyles();
         const btn = document.createElement('button');
@@ -182,12 +215,25 @@
         `;
         btn.addEventListener('click', () => openAssistantPanel());
         document.body.appendChild(btn);
+        updateFabOverlapState();
+    }
+
+    let fabScrollRaf = null;
+    function scheduleFabOverlapCheck() {
+        if (fabScrollRaf) return;
+        fabScrollRaf = requestAnimationFrame(() => {
+            fabScrollRaf = null;
+            updateFabOverlapState();
+        });
     }
 
     window.openStudyAI = openAssistantPanel;
     window.syncStudyAILauncher = syncLauncherVisibility;
 
     document.addEventListener('DOMContentLoaded', syncLauncherVisibility);
+    window.addEventListener('scroll', scheduleFabOverlapCheck, { passive: true });
+    window.addEventListener('resize', scheduleFabOverlapCheck, { passive: true });
+    window.addEventListener('academicStateRefreshed', scheduleFabOverlapCheck);
     window.addEventListener('enh_ai_flag_changed', syncLauncherVisibility);
     window.addEventListener('storage', (e) => {
         if (e && e.key === AI_UI_STORAGE_KEY) syncLauncherVisibility();
