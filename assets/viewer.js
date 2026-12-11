@@ -422,7 +422,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         return `
                         <div style="display: flex; align-items: center; gap: 8px; color: var(--text-muted);">
                             <i class="fa-regular fa-file-pdf" style="color: #ef4444; font-size: 1.1rem; flex-shrink: 0;"></i>
-                            <span style="overflow-wrap: anywhere; word-break: break-word; flex: 1;" title="${escapeHTML(displayFile)}">${escapeHTML(displayFile)}</span>
+                            <span style="overflow-wrap: break-word; word-break: normal; min-width: 0; flex: 1;" title="${escapeHTML(displayFile)}">${escapeHTML(displayFile)}</span>
                         </div>
                     `;
                     }).join('');

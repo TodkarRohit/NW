@@ -117,7 +117,20 @@ body {
     border-right: 1px solid var(--border-color);
     padding: 1.5rem 1rem;
     flex-shrink: 0;
-    transition: transform 0.3s ease;
+    transition: transform 0.25s ease, opacity 0.2s ease;
+}
+
+.mobile-home-sidebar-close {
+    display: none;
+    background: var(--surface-secondary);
+    border: 1px solid var(--border-color);
+    color: var(--text-dark);
+    width: 34px;
+    height: 34px;
+    border-radius: 9999px;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
 }
 
 .home-sidebar-title {
@@ -236,17 +249,20 @@ body {
     .home-sidebar.active {
         transform: translateX(0);
     }
+
+    .mobile-home-sidebar-close {
+        display: inline-flex;
+    }
 }
 
 /* ==========================================================================
-   Header Section (Apple-inspired translucent sticky header)
+   Header Section (Apple-inspired clean top header; non-sticky so cards never slide underneath)
    ========================================================================== */
 .hub-header {
-    background: rgba(255, 255, 255, 0.88);
+    background: var(--card-bg);
     color: var(--text-dark);
     padding: 1rem 0 1.05rem 0;
-    position: sticky;
-    top: 0;
+    position: relative;
     z-index: 1000;
     border-bottom: 1px solid var(--border-color);
     box-shadow: 0 1px 12px rgba(0, 0, 0, 0.04);
@@ -260,7 +276,7 @@ body {
 }
 
 [data-theme="dark"] .hub-header {
-    background: rgba(28, 28, 30, 0.88);
+    background: var(--card-bg);
     color: var(--text-dark);
     border-bottom: 1px solid var(--border-color);
     box-shadow: 0 1px 16px rgba(0, 0, 0, 0.45);
@@ -1494,10 +1510,12 @@ footer.footer {
     color: var(--text-dark);
     width: 100%;
     max-width: 430px;
-    max-height: calc(100vh - 32px);
-    max-height: calc(100dvh - 32px);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
     position: relative;
-    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
 }
 
 .close-modal-btn.custom-close-btn {
@@ -1524,22 +1542,23 @@ footer.footer {
 
 .custom-login-header {
     text-align: center;
-    padding: 22px 24px 8px;
+    padding: 16px 22px 6px;
+    flex-shrink: 0;
 }
 .custom-user-icon {
-    width: 48px;
-    height: 48px;
+    width: 42px;
+    height: 42px;
     background: var(--primary-light);
     color: var(--primary-color);
     border-radius: 50%;
-    margin: 0 auto 10px;
+    margin: 0 auto 8px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 20px;
+    font-size: 18px;
 }
 .custom-login-header h2 {
-    font-size: 1.25rem;
+    font-size: 1.15rem;
     font-weight: 700;
     letter-spacing: -0.02em;
     margin: 0;
@@ -1547,7 +1566,32 @@ footer.footer {
 }
 
 .custom-login-body {
-    padding: 8px 24px 24px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+}
+
+.auth-scroll-fields {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 22px 10px;
+    -webkit-overflow-scrolling: touch;
+}
+
+.auth-modal-footer {
+    flex-shrink: 0;
+    padding: 12px 22px 16px;
+    border-top: 1px solid var(--border-color);
+    background: var(--card-bg);
+}
+
+.auth-modal-footer .custom-error {
+    margin-bottom: 10px;
 }
 
 .custom-login-body .login-hint {
@@ -2240,23 +2284,18 @@ footer.footer {
     .resource-switcher-nav {
         display: flex !important;
         align-items: center !important;
-        justify-content: flex-start !important;
-        gap: 6px !important;
         width: 100% !important;
         max-width: 100% !important;
-        overflow-x: auto !important;
-        -webkit-overflow-scrolling: touch !important;
-        padding: 4px 2px 6px 2px !important;
+        flex-wrap: wrap !important;
+        justify-content: center !important;
+        gap: 6px !important;
+        overflow-x: visible !important;
+        padding: 4px 2px !important;
         margin-top: 0.4rem !important;
-        scrollbar-width: none !important;
-    }
-
-    .resource-switcher-nav::-webkit-scrollbar {
-        display: none !important;
     }
 
     .res-tab-pill {
-        flex-shrink: 0 !important;
+        flex: 0 1 auto !important;
         padding: 5px 10px !important;
         font-size: 0.78rem !important;
         white-space: nowrap !important;
@@ -2273,14 +2312,23 @@ footer.footer {
         width: 95vw !important;
         max-width: 95vw !important;
         margin: 0 auto !important;
-        max-height: 88vh !important;
-        overflow-y: auto !important;
+        max-height: 90vh !important;
+        max-height: 90dvh !important;
+        overflow: hidden !important;
         border-radius: 16px !important;
         box-shadow: 0 10px 40px rgba(0,0,0,0.5) !important;
     }
 
     .custom-login-body {
-        padding: 14px 16px 20px !important;
+        padding: 0 !important;
+    }
+
+    .auth-scroll-fields {
+        padding: 8px 14px 10px !important;
+    }
+
+    .auth-modal-footer {
+        padding: 10px 14px 14px !important;
     }
 
     .custom-form-group input,
@@ -2346,7 +2394,7 @@ footer.footer {
 .custom-field-label {
     font-size: 0.8rem;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.92);
+    color: var(--text-muted);
     padding-left: 6px;
     margin: 0;
     display: block;
@@ -2853,7 +2901,7 @@ footer.footer {
     justify-content: center;
     flex-wrap: wrap;
     gap: 6px;
-    font-size: 0.8rem;
+    font-size: 0.82rem;
     color: var(--text-muted, #64748b);
 }
 
@@ -2867,14 +2915,38 @@ footer.footer {
     text-decoration: underline;
 }
 
+[data-theme="dark"] .viewer-breadcrumb {
+    color: #cbd5e1;
+}
+
+[data-theme="dark"] .viewer-breadcrumb strong {
+    color: #f8fafc;
+}
+
+[data-theme="dark"] .viewer-breadcrumb a {
+    color: #60a5fa;
+}
+
+[data-theme="dark"] .viewer-breadcrumb a:hover {
+    color: #93c5fd;
+}
+
 .assignments-header .viewer-breadcrumb {
     color: var(--text-muted);
     justify-content: center;
     margin-bottom: 4px;
 }
 
+[data-theme="dark"] .assignments-header .viewer-breadcrumb {
+    color: #cbd5e1;
+}
+
 .assignments-header .viewer-breadcrumb a {
     color: var(--primary-color);
+}
+
+[data-theme="dark"] .assignments-header .viewer-breadcrumb a {
+    color: #60a5fa;
 }
 
 .semester-manage-row {

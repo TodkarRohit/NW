@@ -342,9 +342,14 @@ window.customConfirm = function (message) {
 };
 
 class NavigationManager {
+    static isInSubdir(path, dirName) {
+        const clean = String(path || '').toLowerCase();
+        return clean.includes(`/${dirName}/`) || clean.endsWith(`/${dirName}`);
+    }
+
     static getRelativePrefix() {
         const path = window.location.pathname;
-        if (path.includes('/notes/') || path.includes('/question_bank/') || path.includes('/assignments/')) {
+        if (this.isInSubdir(path, 'notes') || this.isInSubdir(path, 'question_bank') || this.isInSubdir(path, 'assignments')) {
             return '../';
         }
         return '';
@@ -352,10 +357,10 @@ class NavigationManager {
 
     static getHomeUrl() {
         const path = window.location.pathname || '';
-        if (path.includes('/notes/') || path.includes('/question_bank/') || path.includes('/assignments/')) {
+        if (this.isInSubdir(path, 'notes') || this.isInSubdir(path, 'question_bank') || this.isInSubdir(path, 'assignments')) {
             return '../login/index.html';
         }
-        if (path.includes('/login/')) {
+        if (this.isInSubdir(path, 'login')) {
             return 'index.html';
         }
         return 'login/index.html';
@@ -364,8 +369,8 @@ class NavigationManager {
     static getNotesUrl(subjectKey) {
         const path = window.location.pathname;
         let prefix = '';
-        if (path.includes('/notes/')) prefix = '';
-        else if (path.includes('/question_bank/') || path.includes('/assignments/') || path.includes('/login/')) prefix = '../notes/';
+        if (this.isInSubdir(path, 'notes')) prefix = '';
+        else if (this.isInSubdir(path, 'question_bank') || this.isInSubdir(path, 'assignments') || this.isInSubdir(path, 'login')) prefix = '../notes/';
         else prefix = 'notes/';
         const base = `${prefix}viewer.html`;
         return subjectKey ? `${base}?subject=${encodeURIComponent(subjectKey)}&type=notes` : base;
@@ -374,8 +379,8 @@ class NavigationManager {
     static getQuestionBankUrl(subjectKey) {
         const path = window.location.pathname;
         let prefix = '';
-        if (path.includes('/notes/')) prefix = '';
-        else if (path.includes('/question_bank/') || path.includes('/assignments/') || path.includes('/login/')) prefix = '../notes/';
+        if (this.isInSubdir(path, 'notes')) prefix = '';
+        else if (this.isInSubdir(path, 'question_bank') || this.isInSubdir(path, 'assignments') || this.isInSubdir(path, 'login')) prefix = '../notes/';
         else prefix = 'notes/';
         const base = `${prefix}viewer.html`;
         return subjectKey ? `${base}?subject=${encodeURIComponent(subjectKey)}&type=qb` : `${base}?type=qb`;
@@ -384,8 +389,8 @@ class NavigationManager {
     static getAssignmentsUrl(subjectKey) {
         const path = window.location.pathname;
         let prefix = '';
-        if (path.includes('/assignments/')) prefix = '';
-        else if (path.includes('/notes/') || path.includes('/question_bank/') || path.includes('/login/')) prefix = '../assignments/';
+        if (this.isInSubdir(path, 'assignments')) prefix = '';
+        else if (this.isInSubdir(path, 'notes') || this.isInSubdir(path, 'question_bank') || this.isInSubdir(path, 'login')) prefix = '../assignments/';
         else prefix = 'assignments/';
         const base = `${prefix}assignments.html`;
         return subjectKey ? `${base}?subject=${encodeURIComponent(subjectKey)}` : base;

@@ -40,15 +40,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function applyTheme(theme) {
         if (theme === 'dark') {
+            document.documentElement.setAttribute('data-theme', 'dark');
             document.body.setAttribute('data-theme', 'dark');
             safeLocalStorageSetItem('theme', 'dark');
             if (themeToggleBtn) {
+                themeToggleBtn.setAttribute('aria-pressed', 'true');
                 themeToggleBtn.innerHTML = '<i class="fa-solid fa-sun"></i> <span class="theme-btn-text">Light Mode</span>';
             }
         } else {
+            document.documentElement.removeAttribute('data-theme');
             document.body.removeAttribute('data-theme');
             safeLocalStorageSetItem('theme', 'light');
             if (themeToggleBtn) {
+                themeToggleBtn.setAttribute('aria-pressed', 'false');
                 themeToggleBtn.innerHTML = '<i class="fa-solid fa-moon"></i> <span class="theme-btn-text">Dark Mode</span>';
             }
         }
@@ -57,8 +61,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Event delegation for theme toggle
     document.body.addEventListener('click', (e) => {
         if (e.target.closest('#themeToggleBtn')) {
-            const currentTheme = document.body.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-            applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark' || document.body.getAttribute('data-theme') === 'dark';
+            applyTheme(isDark ? 'light' : 'dark');
         }
     });
 
@@ -86,6 +90,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             title: matched.title,
             semester: matched.semester || 'Semester 2',
             subtitle: `${matched.semester || 'Semester 2'} • Course Assignments & Answer Keys`,
+            comingSoon: Boolean(matched.comingSoon),
+            resources: (matched.resources && typeof matched.resources === 'object') ? matched.resources : { notes: true, qb: true, assignments: true },
             chapters: Array.isArray(matched.chapters) ? matched.chapters : [],
             assignments: []
         };
@@ -96,10 +102,31 @@ document.addEventListener('DOMContentLoaded', async () => {
         title: 'Loading...',
         semester: '',
         subtitle: 'Engineering Notes Hub',
+        comingSoon: false,
+        resources: { notes: true, qb: true, assignments: true },
         chapters: [],
         assignments: []
     };
     let isSubjectNotFound = !rawSubjectParam || !resolveAssignmentSubject();
+
+    function isAssignmentsDisabledForPublic() {
+        if (isAdminMode) return false;
+        if (!currentSubject || !currentSubject.id) return false;
+        const assEnabled = !currentSubject.resources || currentSubject.resources.assignments !== false;
+        return Boolean(currentSubject.comingSoon || !assEnabled);
+    }
+
+    function syncPublicDisabledSections() {
+        const blocked = isAssignmentsDisabledForPublic();
+        const searchRow = document.querySelector('.header-search-row');
+        const chapterSection = document.querySelector('.chapter-nav-section');
+        const switcherSection = document.querySelector('.view-switcher-section');
+        const colBanner = document.getElementById('columnHeaderBanner');
+        if (searchRow) searchRow.style.display = blocked ? 'none' : '';
+        if (chapterSection) chapterSection.style.display = blocked ? 'none' : '';
+        if (switcherSection) switcherSection.style.display = blocked ? 'none' : '';
+        if (colBanner) colBanner.style.display = blocked ? 'none' : '';
+    }
 
     let subjectChapters = currentSubject.chapters || [];
 
@@ -1055,6 +1082,31 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!assignmentsContainer) return;
         assignmentsContainer.innerHTML = '';
 
+        syncPublicDisabledSections();
+        if (isAssignmentsDisabledForPublic()) {
+            const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
+            const notesHref = (typeof NavigationManager !== 'undefined' && currentSubject.id) ? NavigationManager.getNotesUrl(currentSubject.id) : homeHref;
+            const hasNotes = !currentSubject.comingSoon && (!currentSubject.resources || currentSubject.resources.notes !== false);
+            assignmentsContainer.innerHTML = `
+                <div class="empty-assignments-box">
+                    <i class="fa-solid fa-hourglass-half"></i>
+                    <h3>Assignments Coming Soon — ${escapeHtml(currentSubject.title)}</h3>
+                    <p>Assignments for this subject are currently marked Coming Soon by the admin. Check Study Notes or return to the subject directory.</p>
+                    <div style="margin-top: 1.25rem; display: inline-flex; gap: 10px; flex-wrap: wrap; justify-content: center;">
+                        <a href="${escapeHtml(homeHref)}" class="action-btn primary-btn" style="padding: 10px 18px; border-radius: 9999px; text-decoration: none;">
+                            <i class="fa-solid fa-arrow-left"></i> Back to Subjects
+                        </a>
+                        ${hasNotes ? `
+                            <a href="${escapeHtml(notesHref)}" class="action-btn" style="padding: 10px 16px; border-radius: 9999px; text-decoration: none;">
+                                <i class="fa-solid fa-book-open"></i> Open Study Notes
+                            </a>
+                        ` : ''}
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
         const allAssignments = getCombinedAssignments(subjectKey);
         const term = filterTerm.toLowerCase().trim();
 
@@ -1610,12 +1662,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         activeFullViewDataUrl = dataUrl;
         if (fullViewFileName) fullViewFileName.textContent = filename;
         if (fullViewContent) fullViewContent.innerHTML = contentHtml;
+        fullViewModal.removeAttribute('inert');
+        fullViewModal.setAttribute('aria-hidden', 'false');
         fullViewModal.classList.add('active');
     }
 
     function closeFullView() {
         if (!fullViewModal) return;
         fullViewModal.classList.remove('active');
+        fullViewModal.setAttribute('aria-hidden', 'true');
+        fullViewModal.setAttribute('inert', '');
         activeFullViewFile = null;
         activeFullViewDataUrl = null;
     }
@@ -1677,12 +1733,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!commentModalBackdrop) return;
         if (commentModalTitle) commentModalTitle.textContent = `Discussion: ${title}`;
         renderDrawerComments(assId);
+        commentModalBackdrop.removeAttribute('inert');
+        commentModalBackdrop.setAttribute('aria-hidden', 'false');
         commentModalBackdrop.classList.add('active');
     }
 
     function closeCommentDrawerHandler() {
         if (!commentModalBackdrop) return;
         commentModalBackdrop.classList.remove('active');
+        commentModalBackdrop.setAttribute('aria-hidden', 'true');
+        commentModalBackdrop.setAttribute('inert', '');
         activeCommentAssId = null;
     }
 

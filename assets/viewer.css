@@ -748,18 +748,22 @@ body[data-theme="dark"] .action-btn.primary-btn:disabled {
     display: flex;
     align-items: center;
     gap: 0.85rem;
+    min-width: 0;
+    flex: 1;
 }
 
 .doc-file-icon {
     font-size: 1.75rem;
+    flex-shrink: 0;
 }
 
 .doc-name {
     font-weight: 700;
     color: var(--text-heading);
     font-size: 1rem;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    line-height: 1.35;
+    overflow-wrap: break-word;
+    word-break: normal;
 }
 
 .doc-meta {
@@ -2236,6 +2240,22 @@ body[data-resource="notes"] .action-btn.upload-btn:hover {
     color: #ffffff;
 }
 
+[data-theme="dark"] .viewer-breadcrumb {
+    color: #cbd5e1;
+}
+
+[data-theme="dark"] .viewer-breadcrumb strong {
+    color: #f8fafc;
+}
+
+[data-theme="dark"] .viewer-breadcrumb a {
+    color: #60a5fa;
+}
+
+[data-theme="dark"] .viewer-breadcrumb a:hover {
+    color: #93c5fd;
+}
+
 [data-theme="dark"] .doc-meta,
 [data-theme="dark"] .chapter-count {
     color: #cbd5e1;
@@ -2630,8 +2650,8 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
     .doc-name {
         min-width: 0 !important;
         max-width: 100% !important;
-        overflow-wrap: anywhere !important;
-        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+        word-break: normal !important;
     }
 
     .chapter-pagination {

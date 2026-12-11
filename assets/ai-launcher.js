@@ -1,12 +1,14 @@
 /**
  * Engineering Notes Hub - Lazy Launcher for Study AI Assistant (Phase 1 UI-Only)
- * Injects only the lightweight floating "Ask AI" trigger on initial load.
- * Defers loading assets/ai-assistant.css and assets/ai-assistant.js until clicked.
+ * Dockable + Collapsible launcher: docks cleanly inside .header-right-actions by default
+ * (zero card/PDF/pagination/footer overlap) and supports collapsible floating corner mode
+ * with reserved bottom spacing and full clickability at footer and Assignments page.
  */
 (function () {
     'use strict';
 
     const AI_UI_STORAGE_KEY = 'enh_ai_ui_enabled';
+    const AI_DOCK_STORAGE_KEY = 'enh_ai_dock_mode'; // 'header' | 'floating' | 'collapsed'
     let assetsLoaded = false;
     let loadPromise = null;
 
@@ -30,83 +32,192 @@
         return true;
     }
 
+    function getDockMode() {
+        try {
+            const raw = localStorage.getItem(AI_DOCK_STORAGE_KEY);
+            if (raw === 'floating' || raw === 'collapsed' || raw === 'header') {
+                return raw;
+            }
+        } catch (e) {}
+        return 'header';
+    }
+
+    function setDockMode(mode) {
+        const normalized = (mode === 'floating' || mode === 'collapsed') ? mode : 'header';
+        try {
+            localStorage.setItem(AI_DOCK_STORAGE_KEY, normalized);
+        } catch (e) {}
+        syncLauncherPlacement();
+        if (window.StudyAIAssistant && typeof window.StudyAIAssistant.refresh === 'function') {
+            window.StudyAIAssistant.refresh();
+        }
+        return normalized;
+    }
+
+    function getHeaderDockContainer() {
+        return document.querySelector('.hub-header .header-right-actions, .viewer-header .header-right-actions, .assignments-header .header-right-actions, .header-right-actions');
+    }
+
     function injectMinimalFabStyles() {
         if (document.getElementById('askAiLauncherStyle')) return;
         const style = document.createElement('style');
         style.id = 'askAiLauncherStyle';
         style.textContent = `
-            .ask-ai-fab {
-                position: fixed;
-                right: 20px;
-                bottom: 20px;
-                z-index: 1400;
+            .ask-ai-dock {
                 display: inline-flex;
                 align-items: center;
-                gap: 8px;
-                min-height: 46px;
-                padding: 10px 18px;
+                gap: 6px;
+                z-index: 1400;
+            }
+            .ask-ai-dock.is-floating {
+                position: fixed;
+                right: 18px;
+                bottom: 18px;
+                z-index: 1400;
+            }
+            .ask-ai-dock.is-collapsed {
+                position: fixed;
+                right: 0;
+                bottom: 20px;
+                z-index: 1400;
+                gap: 0;
+            }
+            .ask-ai-fab {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 7px;
+                min-height: 40px;
+                padding: 8px 14px;
                 border-radius: 9999px;
                 border: 1px solid rgba(255, 255, 255, 0.22);
                 background: #0071e3;
                 color: #ffffff;
                 font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", sans-serif;
-                font-size: 0.9rem;
+                font-size: 0.85rem;
                 font-weight: 600;
                 letter-spacing: -0.01em;
-                box-shadow: 0 10px 28px rgba(0, 113, 227, 0.28), 0 2px 8px rgba(0, 0, 0, 0.12);
+                box-shadow: 0 4px 14px rgba(0, 113, 227, 0.24);
                 cursor: pointer;
                 transform: translateZ(0);
-                will-change: transform, opacity;
                 transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, background-color 0.2s ease;
                 -webkit-tap-highlight-color: transparent;
+                white-space: nowrap;
+            }
+            .ask-ai-dock.is-floating .ask-ai-fab {
+                min-height: 44px;
+                padding: 10px 16px;
+                box-shadow: 0 10px 28px rgba(0, 113, 227, 0.28), 0 2px 8px rgba(0, 0, 0, 0.14);
+            }
+            .ask-ai-dock.is-collapsed .ask-ai-fab {
+                border-radius: 9999px 0 0 9999px;
+                padding: 9px 12px 9px 14px;
+                min-height: 42px;
+                border-right: none;
+                box-shadow: -4px 4px 16px rgba(0, 113, 227, 0.24);
+            }
+            .ask-ai-dock.is-collapsed .ask-ai-fab-label,
+            .ask-ai-dock.is-collapsed .ask-ai-fab-pill {
+                display: none;
             }
             .ask-ai-fab:hover {
-                transform: translateY(-2px);
+                transform: translateY(-1px);
                 background: #0066cc;
             }
             .ask-ai-fab:active {
                 transform: scale(0.96);
             }
-            .ask-ai-fab.is-tucked {
-                opacity: 0 !important;
-                pointer-events: none !important;
-                transform: translateY(16px) scale(0.92) !important;
-            }
-            .ask-ai-fab:focus-visible {
+            .ask-ai-fab:focus-visible,
+            .ask-ai-collapse-btn:focus-visible {
                 outline: 2px solid #0071e3;
-                outline-offset: 3px;
+                outline-offset: 2px;
             }
             .ask-ai-fab-pill {
-                font-size: 0.66rem;
+                font-size: 0.64rem;
                 font-weight: 700;
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
-                padding: 2px 7px;
+                padding: 2px 6px;
                 border-radius: 9999px;
-                background: rgba(255, 255, 255, 0.2);
+                background: rgba(255, 255, 255, 0.22);
                 color: #ffffff;
+            }
+            .ask-ai-dock.is-header-docked .ask-ai-fab-pill {
+                display: none;
+            }
+            .ask-ai-collapse-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 34px;
+                height: 34px;
+                border-radius: 9999px;
+                border: 1px solid rgba(15, 23, 42, 0.14);
+                background: rgba(255, 255, 255, 0.94);
+                color: #1d1d1f;
+                cursor: pointer;
+                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+                transition: transform 0.18s ease, background-color 0.18s ease;
+                padding: 0;
+            }
+            .ask-ai-collapse-btn:hover {
+                background: #f2f2f7;
+                transform: scale(1.04);
+            }
+            .ask-ai-dock.is-header-docked .ask-ai-collapse-btn {
+                display: none;
+            }
+            .ask-ai-dock.is-collapsed .ask-ai-collapse-btn {
+                border-radius: 0;
+                display: none;
             }
             html[data-theme="dark"] .ask-ai-fab,
             body[data-theme="dark"] .ask-ai-fab {
                 background: #0a84ff;
                 border-color: rgba(255, 255, 255, 0.18);
-                box-shadow: 0 10px 28px rgba(10, 132, 255, 0.32), 0 2px 10px rgba(0, 0, 0, 0.45);
+                box-shadow: 0 6px 20px rgba(10, 132, 255, 0.3);
             }
             html[data-theme="dark"] .ask-ai-fab:hover,
             body[data-theme="dark"] .ask-ai-fab:hover {
                 background: #0077ed;
             }
+            html[data-theme="dark"] .ask-ai-collapse-btn,
+            body[data-theme="dark"] .ask-ai-collapse-btn {
+                background: #2c2c2e;
+                color: #f5f5f7;
+                border-color: rgba(255, 255, 255, 0.16);
+            }
+            /* Reserve bottom clearance whenever floating corner mode is active */
+            body.ask-ai-floating-active .home-main,
+            body.ask-ai-floating-active .assignments-main,
+            body.ask-ai-floating-active .content-panel {
+                padding-bottom: 88px !important;
+            }
+            body.ask-ai-floating-active footer {
+                padding-bottom: 72px !important;
+            }
+            @media (max-width: 820px) {
+                .ask-ai-dock.is-header-docked .ask-ai-fab {
+                    min-height: 36px;
+                    padding: 6px 10px;
+                    font-size: 0.78rem;
+                    gap: 5px;
+                }
+            }
             @media (max-width: 640px) {
-                .ask-ai-fab {
-                    right: 14px;
-                    bottom: 14px;
-                    padding: 10px 15px;
-                    min-height: 44px;
-                    font-size: 0.86rem;
+                .ask-ai-dock.is-floating {
+                    right: 12px;
+                    bottom: 12px;
+                }
+                .ask-ai-dock.is-floating .ask-ai-fab {
+                    padding: 9px 14px;
+                    min-height: 42px;
+                    font-size: 0.84rem;
                 }
             }
             @media (prefers-reduced-motion: reduce) {
-                .ask-ai-fab { transition: none !important; }
+                .ask-ai-fab,
+                .ask-ai-collapse-btn { transition: none !important; }
                 .ask-ai-fab:hover { transform: none !important; }
             }
         `;
@@ -123,7 +234,7 @@
                 const link = document.createElement('link');
                 link.id = 'studyAiAssistantStyles';
                 link.rel = 'stylesheet';
-                link.href = `${base}ai-assistant.css?v=3.8`;
+                link.href = `${base}ai-assistant.css?v=4.1`;
                 document.head.appendChild(link);
             }
 
@@ -135,7 +246,7 @@
 
             const script = document.createElement('script');
             script.id = 'studyAiAssistantScript';
-            script.src = `${base}ai-assistant.js?v=3.8`;
+            script.src = `${base}ai-assistant.js?v=4.1`;
             script.onload = () => {
                 assetsLoaded = true;
                 resolve();
@@ -165,77 +276,105 @@
         }
     }
 
-    function updateFabOverlapState() {
-        const fab = document.getElementById('askAiFloatingBtn');
-        if (!fab) return;
-        const navTargets = document.querySelectorAll('.chapter-pagination, .page-btn, footer');
-        if (!navTargets || navTargets.length === 0) {
-            fab.classList.remove('is-tucked');
-            return;
-        }
-        const fabRect = fab.getBoundingClientRect();
-        const vh = window.innerHeight || document.documentElement.clientHeight;
-        let overlaps = false;
-        navTargets.forEach((el) => {
-            if (!el || el.offsetParent === null) return;
-            const r = el.getBoundingClientRect();
-            const verticallyNear = r.top < vh - 8 && r.bottom > vh - 96;
-            const horizontallyNear = r.right > Math.max(0, (window.innerWidth || 390) - fabRect.width - 42);
-            if (verticallyNear && horizontallyNear) {
-                overlaps = true;
+    function syncLauncherPlacement() {
+        const dock = document.getElementById('askAiDock');
+        const btn = document.getElementById('askAiFloatingBtn');
+        const collapseBtn = document.getElementById('askAiCollapseBtn');
+        if (!dock || !btn) return;
+
+        const mode = getDockMode();
+        const headerContainer = getHeaderDockContainer();
+        const canDockInHeader = Boolean(headerContainer);
+
+        dock.classList.remove('is-header-docked', 'is-floating', 'is-collapsed');
+        document.body.classList.remove('ask-ai-floating-active');
+
+        if (mode === 'header' && canDockInHeader) {
+            dock.classList.add('is-header-docked');
+            if (dock.parentElement !== headerContainer) {
+                headerContainer.insertBefore(dock, headerContainer.firstElementChild);
             }
-        });
-        fab.classList.toggle('is-tucked', overlaps);
+            btn.title = 'Ask Study AI (Coming soon — UI Preview)';
+            if (collapseBtn) collapseBtn.title = 'Collapse floating Ask AI button';
+        } else if (mode === 'collapsed') {
+            dock.classList.add('is-collapsed');
+            if (dock.parentElement !== document.body) {
+                document.body.appendChild(dock);
+            }
+            btn.title = 'Expand & Open Study AI';
+        } else {
+            dock.classList.add('is-floating');
+            document.body.classList.add('ask-ai-floating-active');
+            if (dock.parentElement !== document.body) {
+                document.body.appendChild(dock);
+            }
+            btn.title = 'Ask Study AI (Coming soon — UI Preview)';
+            if (collapseBtn) collapseBtn.title = 'Dock Ask AI to header';
+        }
     }
 
     function syncLauncherVisibility() {
-        const existing = document.getElementById('askAiFloatingBtn');
+        const existingDock = document.getElementById('askAiDock');
         const enabled = isEnabled();
         if (!enabled) {
-            if (existing) existing.remove();
+            if (existingDock) existingDock.remove();
+            document.body.classList.remove('ask-ai-floating-active');
             return;
         }
-        if (existing) {
-            updateFabOverlapState();
+        if (existingDock) {
+            syncLauncherPlacement();
             return;
         }
 
         injectMinimalFabStyles();
+        const dock = document.createElement('div');
+        dock.id = 'askAiDock';
+        dock.className = 'ask-ai-dock';
+
         const btn = document.createElement('button');
         btn.id = 'askAiFloatingBtn';
         btn.type = 'button';
         btn.className = 'ask-ai-fab';
         btn.setAttribute('aria-label', 'Ask Study AI Assistant (Preview)');
         btn.setAttribute('aria-haspopup', 'dialog');
-        btn.setAttribute('title', 'Ask Study AI (Coming soon — UI Preview)');
         btn.innerHTML = `
             <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-            <span>Ask AI</span>
+            <span class="ask-ai-fab-label">Ask AI</span>
             <span class="ask-ai-fab-pill">Soon</span>
         `;
-        btn.addEventListener('click', () => openAssistantPanel());
-        document.body.appendChild(btn);
-        updateFabOverlapState();
-    }
-
-    let fabScrollRaf = null;
-    function scheduleFabOverlapCheck() {
-        if (fabScrollRaf) return;
-        fabScrollRaf = requestAnimationFrame(() => {
-            fabScrollRaf = null;
-            updateFabOverlapState();
+        btn.addEventListener('click', () => {
+            if (getDockMode() === 'collapsed') {
+                setDockMode('floating');
+            }
+            openAssistantPanel();
         });
+
+        const collapseBtn = document.createElement('button');
+        collapseBtn.id = 'askAiCollapseBtn';
+        collapseBtn.type = 'button';
+        collapseBtn.className = 'ask-ai-collapse-btn';
+        collapseBtn.setAttribute('aria-label', 'Minimize Ask AI button to edge');
+        collapseBtn.innerHTML = '<i class="fa-solid fa-chevron-right" aria-hidden="true"></i>';
+        collapseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const current = getDockMode();
+            setDockMode(current === 'floating' ? 'collapsed' : 'header');
+        });
+
+        dock.appendChild(btn);
+        dock.appendChild(collapseBtn);
+        document.body.appendChild(dock);
+        syncLauncherPlacement();
     }
 
     window.openStudyAI = openAssistantPanel;
     window.syncStudyAILauncher = syncLauncherVisibility;
+    window.getStudyAIDockMode = getDockMode;
+    window.setStudyAIDockMode = setDockMode;
 
     document.addEventListener('DOMContentLoaded', syncLauncherVisibility);
-    window.addEventListener('scroll', scheduleFabOverlapCheck, { passive: true });
-    window.addEventListener('resize', scheduleFabOverlapCheck, { passive: true });
-    window.addEventListener('academicStateRefreshed', scheduleFabOverlapCheck);
     window.addEventListener('enh_ai_flag_changed', syncLauncherVisibility);
     window.addEventListener('storage', (e) => {
-        if (e && e.key === AI_UI_STORAGE_KEY) syncLauncherVisibility();
+        if (e && (e.key === AI_UI_STORAGE_KEY || e.key === AI_DOCK_STORAGE_KEY)) syncLauncherVisibility();
     });
 })();

@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="../assets/styles.css?v=4.0">
+    <link rel="stylesheet" href="../assets/styles.css?v=4.1">
 </head>
 
 <body>
@@ -63,9 +63,14 @@
         <aside class="home-sidebar" id="homeSidebar">
             <div style="display: flex; justify-content: space-between; align-items: center; padding: 0 4px; margin-bottom: 0.8rem;">
                 <h2 class="home-sidebar-title" style="margin: 0; padding: 0;">Branch</h2>
-                <button type="button" id="addBranchBtn" style="display: none; background: rgba(14, 165, 233, 0.12); border: none; color: #0ea5e9; padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; cursor: pointer;" title="Add New Branch">
-                    <i class="fa-solid fa-plus"></i> Add
-                </button>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <button type="button" id="addBranchBtn" style="display: none; background: rgba(14, 165, 233, 0.12); border: none; color: #0ea5e9; padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; cursor: pointer;" title="Add New Branch">
+                        <i class="fa-solid fa-plus"></i> Add
+                    </button>
+                    <button type="button" class="mobile-home-sidebar-close" id="mobileHomeSidebarClose" aria-label="Close Branch Menu">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
             </div>
             <ul class="branch-list" id="homeBranchList"></ul>
         </aside>
@@ -345,12 +350,12 @@
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"
         integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5"
         crossorigin="anonymous"></script>
-    <script defer src="../assets/config.js?v=4.0"></script>
-    <script defer src="../assets/data.js?v=4.0"></script>
-    <script defer src="../assets/auth.js?v=4.0"></script>
-    <script defer src="../assets/loading-content.js?v=4.0"></script>
-    <script defer src="script.js?v=4.0"></script>
-    <script defer src="../assets/auth-modal.js?v=4.0"></script>
-    <script defer src="../assets/ai-launcher.js?v=3.8"></script>
+    <script defer src="../assets/config.js?v=4.1"></script>
+    <script defer src="../assets/data.js?v=4.1"></script>
+    <script defer src="../assets/auth.js?v=4.1"></script>
+    <script defer src="../assets/loading-content.js?v=4.1"></script>
+    <script defer src="script.js?v=4.1"></script>
+    <script defer src="../assets/auth-modal.js?v=4.1"></script>
+    <script defer src="../assets/ai-launcher.js?v=4.1"></script>
 </body>
 </html>
