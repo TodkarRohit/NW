@@ -38,6 +38,12 @@ const errorHandler = (err, req, res, next) => {
         }
     }
 
+    // Oversized JSON payload
+    if (err.type === 'entity.too.large' || statusCode === 413) {
+        statusCode = 413;
+        message = 'Catalog payload is too large for the server. Remove embedded files/base64 data and try again.';
+    }
+
     // Safe error log on server (sanitized)
     if (statusCode === 500) {
         console.error('[Server Error]', err.name, ':', err.message);
@@ -45,6 +51,7 @@ const errorHandler = (err, req, res, next) => {
 
     res.status(statusCode).json({
         success: false,
+        ...(statusCode === 413 ? { code: 'PAYLOAD_TOO_LARGE' } : {}),
         message: message
     });
 };

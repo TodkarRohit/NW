@@ -34,11 +34,26 @@ function slugifyId(input, fallback = 'item') {
     return clean || fallback;
 }
 
+function isDataUri(val) {
+    return typeof val === 'string' && /^data:/i.test(val.trim());
+}
+
+function canonicalBranchCode(rawCode) {
+    const raw = String(rawCode || '').trim().toUpperCase();
+    if (!raw) return '';
+    const compact = raw.replace(/[^A-Z0-9]+/g, '');
+    if (compact === 'AIDS' || compact === 'AIANDDS') return 'AIDS';
+    return raw.replace(/[^A-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || raw;
+}
+
 function normalizeBranch(raw, idx = 0) {
     if (!raw || typeof raw !== 'object') return null;
-    const code = String(raw.code || raw.id || '').trim().toUpperCase();
-    const name = String(raw.name || code).trim();
+    const code = canonicalBranchCode(raw.code || raw.id || '');
     if (!code) return null;
+    let name = String(raw.name || code).trim();
+    if (code === 'AIDS' && (!name || /^AI[_\s-]+DS$/i.test(name))) {
+        name = 'AI & DS';
+    }
     return {
         code,
         name: name || code,
@@ -65,18 +80,20 @@ function normalizeSemester(raw, idx = 0) {
 
 function normalizeFileObj(doc) {
     if (!doc || typeof doc !== 'object') return null;
-    const url = String(doc.url || doc.data || '').trim();
-    if (!url) return null;
-    return {
+    const candidates = [doc.url, doc.publicUrl, doc.data];
+    const cleanUrl = candidates
+        .map(v => (typeof v === 'string' ? v.trim() : ''))
+        .find(v => v && !isDataUri(v));
+    if (!cleanUrl) return null;
+    const result = {
         name: String(doc.name || 'document.pdf').trim(),
-        url,
-        data: url,
+        url: cleanUrl,
         size: Number(doc.size) || 0,
         mime: String(doc.mime || doc.type || 'application/pdf'),
-        type: String(doc.type || doc.mime || 'application/pdf'),
-        date: String(doc.date || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })),
-        category: doc.category || undefined
+        date: String(doc.date || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))
     };
+    if (doc.category) result.category = doc.category;
+    return result;
 }
 
 function normalizeChapterItem(raw, idx = 0) {
@@ -142,7 +159,7 @@ function normalizeSubject(raw, idx = 0) {
     const title = String(raw.title || id).trim();
     const semester = String(raw.semester || 'Semester 1').trim();
     const branches = Array.isArray(raw.branches) && raw.branches.length > 0
-        ? Array.from(new Set(raw.branches.map(b => String(b).trim().toUpperCase()).filter(Boolean)))
+        ? Array.from(new Set(raw.branches.map(b => canonicalBranchCode(b)).filter(Boolean)))
         : ['ALL'];
 
     const resObj = (raw.resources && typeof raw.resources === 'object') ? raw.resources : {};
@@ -351,7 +368,8 @@ function migrateLegacyAppDataToCatalogV2(legacyData = {}, options = {}) {
             for (const dk of candidateKeys) {
                 if (allDocs[dk]) {
                     ch.files = ch.files || {};
-                    ch.files.notes = allDocs[dk];
+                    ch.files.notes = ch.files.notes || allDocs[dk];
+                    delete allDocs[dk];
                     break;
                 }
             }
@@ -367,7 +385,8 @@ function migrateLegacyAppDataToCatalogV2(legacyData = {}, options = {}) {
                 for (const dk of candidateKeys) {
                     if (allDocs[dk]) {
                         qb.files = qb.files || {};
-                        qb.files[`qb_${view}`] = allDocs[dk];
+                        qb.files[`qb_${view}`] = qb.files[`qb_${view}`] || allDocs[dk];
+                        delete allDocs[dk];
                         break;
                     }
                 }
@@ -408,10 +427,20 @@ function normalizeCatalogV2(input) {
         return migrateLegacyAppDataToCatalogV2({});
     }
     if (Number(input.schema_version) >= 2 && Array.isArray(input.subjects)) {
-        const branches = (Array.isArray(input.branches) ? input.branches : [])
+        const rawBranches = (Array.isArray(input.branches) ? input.branches : [])
             .map((b, i) => normalizeBranch(b, i))
-            .filter(Boolean)
-            .sort((a, b) => a.order - b.order);
+            .filter(Boolean);
+        const branchDedupMap = new Map();
+        rawBranches.forEach((b) => {
+            const existing = branchDedupMap.get(b.code);
+            if (!existing || (b.name === 'AI & DS' && existing.name !== 'AI & DS')) {
+                branchDedupMap.set(b.code, existing ? { ...existing, ...b, order: Math.min(existing.order, b.order) } : b);
+            }
+        });
+        const branches = Array.from(branchDedupMap.values())
+            .sort((a, b) => a.order - b.order)
+            .map((b, i) => ({ ...b, order: i + 1 }));
+
         const semesters = (Array.isArray(input.semesters) && input.semesters.length > 0 ? input.semesters : BASELINE_SEMESTERS)
             .map((s, i) => normalizeSemester(s, i))
             .filter(Boolean)
@@ -420,11 +449,53 @@ function normalizeCatalogV2(input) {
             .map((s, i) => normalizeSubject(s, i))
             .filter(Boolean)
             .sort((a, b) => a.order - b.order);
+
+        // Strip any data: base64 URLs on assignments & collect attached files/keys to prune duplicate docs
+        const attachedUrls = new Set();
+        const attachedDocKeys = new Set();
+        subjects.forEach((s) => {
+            const sId = s.id;
+            const sLow = String(sId || '').toLowerCase();
+            (s.chapters || []).forEach((ch, idx) => {
+                if (ch.files && ch.files.notes && ch.files.notes.url) {
+                    attachedUrls.add(ch.files.notes.url);
+                    attachedDocKeys.add(`doc_upload_${sId}_notes_${ch.id}`);
+                    attachedDocKeys.add(`doc_upload_${sLow}_notes_${ch.id}`);
+                    attachedDocKeys.add(`doc_upload_${sId}_notes_unit_${idx}`);
+                }
+            });
+            (s.questionBanks || []).forEach((qb, idx) => {
+                ['questions', 'answers'].forEach((view) => {
+                    const slot = `qb_${view}`;
+                    if (qb.files && qb.files[slot] && qb.files[slot].url) {
+                        attachedUrls.add(qb.files[slot].url);
+                        attachedDocKeys.add(`doc_upload_${sId}_qb_${qb.id}_${view}`);
+                        attachedDocKeys.add(`doc_upload_${sLow}_qb_${qb.id}_${view}`);
+                        attachedDocKeys.add(`doc_upload_${sId}_qb_unit_${idx}_${view}`);
+                    }
+                });
+            });
+        });
+
+        const cleanAssignments = (Array.isArray(input.assignments) ? input.assignments : [])
+            .filter(Boolean)
+            .map((a, i) => {
+                const copy = { ...a, order: Number.isFinite(Number(a.order)) ? Number(a.order) : (i + 1) };
+                ['question_data_url', 'questionDataUrl', 'answer_data_url', 'answerDataUrl'].forEach((k) => {
+                    if (isDataUri(copy[k])) copy[k] = '';
+                });
+                return copy;
+            })
+            .sort((a, b) => (a.order || 0) - (b.order || 0));
+
         const docs = {};
         if (input.docs && typeof input.docs === 'object') {
             Object.keys(input.docs).forEach((k) => {
+                if (attachedDocKeys.has(k)) return;
                 const nf = normalizeFileObj(input.docs[k]);
-                if (nf) docs[k] = nf;
+                if (nf && !attachedUrls.has(nf.url)) {
+                    docs[k] = nf;
+                }
             });
         }
         return {
@@ -435,10 +506,7 @@ function normalizeCatalogV2(input) {
             branches,
             semesters,
             subjects,
-            assignments: (Array.isArray(input.assignments) ? input.assignments : [])
-                .filter(Boolean)
-                .map((a, i) => ({ ...a, order: Number.isFinite(Number(a.order)) ? Number(a.order) : (i + 1) }))
-                .sort((a, b) => (a.order || 0) - (b.order || 0)),
+            assignments: cleanAssignments,
             docs,
             deleted_keys_global: Array.isArray(input.deleted_keys_global) ? input.deleted_keys_global : []
         };
@@ -478,6 +546,8 @@ module.exports = {
     BASELINE_BRANCHES,
     BASELINE_SEMESTERS,
     slugifyId,
+    canonicalBranchCode,
+    isDataUri,
     normalizeBranch,
     normalizeSemester,
     normalizeChapterItem,

@@ -431,6 +431,8 @@
     let currentSyncState = navigator.onLine === false ? 'offline' : 'syncing';
     let lastKnownStateSig = '';
     let inMemoryCatalogVersion = 0;
+    let knownServerVersion = 0;
+    let lastPublishError = null;
 
     function getCatalogVersion() {
         if (inMemoryCatalogVersion > 0) return inMemoryCatalogVersion;
@@ -581,6 +583,7 @@
         }
 
         const resolvedVer = Number(serverVersion || nextCatalog.catalog_version || getCatalogVersion() || 1);
+        if (resolvedVer > knownServerVersion) knownServerVersion = resolvedVer;
         const resolvedUpdated = serverUpdatedAt || nextCatalog.updated_at || new Date().toISOString();
         nextCatalog.catalog_version = resolvedVer;
         nextCatalog.updated_at = resolvedUpdated;
@@ -637,27 +640,46 @@
             let resolvedUpdatedAt = null;
             let reachedSource = false;
 
+            const fetchCatalogFromApi = async () => {
+                const apiUrl = getApiUrl(`/api/catalog?sinceVersion=${effectiveSince}&v=${localVer || 0}&t=${Date.now()}`);
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    const controller = new AbortController();
+                    const timeoutMs = attempt === 0 ? 15000 : 20000;
+                    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+                    try {
+                        const res = await fetch(apiUrl, {
+                            method: 'GET',
+                            cache: 'no-store',
+                            signal: controller.signal
+                        });
+                        clearTimeout(timeoutId);
+                        if (res.status >= 502 && res.status <= 504 && attempt === 0) continue;
+                        return res;
+                    } catch (err) {
+                        clearTimeout(timeoutId);
+                        if (attempt === 0) continue;
+                        throw err;
+                    }
+                }
+                return null;
+            };
+
             // 1. Primary authoritative backend API (no-store + ?sinceVersion=)
             try {
-                const apiUrl = getApiUrl(`/api/catalog?sinceVersion=${effectiveSince}&v=${localVer || 0}&t=${Date.now()}`);
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 4500);
-                const res = await fetch(apiUrl, {
-                    method: 'GET',
-                    cache: 'no-store',
-                    signal: controller.signal
-                });
-                clearTimeout(timeoutId);
+                const res = await fetchCatalogFromApi();
 
-                if (res.status === 304 && hasHydrated) {
+                if (res && res.status === 304 && hasHydrated) {
                     reachedSource = true;
                     localStorage.setItem(CATALOG_SYNCED_KEY, 'true');
                     updateSyncStatusUI('synced');
                     return false;
                 }
-                if (res.ok) {
+                if (res && res.ok) {
                     reachedSource = true;
                     const json = await res.json();
+                    if (json && json.catalog_version) {
+                        knownServerVersion = Math.max(knownServerVersion, Number(json.catalog_version) || 0);
+                    }
                     if (json && json.unchanged && hasHydrated) {
                         setVersionMeta(json.catalog_version || localVer, json.updated_at);
                         updateSyncStatusUI('synced');
@@ -667,16 +689,16 @@
                         const catObj = json.catalog || json.data;
                         if (Object.keys(catObj).length > 0) {
                             publishedData = catObj;
-                            resolvedVer = json.catalog_version || catObj.catalog_version || catObj.__catalog_version || localVer || 1;
+                            resolvedVer = Number(json.catalog_version || catObj.catalog_version || catObj.__catalog_version || localVer || 1);
                             resolvedUpdatedAt = json.updated_at || catObj.updated_at || catObj.__updated_at;
                         }
                     }
                 }
             } catch (apiErr) {
-                // Backend might be sleeping or offline; fall back cleanly to Supabase direct read
+                // Backend might be sleeping or offline; only allow non-stale fallback below
             }
 
-            // 2. Fallback to Supabase Storage (catalog.json first, then app_data.json)
+            // 2. Fallback to Supabase Storage (catalog.json first; never overwrite newer version with stale fallback)
             if (!publishedData) {
                 const client = window.supabaseClient || getSupabaseClient();
                 if (client) {
@@ -691,25 +713,34 @@
                         return null;
                     };
 
+                    const minAcceptableVer = Math.max(localVer || 0, knownServerVersion || 0);
                     const catJson = await fetchStoragePath('published_state/catalog.json');
-                    if (catJson && typeof catJson === 'object') {
+                    const catJsonVer = catJson ? Number(catJson.catalog_version || 0) : 0;
+                    if (catJson && typeof catJson === 'object' && (!hasHydrated || catJsonVer >= minAcceptableVer)) {
                         reachedSource = true;
                         publishedData = catJson;
-                        resolvedVer = catJson.catalog_version || localVer || 1;
+                        resolvedVer = catJsonVer || localVer || 1;
                         resolvedUpdatedAt = catJson.updated_at || null;
-                    } else {
+                    } else if (!hasHydrated && minAcceptableVer === 0) {
+                        // Legacy app_data.json fallback ONLY when uninitialized on first load and catalog.json is absent
                         const legacyJson = await fetchStoragePath('published_state/app_data.json');
                         if (legacyJson && typeof legacyJson === 'object') {
                             reachedSource = true;
                             publishedData = legacyJson;
-                            resolvedVer = legacyJson.__catalog_version || localVer || 1;
+                            resolvedVer = Number(legacyJson.__catalog_version || 1);
                             resolvedUpdatedAt = legacyJson.__updated_at || null;
                         }
                     }
                 }
             }
 
-            if (publishedData) {
+            const minKnownVer = Math.max(localVer || 0, knownServerVersion || 0);
+            if (publishedData && (!hasHydrated || resolvedVer >= minKnownVer || force)) {
+                if (hasHydrated && localVer > 0 && resolvedVer < localVer) {
+                    // Protect already-hydrated newer catalog from stale fallback downgrade
+                    updateSyncStatusUI('error', 'Server fallback is behind local catalog');
+                    return false;
+                }
                 return applyPublishedCatalogPayload(publishedData, resolvedVer, resolvedUpdatedAt);
             }
 
@@ -748,7 +779,7 @@
                 // 1. Lightweight /api/catalog/version check (no-store + ?t=)
                 const apiUrl = getApiUrl(`/api/catalog/version?v=${localVer}&t=${Date.now()}`);
                 const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 3500);
+                const timeoutId = setTimeout(() => controller.abort(), 8000);
                 const res = await fetch(apiUrl, {
                     method: 'GET',
                     cache: 'no-store',
@@ -759,6 +790,7 @@
                 if (res.ok) {
                     const meta = await res.json();
                     const serverVer = Number(meta && meta.catalog_version ? meta.catalog_version : 0);
+                    if (serverVer > knownServerVersion) knownServerVersion = serverVer;
                     if (!hasSyncedCatalog() || (serverVer > 0 && serverVer !== inMemoryCatalogVersion) || (serverVer > 0 && serverVer > localVer)) {
                         if (isAdminUnpublished && serverVer > localVer) {
                             updateSyncStatusUI('error', `Newer catalog v${serverVer} available on server`);
@@ -813,20 +845,25 @@
 
     async function handleVersionConflict(conflictJson, retryFn) {
         const serverVer = conflictJson && conflictJson.serverVersion ? conflictJson.serverVersion : 'newer';
-        const msg = `Conflict detected: Another admin session published updates (v${serverVer}) while you were editing. Reload the latest server catalog now? (Press Cancel to keep reviewing your local edits.)`;
+        if (conflictJson && conflictJson.serverVersion) {
+            knownServerVersion = Math.max(knownServerVersion, Number(conflictJson.serverVersion) || 0);
+        }
+        const msg = `Conflict detected: Another admin session published updates (v${serverVer}) while you were editing. Reload the latest server catalog now? (Press Cancel to keep your local edits without reloading.)`;
         const confirmFn = typeof window.customConfirm === 'function'
             ? window.customConfirm
             : (m) => Promise.resolve(window.confirm(m));
         const shouldReload = await confirmFn(msg);
         if (shouldReload) {
             await pullLatestStateFromSupabase(true);
+            localStorage.setItem('hasUnpublishedChanges', 'false');
+            updateUnpublishedBanner();
             if (typeof retryFn === 'function') {
                 return await retryFn();
             }
-            return false;
+            return { reloaded: true };
         }
         updateSyncStatusUI('error', `Conflict: server is at v${serverVer}`);
-        return false;
+        return { reloaded: false };
     }
 
     async function broadcastUpdate(versionMeta = null) {
@@ -888,8 +925,13 @@
 
         if (res.status === 409) {
             const conflictJson = await res.json().catch(() => ({}));
-            await handleVersionConflict(conflictJson);
-            return { ok: false, conflict: true, message: conflictJson.message || 'Catalog version conflict' };
+            const conflictOutcome = await handleVersionConflict(conflictJson);
+            return {
+                ok: false,
+                conflict: true,
+                reloaded: Boolean(conflictOutcome && conflictOutcome.reloaded),
+                message: conflictJson.message || 'Catalog version conflict'
+            };
         }
 
         const json = await res.json().catch(() => ({}));
@@ -910,19 +952,41 @@
 
     async function pushAndBroadcastStateChange(options = {}) {
         if (typeof window.requireAdmin === 'function' && !window.requireAdmin('publish changes')) {
+            lastPublishError = { message: 'Admin access required to publish changes.' };
             return false;
         }
-        const catalogObj = typeof window.getCatalogState === 'function' ? window.getCatalogState() : null;
-        if (!catalogObj) return false;
+        const rawCatalog = typeof window.getCatalogState === 'function' ? window.getCatalogState() : null;
+        if (!rawCatalog) {
+            lastPublishError = { message: 'No catalog state loaded to publish.' };
+            return false;
+        }
+        const slimCatalog = typeof window.sanitizeCatalogForPublish === 'function'
+            ? window.sanitizeCatalogForPublish(rawCatalog)
+            : rawCatalog;
+
         try {
-            await apiPost('/api/catalog/publish', { catalog: catalogObj }, options);
+            const apiRes = await apiPost('/api/catalog/publish', { catalog: slimCatalog }, options);
+            if (!apiRes || !apiRes.ok) {
+                lastPublishError = apiRes || { message: 'Publish failed. Server did not confirm update.' };
+                if (apiRes && apiRes.conflict && apiRes.reloaded) {
+                    lastPublishError = {
+                        ...apiRes,
+                        message: 'Reloaded latest catalog from server. Review and click Publish again if you want to re-apply changes.'
+                    };
+                } else {
+                    localStorage.setItem('hasUnpublishedChanges', 'true');
+                    updateUnpublishedBanner();
+                }
+                return false;
+            }
+            lastPublishError = null;
             localStorage.setItem('hasUnpublishedChanges', 'false');
             updateUnpublishedBanner();
             return true;
         } catch (err) {
-            if (!err.isConflict && typeof showToast === 'function') {
-                showToast(err.message || 'Publish failed', true);
-            }
+            lastPublishError = { message: (err && err.message) || 'Publish failed' };
+            localStorage.setItem('hasUnpublishedChanges', 'true');
+            updateUnpublishedBanner();
             return false;
         }
     }
@@ -1122,6 +1186,7 @@
         hasSyncedCatalog: hasSyncedCatalog,
         handleVersionConflict: handleVersionConflict,
         updateSyncStatusUI: updateSyncStatusUI,
+        getLastPublishError: function () { return lastPublishError; },
         deleteFolder: deleteSupabaseFolder,
         createFolders: createSubjectFolders,
         renameFolders: renameSubjectFolders,

@@ -39,26 +39,128 @@
         };
     }
 
+    function canonicalBranchCodeClient(rawCode) {
+        const raw = String(rawCode || '').trim().toUpperCase();
+        if (!raw) return '';
+        const compact = raw.replace(/[^A-Z0-9]+/g, '');
+        if (compact === 'AIDS' || compact === 'AIANDDS') return 'AIDS';
+        return raw.replace(/[^A-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || raw;
+    }
+
+    function sanitizeFileDocForState(doc) {
+        if (!doc || typeof doc !== 'object') return null;
+        const candidates = [doc.url, doc.publicUrl, doc.data];
+        const cleanUrl = candidates
+            .map(v => (typeof v === 'string' ? v.trim() : ''))
+            .find(v => v && !/^data:/i.test(v));
+        if (!cleanUrl) return null;
+        const clean = {
+            name: String(doc.name || 'document.pdf').trim(),
+            url: cleanUrl,
+            size: Number(doc.size) || 0,
+            mime: String(doc.mime || doc.type || 'application/pdf'),
+            date: String(doc.date || '')
+        };
+        if (doc.category) clean.category = doc.category;
+        return clean;
+    }
+
+    function sanitizeChapterListClient(list) {
+        return (Array.isArray(list) ? list : []).filter(Boolean).map((item) => {
+            const copy = { ...item };
+            if (copy.files && typeof copy.files === 'object') {
+                const nextFiles = {};
+                Object.keys(copy.files).forEach((k) => {
+                    const cleanDoc = sanitizeFileDocForState(copy.files[k]);
+                    if (cleanDoc) nextFiles[k] = cleanDoc;
+                });
+                copy.files = nextFiles;
+            }
+            return copy;
+        });
+    }
+
+    function sanitizeCatalogPayload(rawCat) {
+        if (!rawCat || typeof rawCat !== 'object') return rawCat;
+        const rawBranches = Array.isArray(rawCat.branches) ? rawCat.branches : [];
+        const branchDedup = new Map();
+        rawBranches.forEach((b) => {
+            if (!b || typeof b !== 'object') return;
+            const code = canonicalBranchCodeClient(b.code || b.id || '');
+            if (!code) return;
+            let name = String(b.name || code).trim();
+            if (code === 'AIDS' && (!name || /^AI[_\s-]+DS$/i.test(name))) name = 'AI & DS';
+            const cleanBr = { ...b, code, name };
+            const prev = branchDedup.get(code);
+            if (!prev || (cleanBr.name === 'AI & DS' && prev.name !== 'AI & DS')) {
+                branchDedup.set(code, prev ? { ...prev, ...cleanBr, order: Math.min(prev.order || 0, cleanBr.order || 0) } : cleanBr);
+            }
+        });
+        const branches = Array.from(branchDedup.values()).sort((a, b) => (a.order || 0) - (b.order || 0));
+
+        const attachedUrls = new Set();
+        const subjects = (Array.isArray(rawCat.subjects) ? rawCat.subjects : [])
+            .filter(Boolean)
+            .map((s) => {
+                const chapters = sanitizeChapterListClient(s.chapters);
+                const questionBanks = sanitizeChapterListClient(s.questionBanks);
+                chapters.forEach((ch) => {
+                    if (ch.files && ch.files.notes && ch.files.notes.url) attachedUrls.add(ch.files.notes.url);
+                });
+                questionBanks.forEach((qb) => {
+                    if (qb.files && qb.files.qb_questions && qb.files.qb_questions.url) attachedUrls.add(qb.files.qb_questions.url);
+                    if (qb.files && qb.files.qb_answers && qb.files.qb_answers.url) attachedUrls.add(qb.files.qb_answers.url);
+                });
+                const cleanBranches = Array.isArray(s.branches) && s.branches.length > 0
+                    ? Array.from(new Set(s.branches.map(canonicalBranchCodeClient).filter(Boolean)))
+                    : ['ALL'];
+                return {
+                    ...s,
+                    branches: cleanBranches,
+                    resources: normalizeSubjectResources(s.resources),
+                    chapters,
+                    questionBanks
+                };
+            })
+            .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+        const assignments = (Array.isArray(rawCat.assignments) ? rawCat.assignments : []).filter(Boolean).map((a) => {
+            const copy = { ...a };
+            ['question_data_url', 'questionDataUrl', 'answer_data_url', 'answerDataUrl'].forEach((k) => {
+                if (typeof copy[k] === 'string' && /^data:/i.test(copy[k].trim())) {
+                    copy[k] = '';
+                }
+            });
+            return copy;
+        });
+
+        const docs = {};
+        if (rawCat.docs && typeof rawCat.docs === 'object') {
+            Object.keys(rawCat.docs).forEach((k) => {
+                const cleanDoc = sanitizeFileDocForState(rawCat.docs[k]);
+                if (cleanDoc && !attachedUrls.has(cleanDoc.url)) {
+                    docs[k] = cleanDoc;
+                }
+            });
+        }
+
+        return {
+            schema_version: 2,
+            catalog_version: Number(rawCat.catalog_version || 0),
+            updated_at: rawCat.updated_at || null,
+            updated_by: rawCat.updated_by || null,
+            branches,
+            semesters: Array.isArray(rawCat.semesters) ? [...rawCat.semesters].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
+            subjects,
+            assignments,
+            docs,
+            deleted_keys_global: Array.isArray(rawCat.deleted_keys_global) ? rawCat.deleted_keys_global : []
+        };
+    }
+
     function setCatalogState(nextCatalog) {
         if (!nextCatalog || typeof nextCatalog !== 'object') return catalogState;
-        const normalizedSubjects = Array.isArray(nextCatalog.subjects)
-            ? nextCatalog.subjects
-                .filter(Boolean)
-                .map((s) => ({ ...s, resources: normalizeSubjectResources(s.resources) }))
-                .sort((a, b) => (a.order || 0) - (b.order || 0))
-            : [];
-        catalogState = {
-            schema_version: 2,
-            catalog_version: Number(nextCatalog.catalog_version || 0),
-            updated_at: nextCatalog.updated_at || null,
-            updated_by: nextCatalog.updated_by || null,
-            branches: Array.isArray(nextCatalog.branches) ? [...nextCatalog.branches].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
-            semesters: Array.isArray(nextCatalog.semesters) ? [...nextCatalog.semesters].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
-            subjects: normalizedSubjects,
-            assignments: Array.isArray(nextCatalog.assignments) ? nextCatalog.assignments : [],
-            docs: (nextCatalog.docs && typeof nextCatalog.docs === 'object') ? nextCatalog.docs : {},
-            deleted_keys_global: Array.isArray(nextCatalog.deleted_keys_global) ? nextCatalog.deleted_keys_global : []
-        };
+        catalogState = sanitizeCatalogPayload(nextCatalog);
         rebuildSubjectsMap();
         try {
             localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(catalogState));
@@ -186,6 +288,8 @@
     }
 
     window.normalizeSubjectResources = normalizeSubjectResources;
+    window.sanitizeCatalogForPublish = sanitizeCatalogPayload;
+    window.canonicalBranchCode = canonicalBranchCodeClient;
 
     window.getCatalogState = getCatalogState;
     window.setCatalogState = setCatalogState;

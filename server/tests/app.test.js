@@ -685,3 +685,85 @@ test('Missing resource flags normalize cleanly and assignment reorder enforces R
     const reorderJson = await adminReorder.json();
     assert.deepEqual(reorderJson.catalog.assignments.map(a => a.id), ['ass-2', 'ass-1']);
 });
+
+test('Base64 bloat offloads to storage URL, AI___DS canonicalizes to AIDS, >2MB publish succeeds cleanly', async () => {
+    catalogStore.resetForTests();
+    storageBlobs.clear();
+    uploadedFiles = [];
+    const adminToken = generateToken({ id: 'u_admin_1', username: 'admin1' });
+
+    // Simulate ~829KB & ~615KB PDFs duplicated in url + data + docs (>2.5MB total JSON)
+    const pdfHeader = Buffer.from('%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n');
+    const bigBuf1 = Buffer.concat([pdfHeader, Buffer.alloc(620 * 1024, 65)]);
+    const bigBuf2 = Buffer.concat([pdfHeader, Buffer.alloc(460 * 1024, 66)]);
+    const b64Uri1 = `data:application/pdf;base64,${bigBuf1.toString('base64')}`;
+    const b64Uri2 = `data:application/pdf;base64,${bigBuf2.toString('base64')}`;
+
+    const inflatedPayload = {
+        schema_version: 2,
+        branches: [
+            { code: 'CE', name: 'CE', order: 1, active: true },
+            { code: 'AI___DS', name: 'AI & DS', order: 2, active: true },
+            { code: 'AIDS', name: 'AI & DS', order: 3, active: true }
+        ],
+        semesters: [{ id: 'Semester 2', name: 'Semester 2', order: 1 }],
+        subjects: [
+            {
+                id: 'os',
+                code: 'OS',
+                title: 'Operating System',
+                semester: 'Semester 2',
+                branches: ['AI___DS', 'CE'],
+                questionBanks: [
+                    {
+                        id: 'os-qb-1',
+                        unit: 'Unit 1',
+                        name: 'Processes',
+                        title: 'Unit 1: Processes',
+                        files: {
+                            qb_questions: { name: 'os_q.pdf', url: b64Uri1, data: b64Uri1, size: bigBuf1.length, mime: 'application/pdf' },
+                            qb_answers: { name: 'os_a.pdf', url: b64Uri2, data: b64Uri2, size: bigBuf2.length, mime: 'application/pdf' }
+                        }
+                    }
+                ]
+            }
+        ],
+        docs: {
+            doc_upload_os_qb_os_qb_1_questions: { name: 'os_q.pdf', url: b64Uri1, data: b64Uri1, size: bigBuf1.length, mime: 'application/pdf' }
+        }
+    };
+
+    const rawBytes = Buffer.byteLength(JSON.stringify({ catalog: inflatedPayload }), 'utf8');
+    assert.ok(rawBytes > 2 * 1024 * 1024, `Expected inflated payload >2MB, got ${rawBytes}`);
+
+    // Previously 2MB limit returned HTTP 413; raised limit + offload must succeed with 200
+    const pubRes = await fetch(`${baseUrl}/api/catalog/publish`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`
+        },
+        body: JSON.stringify({ catalog: inflatedPayload })
+    });
+    assert.equal(pubRes.status, 200);
+    const pubJson = await pubRes.json();
+    assert.equal(pubJson.success, true);
+
+    // Check GET /api/catalog is compact (< 10KB, zero base64, zero duplicate data/docs, AI___DS -> AIDS)
+    const getRes = await fetch(`${baseUrl}/api/catalog`);
+    assert.equal(getRes.status, 200);
+    const getText = await getRes.text();
+    const getBytes = Buffer.byteLength(getText, 'utf8');
+    assert.ok(getBytes < 15 * 1024, `Expected slim GET /api/catalog < 15KB, got ${getBytes} bytes`);
+    assert.equal(getText.includes('data:application/pdf;base64'), false);
+
+    const getJson = JSON.parse(getText);
+    assert.deepEqual(getJson.catalog.branches.map(b => b.code), ['CE', 'AIDS']);
+    const osSubj = getJson.catalog.subjects.find(s => s.id === 'os');
+    assert.deepEqual(osSubj.branches, ['AIDS', 'CE']);
+    const qbFiles = osSubj.questionBanks[0].files;
+    assert.ok(qbFiles.qb_questions.url.startsWith('https://'));
+    assert.equal(qbFiles.qb_questions.data, undefined);
+    assert.ok(qbFiles.qb_answers.url.startsWith('https://'));
+    assert.equal(Object.keys(getJson.catalog.docs || {}).length, 0);
+});

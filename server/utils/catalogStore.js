@@ -1,6 +1,8 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const {
     slugifyId,
+    canonicalBranchCode,
+    isDataUri,
     normalizeBranch,
     normalizeSemester,
     normalizeChapterItem,
@@ -158,6 +160,115 @@ async function syncPostgresTables(catalogV2) {
     }
 }
 
+async function offloadBase64FileObj(doc, folderHint = 'migrated/general') {
+    if (!doc || typeof doc !== 'object') return doc;
+    const rawUrl = typeof doc.url === 'string' ? doc.url.trim() : '';
+    const rawData = typeof doc.data === 'string' ? doc.data.trim() : '';
+    const existingNonData = [rawUrl, doc.publicUrl, rawData].find(v => typeof v === 'string' && v.trim() && !isDataUri(v));
+    if (existingNonData) {
+        const clean = { ...doc, url: existingNonData.trim() };
+        delete clean.data;
+        delete clean.type;
+        return clean;
+    }
+
+    const dataUri = isDataUri(rawUrl) ? rawUrl : (isDataUri(rawData) ? rawData : '');
+    if (!dataUri) return doc;
+
+    const match = dataUri.match(/^data:(application\/pdf|image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+    if (!match) return null;
+
+    const mime = match[1].toLowerCase();
+    const ext = mime === 'application/pdf' ? 'pdf' : (mime.split('/')[1] === 'jpeg' ? 'jpg' : mime.split('/')[1]);
+    const buffer = Buffer.from(match[2], 'base64');
+    if (!buffer || buffer.length === 0) return null;
+
+    try {
+        const storage = supabaseAdmin.storage && supabaseAdmin.storage.from(BUCKET);
+        if (storage && typeof storage.upload === 'function' && typeof storage.getPublicUrl === 'function') {
+            const cleanName = String(doc.name || `document.${ext}`).replace(/[^a-zA-Z0-9.\-_]/g, '_');
+            const targetPath = `${folderHint}/${Date.now()}_${cleanName}`;
+            const { error } = await storage.upload(targetPath, buffer, {
+                contentType: mime,
+                upsert: false
+            });
+            if (!error) {
+                const { data: pub } = storage.getPublicUrl(targetPath);
+                if (pub && pub.publicUrl) {
+                    const offloaded = {
+                        ...doc,
+                        url: pub.publicUrl,
+                        size: Number(doc.size) || buffer.length,
+                        mime
+                    };
+                    delete offloaded.data;
+                    delete offloaded.type;
+                    return offloaded;
+                }
+            }
+        }
+    } catch {
+        // Fall through to stripping base64 so catalog JSON never stores oversized data URIs
+    }
+    return null;
+}
+
+async function offloadCatalogBase64Files(rawCatalog) {
+    if (!rawCatalog || typeof rawCatalog !== 'object') return rawCatalog;
+    const attachedNames = new Set();
+    if (Array.isArray(rawCatalog.subjects)) {
+        for (const subj of rawCatalog.subjects) {
+            if (!subj || typeof subj !== 'object') continue;
+            const sId = String(subj.id || 'subject').replace(/[^a-zA-Z0-9_-]/g, '-');
+            for (const ch of (Array.isArray(subj.chapters) ? subj.chapters : [])) {
+                if (ch && ch.files && ch.files.notes) {
+                    const off = await offloadBase64FileObj(ch.files.notes, `notes/${sId}/${ch.id || 'unit'}`);
+                    if (off) {
+                        ch.files.notes = off;
+                        if (off.name) attachedNames.add(`${sId}|notes|${off.name}|${off.size || 0}`);
+                    } else delete ch.files.notes;
+                }
+            }
+            for (const qb of (Array.isArray(subj.questionBanks) ? subj.questionBanks : [])) {
+                if (!qb || !qb.files) continue;
+                for (const slot of ['qb_questions', 'qb_answers']) {
+                    if (qb.files[slot]) {
+                        const off = await offloadBase64FileObj(qb.files[slot], `question_bank/${sId}/${qb.id || 'unit'}`);
+                        if (off) {
+                            qb.files[slot] = off;
+                            if (off.name) attachedNames.add(`${sId}|qb|${off.name}|${off.size || 0}`);
+                        } else delete qb.files[slot];
+                    }
+                }
+            }
+        }
+    }
+    if (rawCatalog.docs && typeof rawCatalog.docs === 'object') {
+        for (const k of Object.keys(rawCatalog.docs)) {
+            const val = rawCatalog.docs[k];
+            if (!val || typeof val !== 'object') {
+                delete rawCatalog.docs[k];
+                continue;
+            }
+            // Drop legacy doc_upload_* copy if equivalent file was already uploaded/attached on chapter or QB
+            const keyLower = k.toLowerCase();
+            const isMatchingAttached = Array.from(attachedNames).some((sig) => {
+                const [sid, kind, nm, sz] = sig.split('|');
+                return keyLower.includes(sid.toLowerCase()) && keyLower.includes(kind) &&
+                    String(val.name || '') === nm && Number(val.size || 0) === Number(sz);
+            });
+            if (isMatchingAttached) {
+                delete rawCatalog.docs[k];
+                continue;
+            }
+            const off = await offloadBase64FileObj(val, 'migrated/docs');
+            if (off) rawCatalog.docs[k] = off;
+            else delete rawCatalog.docs[k];
+        }
+    }
+    return rawCatalog;
+}
+
 async function hydrateFromBackend(force = false) {
     if (cache.hydrated && !force) {
         return cache;
@@ -170,20 +281,25 @@ async function hydrateFromBackend(force = false) {
         downloadJsonFromStorage(LEGACY_STATE_PATH)
     ]);
 
-    let chosenCatalog = null;
+    let rawCandidate = null;
     if (dbMeta && dbMeta.catalogJson && Number(dbMeta.catalogJson.schema_version) >= 2) {
-        chosenCatalog = normalizeCatalogV2(dbMeta.catalogJson);
+        rawCandidate = dbMeta.catalogJson;
     }
     if (catalogFile && Number(catalogFile.schema_version) >= 2) {
-        const fileCatalog = normalizeCatalogV2(catalogFile);
-        if (!chosenCatalog || fileCatalog.catalog_version >= chosenCatalog.catalog_version) {
-            chosenCatalog = fileCatalog;
+        const fileVer = Number(catalogFile.catalog_version || 0);
+        const dbVer = rawCandidate ? Number(rawCandidate.catalog_version || 0) : -1;
+        if (!rawCandidate || fileVer >= dbVer) {
+            rawCandidate = catalogFile;
         }
     }
 
-    if (!chosenCatalog && legacyAppData && Object.keys(legacyAppData).length > 0) {
+    let chosenCatalog = null;
+    if (rawCandidate) {
+        const offloaded = await offloadCatalogBase64Files(JSON.parse(JSON.stringify(rawCandidate)));
+        chosenCatalog = normalizeCatalogV2(offloaded);
+    } else if (legacyAppData && Object.keys(legacyAppData).length > 0) {
         // Automatic lossless migration from legacy app_data.json
-        chosenCatalog = migrateLegacyAppDataToCatalogV2(legacyAppData);
+        chosenCatalog = normalizeCatalogV2(migrateLegacyAppDataToCatalogV2(legacyAppData));
     }
 
     if (!chosenCatalog) {
@@ -312,7 +428,8 @@ async function saveCatalogState({ data, expectedVersion, forceOverwrite = false,
         const baselineSubjects = current.catalog ? current.catalog.subjects : [];
         let nextCatalog;
         if (data && Number(data.schema_version) >= 2 && Array.isArray(data.subjects)) {
-            nextCatalog = normalizeCatalogV2(data);
+            const offloaded = await offloadCatalogBase64Files(JSON.parse(JSON.stringify(data)));
+            nextCatalog = normalizeCatalogV2(offloaded);
         } else {
             nextCatalog = migrateLegacyAppDataToCatalogV2(data || {}, { baselineSubjects });
         }
@@ -333,13 +450,14 @@ async function mutateCatalog(mutatorFn, { expectedVersion, forceOverwrite = fals
 }
 
 async function saveBranch(payload, opts = {}) {
-    const code = String(payload.code || '').trim().toUpperCase();
+    const rawCode = String(payload.code || '').trim().toUpperCase();
+    const code = canonicalBranchCode(rawCode);
     const name = String(payload.name || '').trim();
     if (!code || !name || !/^[A-Z0-9_-]{1,24}$/.test(code)) {
         return { validationError: 'Branch code (1-24 alphanumeric/hyphen/underscore) and display name are required.' };
     }
     return mutateCatalog((cat) => {
-        const existingIdx = cat.branches.findIndex(b => b.code.toUpperCase() === code);
+        const existingIdx = cat.branches.findIndex(b => canonicalBranchCode(b.code) === code);
         const updated = normalizeBranch({
             code,
             name,
@@ -606,8 +724,7 @@ async function attachChapterFile({ subjectId, resourceType = 'notes', chapterId,
         ch.comingSoon = false;
 
         if (docKey) {
-            cat.docs = cat.docs || {};
-            cat.docs[docKey] = normDoc;
+            if (cat.docs && cat.docs[docKey]) delete cat.docs[docKey];
             cat.deleted_keys_global = (cat.deleted_keys_global || []).filter(k => k !== docKey);
         }
     }, opts);

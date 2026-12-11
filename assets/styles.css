@@ -2039,6 +2039,18 @@ footer.footer {
     transform: translateY(0);
 }
 
+.toast.toast-error,
+.toast-notification.toast-error {
+    background: #dc2626;
+    border-color: #ef4444;
+    color: #ffffff;
+}
+
+.toast.toast-error i,
+.toast-notification.toast-error i {
+    color: #ffffff;
+}
+
 /* ==========================================================================
    Comprehensive Mobile & Tablet Responsive Design Overrides (<900px & <640px)
    ========================================================================== */
