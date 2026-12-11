@@ -1204,28 +1204,61 @@ window.SubjectCard = SubjectCard;
         if (t) t.classList.remove('show');
     });
 
-    // Sidebar Toggle for Mobile
+    // Sidebar Toggle for Desktop (.collapsed) & Mobile Drawer (.active)
     const homeSidebarToggle = document.getElementById('homeSidebarToggle');
     const homeSidebar = document.getElementById('homeSidebar');
+    const mobileHomeSidebarClose = document.getElementById('mobileHomeSidebarClose');
+
+    function syncHomeSidebarAria() {
+        if (!homeSidebarToggle || !homeSidebar) return;
+        const isDesktop = window.innerWidth > 900;
+        const expanded = isDesktop
+            ? !homeSidebar.classList.contains('collapsed')
+            : homeSidebar.classList.contains('active');
+        homeSidebarToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    }
 
     if (homeSidebarToggle && homeSidebar) {
+        syncHomeSidebarAria();
+
         homeSidebarToggle.addEventListener('click', (e) => {
             e.stopPropagation();
-            const isOpen = homeSidebar.classList.toggle('active');
-            if (isOpen) {
-                homeSidebar.classList.remove('collapsed');
+            if (window.innerWidth > 900) {
+                homeSidebar.classList.remove('active');
+                homeSidebar.classList.toggle('collapsed');
             } else {
-                homeSidebar.classList.add('collapsed');
+                const isOpen = homeSidebar.classList.toggle('active');
+                homeSidebar.classList.toggle('collapsed', !isOpen);
             }
+            syncHomeSidebarAria();
         });
+
+        if (mobileHomeSidebarClose) {
+            mobileHomeSidebarClose.addEventListener('click', (e) => {
+                e.stopPropagation();
+                homeSidebar.classList.remove('active');
+                if (window.innerWidth <= 900) {
+                    homeSidebar.classList.add('collapsed');
+                }
+                syncHomeSidebarAria();
+            });
+        }
 
         document.addEventListener('click', (e) => {
             if (window.innerWidth <= 900 && homeSidebar.classList.contains('active')) {
                 if (!homeSidebar.contains(e.target) && !homeSidebarToggle.contains(e.target)) {
                     homeSidebar.classList.remove('active');
                     homeSidebar.classList.add('collapsed');
+                    syncHomeSidebarAria();
                 }
             }
+        });
+
+        window.addEventListener('resize', () => {
+            if (window.innerWidth > 900) {
+                homeSidebar.classList.remove('active');
+            }
+            syncHomeSidebarAria();
         });
     }
 

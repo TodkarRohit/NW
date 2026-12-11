@@ -184,9 +184,15 @@
                             <p id="studyAiHeaderSubtitle">Phase 1 UI Preview • Subject-aware study companion</p>
                         </div>
                     </div>
-                    <button type="button" class="study-ai-close-btn" id="studyAiCloseBtn" aria-label="Close Study AI panel">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
+                    <div class="study-ai-header-actions">
+                        <button type="button" class="study-ai-dock-btn" id="studyAiDockToggleBtn" title="Switch Ask AI between Header Dock & Floating Corner">
+                            <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                            <span id="studyAiDockToggleLabel">Float Pill</span>
+                        </button>
+                        <button type="button" class="study-ai-close-btn" id="studyAiCloseBtn" aria-label="Close Study AI panel">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
                 </header>
 
                 <nav class="study-ai-tabs" aria-label="Study AI sections">
@@ -217,6 +223,8 @@
 
                 <div class="study-ai-body" id="studyAiBody"></div>
 
+                <div class="study-ai-footer-actions" id="studyAiFooterActions"></div>
+
                 <form class="study-ai-compose" id="studyAiComposeForm">
                     <label for="studyAiPromptInput" class="sr-only">Ask a subject doubt</label>
                     <input type="text" id="studyAiPromptInput" placeholder="Ask about this subject or unit (Phase 2 preview)..." autocomplete="off">
@@ -231,6 +239,16 @@
 
         const closeBtn = backdrop.querySelector('#studyAiCloseBtn');
         if (closeBtn) closeBtn.addEventListener('click', closePanel);
+        const dockBtn = backdrop.querySelector('#studyAiDockToggleBtn');
+        if (dockBtn) {
+            dockBtn.addEventListener('click', () => {
+                if (typeof window.getStudyAIDockMode === 'function' && typeof window.setStudyAIDockMode === 'function') {
+                    const current = window.getStudyAIDockMode();
+                    const next = current === 'header' ? 'floating' : 'header';
+                    window.setStudyAIDockMode(next);
+                }
+            });
+        }
         backdrop.addEventListener('click', (e) => {
             if (e.target === backdrop) closePanel();
         });
@@ -347,7 +365,7 @@
         }
     }
 
-    function renderFlashcardsTab(body, ctx) {
+    function renderFlashcardsTab(body, footerActions, ctx) {
         const cards = getPreviewFlashcards(ctx);
         const mappedIdx = state.flashcardOrder[state.flashcardIdx % cards.length] || 0;
         const card = cards[mappedIdx];
@@ -356,7 +374,7 @@
         body.innerHTML = `
             <div class="ai-placeholder-card">
                 <h4>Flashcards Generator — Coming Soon (Phase 2)</h4>
-                <p style="margin:0; color:var(--ai-muted);">Interactive UI structure preview for <strong>${escapeHtml(ctx.unitTitle || ctx.subjectTitle || 'current study unit')}</strong>. Real AI deck generation from PDFs connects in Phase 2.</p>
+                <p style="margin:0; color:var(--ai-muted);">Interactive UI structure preview for <strong>${escapeHtml(ctx.unitTitle || ctx.subjectTitle || 'current study unit')}</strong>. Real AI deck generation connects in Phase 2.</p>
             </div>
             <div class="ai-deck-card ${flipped ? 'is-flipped' : ''}" id="aiDeckCardBtn" tabindex="0" role="button" aria-pressed="${flipped ? 'true' : 'false'}">
                 <div class="ai-deck-label">
@@ -368,18 +386,22 @@
                     <span>Tap card to flip</span>
                 </div>
             </div>
-            <div class="ai-deck-controls">
-                <div style="display:flex; gap:6px;">
+        `;
+
+        if (footerActions) {
+            footerActions.innerHTML = `
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
                     <button type="button" class="ai-mini-btn" id="aiCardPrevBtn"><i class="fa-solid fa-chevron-left"></i> Prev</button>
                     <button type="button" class="ai-mini-btn" id="aiCardFlipBtn"><i class="fa-solid fa-rotate"></i> Flip</button>
                     <button type="button" class="ai-mini-btn" id="aiCardNextBtn">Next <i class="fa-solid fa-chevron-right"></i></button>
                 </div>
-                <div style="display:flex; gap:6px;">
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
                     <button type="button" class="ai-mini-btn" id="aiCardShuffleBtn"><i class="fa-solid fa-shuffle"></i> Shuffle</button>
-                    <button type="button" class="ai-mini-btn" disabled title="Requires Phase 2 backend + student login"><i class="fa-solid fa-bookmark"></i> Save Deck (Phase 2)</button>
+                    <button type="button" class="ai-mini-btn" disabled title="Requires Phase 2 backend + student login"><i class="fa-solid fa-bookmark"></i> Save Deck</button>
                 </div>
-            </div>
-        `;
+            `;
+            footerActions.classList.add('is-visible');
+        }
 
         const toggleFlip = () => {
             state.flashcardFlipped = !state.flashcardFlipped;
@@ -395,25 +417,25 @@
                 }
             });
         }
-        body.querySelector('#aiCardFlipBtn')?.addEventListener('click', toggleFlip);
-        body.querySelector('#aiCardPrevBtn')?.addEventListener('click', () => {
+        footerActions?.querySelector('#aiCardFlipBtn')?.addEventListener('click', toggleFlip);
+        footerActions?.querySelector('#aiCardPrevBtn')?.addEventListener('click', () => {
             state.flashcardIdx = (state.flashcardIdx - 1 + cards.length) % cards.length;
             state.flashcardFlipped = false;
             renderBody();
         });
-        body.querySelector('#aiCardNextBtn')?.addEventListener('click', () => {
+        footerActions?.querySelector('#aiCardNextBtn')?.addEventListener('click', () => {
             state.flashcardIdx = (state.flashcardIdx + 1) % cards.length;
             state.flashcardFlipped = false;
             renderBody();
         });
-        body.querySelector('#aiCardShuffleBtn')?.addEventListener('click', () => {
+        footerActions?.querySelector('#aiCardShuffleBtn')?.addEventListener('click', () => {
             state.flashcardOrder = [...state.flashcardOrder].reverse();
             state.flashcardFlipped = false;
             renderBody();
         });
     }
 
-    function renderQuizTab(body, ctx) {
+    function renderQuizTab(body, footerActions, ctx) {
         const questions = getPreviewQuiz(ctx);
         const qIdx = state.quizIdx % questions.length;
         const q = questions[qIdx];
@@ -428,22 +450,26 @@
         body.innerHTML = `
             <div class="ai-placeholder-card">
                 <h4>Unit Practice Quiz — Coming Soon (Phase 2)</h4>
-                <p style="margin:0; color:var(--ai-muted);">Interactive stepper UI for <strong>${escapeHtml(ctx.unitTitle || ctx.subjectTitle || 'selected subject')}</strong>. Answer checking &amp; score grading require Phase 2 AI connection.</p>
+                <p style="margin:0; color:var(--ai-muted);">Interactive stepper UI for <strong>${escapeHtml(ctx.unitTitle || ctx.subjectTitle || 'selected subject')}</strong>. Answer grading connects in Phase 2.</p>
             </div>
             <div class="ai-quiz-box">
                 <div style="font-size:0.74rem; font-weight:700; color:var(--ai-accent); display:flex; justify-content:space-between;">
                     <span>QUESTION ${qIdx + 1} OF ${questions.length} (UI PREVIEW)</span>
                     <span>Score: Pending Phase 2</span>
                 </div>
-                <div style="font-size:0.9rem; font-weight:600; line-height:1.45;">${escapeHtml(q.prompt)}</div>
-                <div style="display:flex; flex-direction:column; gap:7px;">${optsHtml}</div>
-                <div class="ai-deck-controls" style="margin-top:4px;">
-                    <button type="button" class="ai-mini-btn" id="aiQuizPrevBtn" ${qIdx === 0 ? 'disabled' : ''}>Prev</button>
-                    <button type="button" class="ai-mini-btn" disabled title="Grading activates in Phase 2">Check Answer (Phase 2)</button>
-                    <button type="button" class="ai-mini-btn" id="aiQuizNextBtn">${qIdx === questions.length - 1 ? 'Restart Preview' : 'Next'}</button>
-                </div>
+                <div style="font-size:0.88rem; font-weight:600; line-height:1.4;">${escapeHtml(q.prompt)}</div>
+                <div style="display:flex; flex-direction:column; gap:6px;">${optsHtml}</div>
             </div>
         `;
+
+        if (footerActions) {
+            footerActions.innerHTML = `
+                <button type="button" class="ai-mini-btn" id="aiQuizPrevBtn" ${qIdx === 0 ? 'disabled' : ''}>Prev</button>
+                <button type="button" class="ai-mini-btn" id="aiQuizCheckBtn" disabled title="Grading activates in Phase 2">Check Answer (Phase 2)</button>
+                <button type="button" class="ai-mini-btn" id="aiQuizNextBtn">${qIdx === questions.length - 1 ? 'Restart Preview' : 'Next'}</button>
+            `;
+            footerActions.classList.add('is-visible');
+        }
 
         body.querySelectorAll('.ai-quiz-option').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -451,11 +477,11 @@
                 renderBody();
             });
         });
-        body.querySelector('#aiQuizPrevBtn')?.addEventListener('click', () => {
+        footerActions?.querySelector('#aiQuizPrevBtn')?.addEventListener('click', () => {
             if (state.quizIdx > 0) state.quizIdx -= 1;
             renderBody();
         });
-        body.querySelector('#aiQuizNextBtn')?.addEventListener('click', () => {
+        footerActions?.querySelector('#aiQuizNextBtn')?.addEventListener('click', () => {
             state.quizIdx = (state.quizIdx + 1) % questions.length;
             renderBody();
         });
@@ -546,15 +572,26 @@
             btn.classList.toggle('active', (btn.getAttribute('data-ai-tab') || 'chat') === state.activeTab);
         });
 
+        const dockToggleLabel = backdrop.querySelector('#studyAiDockToggleLabel');
+        if (dockToggleLabel && typeof window.getStudyAIDockMode === 'function') {
+            dockToggleLabel.textContent = window.getStudyAIDockMode() === 'header' ? 'Float Pill' : 'Dock Header';
+        }
+
         const composeForm = backdrop.querySelector('#studyAiComposeForm');
         if (composeForm) {
             composeForm.style.display = state.activeTab === 'chat' ? 'flex' : 'none';
         }
 
+        const footerActions = backdrop.querySelector('#studyAiFooterActions');
+        if (footerActions && state.activeTab !== 'flashcards' && state.activeTab !== 'quiz') {
+            footerActions.innerHTML = '';
+            footerActions.classList.remove('is-visible');
+        }
+
         const body = backdrop.querySelector('#studyAiBody');
         if (!body) return;
-        if (state.activeTab === 'flashcards') renderFlashcardsTab(body, ctx);
-        else if (state.activeTab === 'quiz') renderQuizTab(body, ctx);
+        if (state.activeTab === 'flashcards') renderFlashcardsTab(body, footerActions, ctx);
+        else if (state.activeTab === 'quiz') renderQuizTab(body, footerActions, ctx);
         else if (state.activeTab === 'saved') renderSavedTab(body);
         else renderChatTab(body, ctx);
     }

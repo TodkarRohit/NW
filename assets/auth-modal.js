@@ -14,7 +14,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <h2 id="authModalTitle">STUDENT LOGIN</h2>
             </div>
             
-            <div style="padding: 1.25rem 1.5rem 0 1.5rem;">
+            <div style="padding: 0.75rem 1.35rem 0 1.35rem; flex-shrink: 0;">
                 <div class="auth-mode-tabs" role="tablist">
                     <button type="button" class="auth-tab-btn active" id="tabModeLoginBtn" role="tab" aria-selected="true">
                         <i class="fa-solid fa-right-to-bracket"></i> Login
@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
 
             <form id="adminLoginForm" class="login-modal-body custom-login-body" novalidate>
+                <div class="auth-scroll-fields">
                 <p class="login-hint" id="authModeHint">Enter your credentials to save your preferences and session. Browsing is always free without logging in.</p>
                 
                 <div class="form-group custom-form-group custom-labeled-group" id="nameFormGroup" style="display:none;">
@@ -89,16 +90,19 @@ document.addEventListener('DOMContentLoaded', () => {
                         Remember me on this device
                     </label>
                 </div>
-
-                <div id="loginErrorMsg" class="login-error-msg custom-error" style="display:none;" role="alert">
-                    <i class="fa-solid fa-circle-exclamation"></i> <span id="loginErrorText">Invalid username or password!</span>
                 </div>
-                
-                <div class="modal-actions" style="display: flex; gap: 10px; margin-top: 10px;">
-                    <button type="button" class="cancel-btn custom-submit-btn" id="cancelAdminLoginBtn" style="background: rgba(255,255,255,0.2); flex: 1;">Cancel</button>
-                    <button type="submit" class="submit-login-btn custom-submit-btn auth-submit-btn" id="authSubmitBtn" style="flex: 1;">
-                        <span id="authSubmitBtnText">Login</span>
-                    </button>
+
+                <div class="auth-modal-footer">
+                    <div id="loginErrorMsg" class="login-error-msg custom-error" style="display:none;" role="alert">
+                        <i class="fa-solid fa-circle-exclamation"></i> <span id="loginErrorText">Invalid username or password!</span>
+                    </div>
+                    
+                    <div class="modal-actions" style="display: flex; gap: 10px; margin-top: 0;">
+                        <button type="button" class="cancel-btn custom-submit-btn" id="cancelAdminLoginBtn" style="flex: 1;">Cancel</button>
+                        <button type="submit" class="submit-login-btn custom-submit-btn auth-submit-btn" id="authSubmitBtn" style="flex: 1;">
+                            <span id="authSubmitBtnText">Login</span>
+                        </button>
+                    </div>
                 </div>
             </form>
         </div>
