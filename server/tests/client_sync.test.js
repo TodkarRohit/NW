@@ -204,3 +204,45 @@ test('pullLatest never downgrades hydrated v11 catalog to stale v4 fallback on A
     assert.equal(window.getCatalogState().catalog_version, 11);
     assert.equal(window.getCatalogState().subjects[0].title, 'Data Structure [DS]');
 });
+
+test('Read-only or clean viewer session silently refreshes on 409 without showing conflict dialog', async () => {
+    let confirmDialogCount = 0;
+    const serverV14 = {
+        schema_version: 2,
+        catalog_version: 14,
+        branches: [{ code: 'CE', name: 'CE' }],
+        subjects: [{ id: 'os', title: 'Operating System and Administration [OS]' }]
+    };
+    const fetchMock = async (url) => {
+        if (url.includes('/api/catalog/subjects')) {
+            return {
+                ok: false,
+                status: 409,
+                json: async () => ({ success: false, code: 'VERSION_CONFLICT', serverVersion: 14 })
+            };
+        }
+        if (url.includes('/api/catalog?')) {
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({ success: true, catalog_version: 14, catalog: serverV14 })
+            };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    const { window, localStorage } = loadFrontendSyncSandbox(fetchMock, async () => {
+        confirmDialogCount += 1;
+        return false;
+    });
+    // Non-admin or clean viewer (no hasUnpublishedChanges)
+    window.checkIsAdmin = () => false;
+    window.authService.isAdmin = () => false;
+    window.setCatalogState({ schema_version: 2, catalog_version: 12, subjects: [{ id: 'os', title: 'Old OS' }] });
+    assert.equal(localStorage.getItem('hasUnpublishedChanges'), null);
+
+    await window.supabaseRealtime.handleVersionConflict({ serverVersion: 14 });
+    assert.equal(confirmDialogCount, 0);
+    assert.equal(window.getCatalogState().catalog_version, 14);
+    assert.equal(window.getCatalogState().subjects[0].title, 'Operating System and Administration [OS]');
+});

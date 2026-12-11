@@ -2727,6 +2727,13 @@ footer.footer {
 
 .catalog-sync-pill.offline,
 .catalog-sync-pill.error {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(217, 119, 6, 0.45);
+    color: #92400e;
+}
+
+[data-theme="dark"] .catalog-sync-pill.offline,
+[data-theme="dark"] .catalog-sync-pill.error {
     background: rgba(180, 83, 9, 0.35);
     border-color: rgba(251, 191, 36, 0.55);
     color: #fef3c7;
