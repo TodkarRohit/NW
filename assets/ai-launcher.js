@@ -1,14 +1,14 @@
 /**
  * Engineering Notes Hub - Lazy Launcher for Study AI Assistant (Phase 1 UI-Only)
- * Dockable + Collapsible launcher: docks cleanly inside .header-right-actions by default
- * (zero card/PDF/pagination/footer overlap) and supports collapsible floating corner mode
- * with reserved bottom spacing and full clickability at footer and Assignments page.
+ * Docked in the floating bottom-right corner on Homepage, Viewer, and Assignments
+ * with 88px bottom clearance on page containers so cards, PDF text, and Next/Prev
+ * pagination remain unobstructed, plus an optional edge-collapse toggle.
  */
 (function () {
     'use strict';
 
     const AI_UI_STORAGE_KEY = 'enh_ai_ui_enabled';
-    const AI_DOCK_STORAGE_KEY = 'enh_ai_dock_mode'; // 'header' | 'floating' | 'collapsed'
+    const AI_DOCK_STORAGE_KEY = 'enh_ai_dock_mode'; // 'floating' | 'collapsed'
     let assetsLoaded = false;
     let loadPromise = null;
 
@@ -35,15 +35,15 @@
     function getDockMode() {
         try {
             const raw = localStorage.getItem(AI_DOCK_STORAGE_KEY);
-            if (raw === 'floating' || raw === 'collapsed' || raw === 'header') {
-                return raw;
+            if (raw === 'collapsed') {
+                return 'collapsed';
             }
         } catch (e) {}
-        return 'header';
+        return 'floating';
     }
 
     function setDockMode(mode) {
-        const normalized = (mode === 'floating' || mode === 'collapsed') ? mode : 'header';
+        const normalized = mode === 'collapsed' ? 'collapsed' : 'floating';
         try {
             localStorage.setItem(AI_DOCK_STORAGE_KEY, normalized);
         } catch (e) {}
@@ -54,60 +54,46 @@
         return normalized;
     }
 
-    function getHeaderDockContainer() {
-        return document.querySelector('.hub-header .header-right-actions, .viewer-header .header-right-actions, .assignments-header .header-right-actions, .header-right-actions');
-    }
-
     function injectMinimalFabStyles() {
         if (document.getElementById('askAiLauncherStyle')) return;
         const style = document.createElement('style');
         style.id = 'askAiLauncherStyle';
         style.textContent = `
             .ask-ai-dock {
+                position: fixed;
+                right: 16px;
+                bottom: 16px;
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
                 z-index: 1400;
             }
-            .ask-ai-dock.is-floating {
-                position: fixed;
-                right: 18px;
-                bottom: 18px;
-                z-index: 1400;
-            }
             .ask-ai-dock.is-collapsed {
-                position: fixed;
                 right: 0;
-                bottom: 20px;
-                z-index: 1400;
+                bottom: 18px;
                 gap: 0;
             }
             .ask-ai-fab {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                gap: 7px;
-                min-height: 40px;
-                padding: 8px 14px;
+                gap: 8px;
+                min-height: 44px;
+                padding: 10px 16px;
                 border-radius: 9999px;
                 border: 1px solid rgba(255, 255, 255, 0.22);
                 background: #0071e3;
                 color: #ffffff;
                 font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", sans-serif;
-                font-size: 0.85rem;
+                font-size: 0.88rem;
                 font-weight: 600;
                 letter-spacing: -0.01em;
-                box-shadow: 0 4px 14px rgba(0, 113, 227, 0.24);
+                box-shadow: 0 10px 28px rgba(0, 113, 227, 0.28), 0 2px 8px rgba(0, 0, 0, 0.14);
                 cursor: pointer;
                 transform: translateZ(0);
                 transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, background-color 0.2s ease;
                 -webkit-tap-highlight-color: transparent;
                 white-space: nowrap;
-            }
-            .ask-ai-dock.is-floating .ask-ai-fab {
-                min-height: 44px;
-                padding: 10px 16px;
-                box-shadow: 0 10px 28px rgba(0, 113, 227, 0.28), 0 2px 8px rgba(0, 0, 0, 0.14);
             }
             .ask-ai-dock.is-collapsed .ask-ai-fab {
                 border-radius: 9999px 0 0 9999px;
@@ -121,7 +107,7 @@
                 display: none;
             }
             .ask-ai-fab:hover {
-                transform: translateY(-1px);
+                transform: translateY(-2px);
                 background: #0066cc;
             }
             .ask-ai-fab:active {
@@ -137,13 +123,10 @@
                 font-weight: 700;
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
-                padding: 2px 6px;
+                padding: 2px 7px;
                 border-radius: 9999px;
                 background: rgba(255, 255, 255, 0.22);
                 color: #ffffff;
-            }
-            .ask-ai-dock.is-header-docked .ask-ai-fab-pill {
-                display: none;
             }
             .ask-ai-collapse-btn {
                 display: inline-flex;
@@ -164,18 +147,14 @@
                 background: #f2f2f7;
                 transform: scale(1.04);
             }
-            .ask-ai-dock.is-header-docked .ask-ai-collapse-btn {
-                display: none;
-            }
             .ask-ai-dock.is-collapsed .ask-ai-collapse-btn {
-                border-radius: 0;
                 display: none;
             }
             html[data-theme="dark"] .ask-ai-fab,
             body[data-theme="dark"] .ask-ai-fab {
                 background: #0a84ff;
                 border-color: rgba(255, 255, 255, 0.18);
-                box-shadow: 0 6px 20px rgba(10, 132, 255, 0.3);
+                box-shadow: 0 10px 28px rgba(10, 132, 255, 0.32), 0 2px 10px rgba(0, 0, 0, 0.45);
             }
             html[data-theme="dark"] .ask-ai-fab:hover,
             body[data-theme="dark"] .ask-ai-fab:hover {
@@ -187,31 +166,26 @@
                 color: #f5f5f7;
                 border-color: rgba(255, 255, 255, 0.16);
             }
-            /* Reserve bottom clearance whenever floating corner mode is active */
-            body.ask-ai-floating-active .home-main,
+            /* Reserve 88px bottom clearance across Homepage, Viewer, and Assignments */
+            body.ask-ai-floating-active .main-content,
             body.ask-ai-floating-active .assignments-main,
-            body.ask-ai-floating-active .content-panel {
+            body.ask-ai-floating-active .preview-panel,
+            body.ask-ai-floating-active footer.footer,
+            body.ask-ai-floating-active > footer {
                 padding-bottom: 88px !important;
             }
-            body.ask-ai-floating-active footer {
-                padding-bottom: 72px !important;
-            }
-            @media (max-width: 820px) {
-                .ask-ai-dock.is-header-docked .ask-ai-fab {
-                    min-height: 36px;
-                    padding: 6px 10px;
-                    font-size: 0.78rem;
-                    gap: 5px;
-                }
-            }
             @media (max-width: 640px) {
-                .ask-ai-dock.is-floating {
+                .ask-ai-dock {
                     right: 12px;
                     bottom: 12px;
                 }
-                .ask-ai-dock.is-floating .ask-ai-fab {
+                .ask-ai-dock.is-collapsed {
+                    right: 0;
+                    bottom: 14px;
+                }
+                .ask-ai-fab {
                     padding: 9px 14px;
-                    min-height: 42px;
+                    min-height: 44px;
                     font-size: 0.84rem;
                 }
             }
@@ -234,7 +208,7 @@
                 const link = document.createElement('link');
                 link.id = 'studyAiAssistantStyles';
                 link.rel = 'stylesheet';
-                link.href = `${base}ai-assistant.css?v=4.1`;
+                link.href = `${base}ai-assistant.css?v=4.4`;
                 document.head.appendChild(link);
             }
 
@@ -246,7 +220,7 @@
 
             const script = document.createElement('script');
             script.id = 'studyAiAssistantScript';
-            script.src = `${base}ai-assistant.js?v=4.1`;
+            script.src = `${base}ai-assistant.js?v=4.4`;
             script.onload = () => {
                 assetsLoaded = true;
                 resolve();
@@ -283,33 +257,20 @@
         if (!dock || !btn) return;
 
         const mode = getDockMode();
-        const headerContainer = getHeaderDockContainer();
-        const canDockInHeader = Boolean(headerContainer);
+        dock.classList.remove('is-floating', 'is-collapsed');
+        if (dock.parentElement !== document.body) {
+            document.body.appendChild(dock);
+        }
 
-        dock.classList.remove('is-header-docked', 'is-floating', 'is-collapsed');
-        document.body.classList.remove('ask-ai-floating-active');
-
-        if (mode === 'header' && canDockInHeader) {
-            dock.classList.add('is-header-docked');
-            if (dock.parentElement !== headerContainer) {
-                headerContainer.insertBefore(dock, headerContainer.firstElementChild);
-            }
-            btn.title = 'Ask Study AI (Coming soon — UI Preview)';
-            if (collapseBtn) collapseBtn.title = 'Collapse floating Ask AI button';
-        } else if (mode === 'collapsed') {
+        if (mode === 'collapsed') {
             dock.classList.add('is-collapsed');
-            if (dock.parentElement !== document.body) {
-                document.body.appendChild(dock);
-            }
+            document.body.classList.remove('ask-ai-floating-active');
             btn.title = 'Expand & Open Study AI';
         } else {
             dock.classList.add('is-floating');
             document.body.classList.add('ask-ai-floating-active');
-            if (dock.parentElement !== document.body) {
-                document.body.appendChild(dock);
-            }
             btn.title = 'Ask Study AI (Coming soon — UI Preview)';
-            if (collapseBtn) collapseBtn.title = 'Dock Ask AI to header';
+            if (collapseBtn) collapseBtn.title = 'Collapse Ask AI pill to right edge';
         }
     }
 
@@ -329,7 +290,7 @@
         injectMinimalFabStyles();
         const dock = document.createElement('div');
         dock.id = 'askAiDock';
-        dock.className = 'ask-ai-dock';
+        dock.className = 'ask-ai-dock is-floating';
 
         const btn = document.createElement('button');
         btn.id = 'askAiFloatingBtn';
@@ -357,8 +318,7 @@
         collapseBtn.innerHTML = '<i class="fa-solid fa-chevron-right" aria-hidden="true"></i>';
         collapseBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            const current = getDockMode();
-            setDockMode(current === 'floating' ? 'collapsed' : 'header');
+            setDockMode('collapsed');
         });
 
         dock.appendChild(btn);
