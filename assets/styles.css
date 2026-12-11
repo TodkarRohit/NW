@@ -118,6 +118,56 @@ body {
     padding: 1.5rem 1rem;
     flex-shrink: 0;
     transition: transform 0.25s ease, opacity 0.2s ease;
+    overflow-y: auto;
+}
+
+.sidebar-divider {
+    height: 1px;
+    background: var(--border-color);
+    margin: 1.1rem 4px 1rem 4px;
+}
+
+.sidebar-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 4px;
+    margin-bottom: 0.7rem;
+}
+
+.sidebar-section-header .home-sidebar-title {
+    margin: 0;
+    padding: 0;
+}
+
+.semester-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.sidebar-count-pill {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    background: var(--surface-secondary);
+    color: var(--text-muted);
+    border: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+
+.semester-item.active .sidebar-count-pill {
+    background: rgba(0, 113, 227, 0.14);
+    color: var(--primary-color);
+    border-color: rgba(0, 113, 227, 0.25);
+}
+
+[data-theme="dark"] .semester-item.active .sidebar-count-pill {
+    background: rgba(10, 132, 255, 0.24);
+    color: #93c5fd;
+    border-color: rgba(10, 132, 255, 0.4);
 }
 
 .mobile-home-sidebar-close {
@@ -465,13 +515,76 @@ body {
     align-items: center;
 }
 
+.search-filter-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    max-width: 900px;
+}
+
 .search-box-wrapper {
     position: relative;
+    flex: 1;
+    min-width: 0;
     width: 100%;
-    max-width: 680px;
     display: flex;
     align-items: center;
     transition: transform 0.2s var(--ease-spring);
+}
+
+.semester-select-wrap {
+    position: relative;
+    flex-shrink: 0;
+    min-width: 192px;
+}
+
+.semester-select-icon {
+    position: absolute;
+    left: 15px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--primary-color);
+    font-size: 0.9rem;
+    pointer-events: none;
+}
+
+.semester-select-chevron {
+    position: absolute;
+    right: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    pointer-events: none;
+}
+
+.semester-filter-select {
+    width: 100%;
+    min-height: 52px;
+    padding: 12px 16px 12px 38px;
+    font-size: 0.92rem;
+    font-weight: 600;
+    font-family: inherit;
+    border: 1.5px solid var(--border-color);
+    border-radius: var(--radius-pill);
+    background-color: var(--card-bg);
+    color: var(--text-dark);
+    box-shadow: var(--shadow-card);
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.22s var(--ease-spring), background-color 0.18s ease;
+}
+
+.semester-filter-select:focus {
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 4px var(--primary-light), var(--shadow-hover);
+}
+
+.semester-filter-select option {
+    background: var(--card-bg);
+    color: var(--text-dark);
 }
 
 .search-box-wrapper:focus-within {
@@ -2259,9 +2372,28 @@ footer.footer {
         width: 100% !important;
     }
 
+    .search-filter-row {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 10px !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
     .search-box-wrapper {
         width: 100% !important;
         max-width: 100% !important;
+    }
+
+    .semester-select-wrap {
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+
+    .semester-filter-select {
+        min-height: 44px !important;
+        padding: 10px 16px 10px 38px !important;
+        font-size: 0.88rem !important;
     }
 
     .search-box-wrapper #searchInput {

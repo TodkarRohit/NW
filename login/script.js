@@ -9,8 +9,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const noResultsMessage = document.getElementById('noResultsMessage');
     const addSubjectBtn = document.getElementById('addSubjectBtn');
 
-    // Sidebar & Branch Management Elements
+    // Sidebar & Branch/Semester Filter Elements
     const homeBranchList = document.getElementById('homeBranchList');
+    const homeSemesterList = document.getElementById('homeSemesterList');
+    const semesterFilterSelect = document.getElementById('semesterFilterSelect');
     const addBranchBtn = document.getElementById('addBranchBtn');
     const branchModalBackdrop = document.getElementById('branchModalBackdrop');
     const closeBranchModalBtn = document.getElementById('closeBranchModalBtn');
@@ -194,6 +196,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                     showToast(`Switched to ${item.textContent.trim()} Branch`);
                     localStorage.setItem('user_branch', branchName);
+                    renderSemestersFilter();
                     renderSubjectsGrid(searchInput ? searchInput.value : '');
                 });
             });
@@ -308,6 +311,114 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function renderBranchesSidebar() {
         branchService.renderSidebar();
+    }
+
+    function normalizeSemesterLabel(val) {
+        return String(val || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function parseSemesterSortOrder(label) {
+        const m = String(label || '').match(/\d+/);
+        return m ? parseInt(m[0], 10) : 999;
+    }
+
+    function getBranchScopedSubjects(branchCode) {
+        const allSubjects = typeof window.getAvailableSubjects === 'function'
+            ? window.getAvailableSubjects()
+            : [];
+        if (!branchCode || branchCode === 'ALL') return allSubjects;
+        return allSubjects.filter((subj) => {
+            const branches = subj.branches || ['ALL'];
+            return branches.includes('ALL') || branches.includes(branchCode);
+        });
+    }
+
+    function getActiveSemester() {
+        const stored = localStorage.getItem('user_semester');
+        return stored ? normalizeSemesterLabel(stored) : 'ALL';
+    }
+
+    function setActiveSemester(semValue) {
+        const nextVal = (!semValue || semValue === 'ALL') ? 'ALL' : normalizeSemesterLabel(semValue);
+        localStorage.setItem('user_semester', nextVal);
+        if (semesterFilterSelect) {
+            semesterFilterSelect.value = nextVal;
+        }
+        if (homeSemesterList) {
+            homeSemesterList.querySelectorAll('.semester-item').forEach((el) => {
+                el.classList.toggle('active', (el.dataset.semester || 'ALL') === nextVal);
+            });
+        }
+        renderSubjectsGrid(searchInput ? searchInput.value : '');
+    }
+
+    function renderSemestersFilter() {
+        const activeBranch = getActiveBranch();
+        const branchSubjects = getBranchScopedSubjects(activeBranch);
+        const countsBySem = new Map();
+
+        branchSubjects.forEach((subj) => {
+            const semLabel = normalizeSemesterLabel(subj.semester);
+            if (!semLabel) return;
+            countsBySem.set(semLabel, (countsBySem.get(semLabel) || 0) + 1);
+        });
+
+        const dynamicSemesters = Array.from(countsBySem.entries())
+            .filter(([, count]) => count > 0)
+            .sort((a, b) => {
+                const nA = parseSemesterSortOrder(a[0]);
+                const nB = parseSemesterSortOrder(b[0]);
+                if (nA !== nB) return nA - nB;
+                return a[0].localeCompare(b[0]);
+            })
+            .map(([label, count]) => ({ label, count }));
+
+        let activeSem = getActiveSemester();
+        if (activeSem !== 'ALL' && !dynamicSemesters.some(s => s.label === activeSem)) {
+            activeSem = 'ALL';
+            localStorage.setItem('user_semester', 'ALL');
+        }
+
+        if (homeSemesterList) {
+            const items = [
+                { value: 'ALL', label: 'All Semesters', count: branchSubjects.length },
+                ...dynamicSemesters.map(s => ({ value: s.label, label: s.label, count: s.count }))
+            ];
+            homeSemesterList.innerHTML = items.map((item) => {
+                const safeVal = escapeHTML(item.value);
+                const isActive = item.value === activeSem;
+                return `
+                    <li>
+                        <a href="#" class="branch-item semester-item ${isActive ? 'active' : ''}" data-semester="${safeVal}">
+                            <span>${escapeHTML(item.label)}</span>
+                            <span class="sidebar-count-pill">${item.count}</span>
+                        </a>
+                    </li>
+                `;
+            }).join('');
+
+            homeSemesterList.querySelectorAll('.semester-item').forEach((el) => {
+                el.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    setActiveSemester(el.dataset.semester || 'ALL');
+                });
+            });
+        }
+
+        if (semesterFilterSelect) {
+            const optHtml = [
+                `<option value="ALL">All Semesters</option>`,
+                ...dynamicSemesters.map((s) => `<option value="${escapeHTML(s.label)}">${escapeHTML(s.label)} (${s.count})</option>`)
+            ].join('');
+            semesterFilterSelect.innerHTML = optHtml;
+            semesterFilterSelect.value = activeSem;
+        }
+    }
+
+    if (semesterFilterSelect) {
+        semesterFilterSelect.addEventListener('change', (e) => {
+            setActiveSemester(e.target.value || 'ALL');
+        });
     }
 
     if (addBranchBtn) addBranchBtn.addEventListener('click', () => branchService.openModal(null));
@@ -557,6 +668,7 @@ window.SubjectCard = SubjectCard;
         if (!subjectsContainer) return;
 
         const activeBranch = getActiveBranch();
+        const activeSemester = getActiveSemester();
         const isAdmin = checkAdminState();
         const searchLower = query.toLowerCase().trim();
 
@@ -572,10 +684,15 @@ window.SubjectCard = SubjectCard;
                 return branches.includes('ALL') || branches.includes(activeBranch);
             });
 
+        // Filter by active semester (combined with active branch)
+        const semesterSubjects = activeSemester === 'ALL'
+            ? branchSubjects
+            : branchSubjects.filter(subj => normalizeSemesterLabel(subj.semester) === activeSemester);
+
         // Filter by search query
-        let visibleSubjects = branchSubjects;
+        let visibleSubjects = semesterSubjects;
         if (searchLower.length > 0) {
-            visibleSubjects = branchSubjects.filter(subj => matchesSubjectSearch(subj, searchLower));
+            visibleSubjects = semesterSubjects.filter(subj => matchesSubjectSearch(subj, searchLower));
         }
 
         // Search counter UI
@@ -1270,6 +1387,7 @@ window.SubjectCard = SubjectCard;
                 window.loadCustomSubjectsIntoData();
             }
             renderBranchesSidebar();
+            renderSemestersFilter();
             renderSubjectsGrid(searchInput ? searchInput.value : '');
         });
     }
@@ -1280,12 +1398,14 @@ window.SubjectCard = SubjectCard;
         }
         checkAdminState();
         renderBranchesSidebar();
+        renderSemestersFilter();
         renderSubjectsGrid(searchInput ? searchInput.value : '');
     });
 
     window.addEventListener('auth_state_changed', () => {
         checkAdminState();
         renderBranchesSidebar();
+        renderSemestersFilter();
         renderSubjectsGrid(searchInput ? searchInput.value : '');
     });
 
@@ -1302,11 +1422,15 @@ window.SubjectCard = SubjectCard;
         if (hasSyncedBefore) {
             // Returning visitor: show last-synced catalog immediately without wrong static flash
             renderBranchesSidebar();
+            renderSemestersFilter();
             renderSubjectsGrid(searchInput ? searchInput.value : '');
         } else {
             // Fresh device / cleared storage: show clean skeleton until authoritative server catalog loads
             if (homeBranchList) {
                 homeBranchList.innerHTML = Array(5).fill('<li class="sidebar-skeleton-item" aria-hidden="true"></li>').join('');
+            }
+            if (homeSemesterList) {
+                homeSemesterList.innerHTML = Array(3).fill('<li class="sidebar-skeleton-item" aria-hidden="true"></li>').join('');
             }
             const loadingHTML = (window.LoadingContentManager && typeof window.LoadingContentManager.getLoadingSpinnerHTML === 'function')
                 ? window.LoadingContentManager.getLoadingSpinnerHTML('Syncing latest catalog...')
@@ -1327,6 +1451,7 @@ window.SubjectCard = SubjectCard;
 
         checkAdminState();
         renderBranchesSidebar();
+        renderSemestersFilter();
         renderSubjectsGrid(searchInput ? searchInput.value : '');
     }
     init();
