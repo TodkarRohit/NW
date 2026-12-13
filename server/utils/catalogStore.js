@@ -158,6 +158,47 @@ async function syncPostgresTables(catalogV2) {
     } catch {
         // Optional extended columns
     }
+
+    try {
+        if (Array.isArray(catalogV2.assignments)) {
+            const validIds = new Set();
+            for (const a of catalogV2.assignments) {
+                if (!a || !a.id) continue;
+                validIds.add(String(a.id));
+                const row = {
+                    id: String(a.id),
+                    subject_key: String(a.subject_key || a.subjectKey || ''),
+                    chapter_id: String(a.chapter_id || a.chapterId || ''),
+                    unit: a.unit || null,
+                    chapter_title: a.chapter_title || a.chapterTitle || null,
+                    num: Number.isFinite(Number(a.num)) ? Number(a.num) : null,
+                    title: String(a.title || a.id),
+                    question_file: String(a.question_file || a.questionFile || ''),
+                    answer_file: String(a.answer_file || a.answerFile || ''),
+                    question_data_url: String(a.question_data_url || a.questionDataUrl || ''),
+                    answer_data_url: String(a.answer_data_url || a.answerDataUrl || ''),
+                    question_preview: a.question_preview || a.questionPreview || null,
+                    answer_preview: a.answer_preview || a.answerPreview || null,
+                    views: Number(a.views) || 0,
+                    downloads: Number(a.downloads) || 0,
+                    is_custom: a.is_custom !== undefined ? Boolean(a.is_custom) : (a.isCustom !== undefined ? Boolean(a.isCustom) : true),
+                    comments: Array.isArray(a.comments) ? a.comments : []
+                };
+                if (row.subject_key && row.chapter_id && row.question_file && row.question_data_url) {
+                    await supabaseAdmin.from('assignments').upsert(row);
+                }
+            }
+            const { data: existingRows } = await supabaseAdmin.from('assignments').select('id');
+            if (Array.isArray(existingRows)) {
+                const toDelete = existingRows.map(r => r && r.id).filter(id => id && !validIds.has(String(id)));
+                if (toDelete.length > 0) {
+                    await supabaseAdmin.from('assignments').delete().in('id', toDelete);
+                }
+            }
+        }
+    } catch {
+        // Optional assignments table sync
+    }
 }
 
 async function offloadBase64FileObj(doc, folderHint = 'migrated/general') {

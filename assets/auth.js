@@ -434,6 +434,7 @@
     let knownServerVersion = 0;
     let lastPublishError = null;
     let conflictPromptInFlight = null;
+    let deferredServerSync = false;
 
     function isLocalDraftDirty() {
         try {
@@ -441,6 +442,29 @@
         } catch (e) {
             return false;
         }
+    }
+
+    function hasActiveEditModalOpen() {
+        if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
+        const backdropIds = [
+            'subjectModalBackdrop',
+            'branchModalBackdrop',
+            'semesterModalBackdrop',
+            'unitModalBackdrop',
+            'qbUploadModalBackdrop',
+            'subjectDeleteOptionsModal',
+            'confirmModalBackdrop',
+            'assUnitModalBackdrop',
+            'uploadModal',
+            'uploadModalBackdrop'
+        ];
+        return backdropIds.some((id) => {
+            const el = document.getElementById(id);
+            if (!el) return false;
+            const styleDisplay = el.style ? el.style.display : '';
+            const hasActiveClass = el.classList && typeof el.classList.contains === 'function' && el.classList.contains('active');
+            return hasActiveClass || (styleDisplay && styleDisplay !== 'none');
+        });
     }
 
     function getCatalogVersion() {
@@ -495,26 +519,47 @@
     }
 
     function updateSyncStatusUI(state, detailText = '') {
-        currentSyncState = state;
+        let effectiveState = state;
+        const dirtyDraft = isLocalDraftDirty();
+
+        // Never falsely display "Syncing..." or "Synced" when holding local unpublished draft edits
+        if (dirtyDraft && (effectiveState === 'syncing' || effectiveState === 'synced')) {
+            effectiveState = 'draft';
+        }
+
+        currentSyncState = effectiveState;
         const pill = ensureSyncPillElement();
         if (!pill) return;
 
         const ver = getCatalogVersion();
         const savedAt = localStorage.getItem(CATALOG_TIME_KEY);
         const timeStr = formatShortTime(savedAt || Date.now());
-        pill.classList.remove('syncing', 'synced', 'offline', 'error');
+        pill.classList.remove('syncing', 'synced', 'offline', 'error', 'draft');
 
-        if (state === 'syncing') {
+        if (effectiveState === 'draft') {
+            pill.classList.add('draft');
+            pill.innerHTML = '<i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> <span>Draft<span class="sync-time-detail"> • Unpublished</span></span>';
+            pill.title = detailText || 'Local draft saved — click Publish Changes to sync across devices';
+        } else if (effectiveState === 'publishing') {
+            pill.classList.add('syncing');
+            pill.innerHTML = '<i class="fa-solid fa-cloud-arrow-up fa-fade" aria-hidden="true"></i> <span>Publishing...</span>';
+            pill.title = 'Publishing local draft changes to server...';
+        } else if (effectiveState === 'syncing') {
             pill.classList.add('syncing');
             pill.innerHTML = '<i class="fa-solid fa-rotate fa-spin" aria-hidden="true"></i> <span>Syncing...</span>';
             pill.title = 'Checking for latest catalog updates...';
-        } else if (state === 'offline') {
+        } else if (effectiveState === 'offline') {
             pill.classList.add('offline');
-            pill.innerHTML = '<i class="fa-solid fa-wifi" aria-hidden="true"></i> <span>Offline • Cached</span>';
-            pill.title = savedAt ? `Offline — showing last synced catalog (${timeStr})` : 'Offline — showing cached data';
-        } else if (state === 'error') {
+            const label = dirtyDraft ? 'Offline • Draft' : 'Offline • Cached';
+            pill.innerHTML = `<i class="fa-solid fa-wifi" aria-hidden="true"></i> <span>${label}</span>`;
+            pill.title = dirtyDraft
+                ? 'Offline — local draft edits saved safely; retry Publish when back online'
+                : (savedAt ? `Offline — showing last synced catalog (${timeStr})` : 'Offline — showing cached data');
+        } else if (effectiveState === 'error') {
             pill.classList.add('error');
-            pill.innerHTML = '<i class="fa-solid fa-cloud-exclamation" aria-hidden="true"></i> <span>Sync paused</span>';
+            const isPubErr = detailText && /publish/i.test(detailText);
+            const label = isPubErr ? 'Publish failed' : (dirtyDraft ? 'Draft • Retry' : 'Sync paused');
+            pill.innerHTML = `<i class="fa-solid fa-cloud-exclamation" aria-hidden="true"></i> <span>${label}</span>`;
             pill.title = detailText || 'Unable to reach server; showing cached data.';
         } else {
             pill.classList.add('synced');
@@ -525,28 +570,26 @@
 
     // Unpublished changes banner/indicator helper
     function updateUnpublishedBanner() {
-        const hasUnpublished = localStorage.getItem('hasUnpublishedChanges') === 'true';
+        const hasUnpublished = isLocalDraftDirty();
         const targets = [document.getElementById('publishStateBtn'), document.getElementById('publishBtn')].filter(Boolean);
-        
+
         targets.forEach(btn => {
-            let badge = btn.parentElement ? btn.parentElement.querySelector('.unpublished-banner-badge') : null;
-            if (hasUnpublished) {
-                if (!badge) {
-                    badge = document.createElement('span');
-                    badge.className = 'unpublished-banner-badge';
-                    badge.style.cssText = 'background: #f59e0b; color: #ffffff; padding: 4px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.2);';
-                    badge.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span>Unpublished changes</span>';
-                    btn.parentNode.insertBefore(badge, btn);
-                } else {
-                    badge.style.display = 'inline-flex';
-                }
-            } else if (badge) {
-                badge.style.display = 'none';
+            if (btn.classList && typeof btn.classList.toggle === 'function') {
+                btn.classList.toggle('has-draft', hasUnpublished);
             }
+            const textSpan = btn.querySelector('.publish-btn-text') || btn.querySelector('span');
+            if (textSpan && !btn.disabled) {
+                textSpan.textContent = btn.id === 'publishBtn'
+                    ? (hasUnpublished ? 'Publish Draft' : 'Publish')
+                    : (hasUnpublished ? 'Publish Draft' : 'Publish Changes');
+            }
+            btn.title = hasUnpublished
+                ? 'You have unpublished local changes — click to publish live to all devices'
+                : 'Publish all changes live to Supabase Cloud';
         });
 
         document.querySelectorAll('.unpublished-banner-badge').forEach(badge => {
-            badge.style.display = hasUnpublished ? 'inline-flex' : 'none';
+            badge.style.display = 'none';
         });
     }
     window.updateUnpublishedBanner = updateUnpublishedBanner;
@@ -554,6 +597,7 @@
     window.markUnpublishedChanges = function () {
         localStorage.setItem('hasUnpublishedChanges', 'true');
         updateUnpublishedBanner();
+        updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'draft');
     };
 
     function applyPublishedCatalogPayload(payload, serverVersion, serverUpdatedAt, serverUpdatedBy) {
@@ -636,10 +680,13 @@
                 localStorage.setItem('hasUnpublishedChanges', 'false');
                 updateUnpublishedBanner();
             } else if (!force && localStorage.getItem('hasUnpublishedChanges') === 'true') {
+                updateSyncStatusUI('draft');
                 return false;
             }
 
-            updateSyncStatusUI('syncing');
+            if (currentSyncState !== 'publishing') {
+                updateSyncStatusUI('syncing');
+            }
 
             const localVer = getCatalogVersion();
             const hasHydrated = hasHydratedCatalogData();
@@ -769,6 +816,13 @@
         }
     }
 
+    async function flushDeferredSync() {
+        if (!deferredServerSync) return false;
+        if (hasActiveEditModalOpen() || isLocalDraftDirty()) return false;
+        deferredServerSync = false;
+        return await pullLatestStateFromSupabase(true);
+    }
+
     async function checkForCatalogUpdates(force = false) {
         if (navigator.onLine === false) {
             updateSyncStatusUI('offline');
@@ -801,8 +855,17 @@
                     const serverVer = Number(meta && meta.catalog_version ? meta.catalog_version : 0);
                     if (serverVer > knownServerVersion) knownServerVersion = serverVer;
                     if (!hasSyncedCatalog() || (serverVer > 0 && serverVer !== inMemoryCatalogVersion) || (serverVer > 0 && serverVer > localVer)) {
-                        if (isAdminUnpublished && serverVer > localVer) {
-                            updateSyncStatusUI('error', `Newer catalog v${serverVer} available on server`);
+                        if (isAdminUnpublished) {
+                            updateSyncStatusUI(
+                                'draft',
+                                serverVer > localVer
+                                    ? `Local draft active (server updated to v${serverVer})`
+                                    : 'Local draft saved — click Publish to sync across devices'
+                            );
+                            return false;
+                        }
+                        if (hasActiveEditModalOpen()) {
+                            deferredServerSync = true;
                             return false;
                         }
                         return await pullLatestStateFromSupabase(true);
@@ -810,7 +873,7 @@
                     if (meta && meta.updated_at && hasSyncedCatalog()) {
                         setVersionMeta(serverVer || localVer, meta.updated_at);
                     }
-                    updateSyncStatusUI('synced');
+                    updateSyncStatusUI(isAdminUnpublished ? 'draft' : 'synced');
                     return false;
                 }
             } catch (e) {}
@@ -829,10 +892,14 @@
                             if (sig && sig !== lastKnownStateSig) {
                                 lastKnownStateSig = sig;
                                 if (!isAdminUnpublished) {
+                                    if (hasActiveEditModalOpen()) {
+                                        deferredServerSync = true;
+                                        return false;
+                                    }
                                     return await pullLatestStateFromSupabase(true);
                                 }
                             }
-                            updateSyncStatusUI('synced');
+                            updateSyncStatusUI(isAdminUnpublished ? 'draft' : 'synced');
                             return false;
                         }
                     }
@@ -841,6 +908,8 @@
 
             if (navigator.onLine === false) {
                 updateSyncStatusUI('offline');
+            } else if (isAdminUnpublished) {
+                updateSyncStatusUI('draft');
             }
             return false;
         })();
@@ -880,13 +949,16 @@
             if (shouldReload) {
                 await pullLatestStateFromSupabase(true);
                 localStorage.setItem('hasUnpublishedChanges', 'false');
+                if (window.catalogDraft && typeof window.catalogDraft.clearPendingCleanup === 'function') {
+                    window.catalogDraft.clearPendingCleanup();
+                }
                 updateUnpublishedBanner();
                 if (typeof retryFn === 'function') {
                     return await retryFn();
                 }
                 return { reloaded: true };
             }
-            updateSyncStatusUI('error', `Conflict: server is at v${serverVer}`);
+            updateSyncStatusUI('draft', `Conflict: server is at v${serverVer}. Click Publish or reload.`);
             return { reloaded: false };
         })();
 
@@ -897,16 +969,78 @@
         }
     }
 
-    async function broadcastUpdate(versionMeta = null) {
-        if (versionMeta && versionMeta.catalog) {
-            applyPublishedCatalogPayload(
-                versionMeta.catalog,
-                versionMeta.catalog_version,
-                versionMeta.updated_at,
-                versionMeta.updated_by
-            );
-        } else if (versionMeta && versionMeta.catalog_version) {
-            setVersionMeta(versionMeta.catalog_version, versionMeta.updated_at);
+    async function flushPendingStorageCleanup() {
+        if (!window.catalogDraft || typeof window.catalogDraft.getPendingCleanup !== 'function') return;
+        const pending = window.catalogDraft.getPendingCleanup();
+        const hasWork = (pending.files && pending.files.length > 0) ||
+            (pending.subjectFolders && pending.subjectFolders.length > 0) ||
+            (pending.assignmentIds && pending.assignmentIds.length > 0);
+        if (!hasWork) return;
+
+        const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
+        const nextRemaining = { files: [], subjectFolders: [], assignmentIds: [] };
+
+        for (const fileP of (pending.files || [])) {
+            try {
+                const apiUrl = typeof getApiUrl === 'function' ? getApiUrl('/api/assignments/delete-file') : '/api/assignments/delete-file';
+                const res = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + (token || '')
+                    },
+                    body: JSON.stringify({ path: fileP })
+                });
+                if (!res.ok) nextRemaining.files.push(fileP);
+            } catch (e) {
+                nextRemaining.files.push(fileP);
+            }
+        }
+
+        for (const sId of (pending.subjectFolders || [])) {
+            try {
+                await deleteSubjectFolders(sId);
+            } catch (e) {
+                nextRemaining.subjectFolders.push(sId);
+            }
+        }
+
+        for (const assId of (pending.assignmentIds || [])) {
+            try {
+                const apiUrl = typeof getApiUrl === 'function' ? getApiUrl('/api/assignments/delete') : '/api/assignments/delete';
+                const res = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + (token || '')
+                    },
+                    body: JSON.stringify({ id: assId })
+                });
+                if (!res.ok && res.status !== 404) nextRemaining.assignmentIds.push(assId);
+            } catch (e) {
+                nextRemaining.assignmentIds.push(assId);
+            }
+        }
+
+        if (nextRemaining.files.length === 0 && nextRemaining.subjectFolders.length === 0 && nextRemaining.assignmentIds.length === 0) {
+            window.catalogDraft.clearPendingCleanup();
+        } else {
+            try { localStorage.setItem('enh_pending_storage_deletes', JSON.stringify(nextRemaining)); } catch (e) {}
+        }
+    }
+
+    async function broadcastUpdate(versionMeta = null, options = {}) {
+        if (!options.skipApply) {
+            if (versionMeta && versionMeta.catalog) {
+                applyPublishedCatalogPayload(
+                    versionMeta.catalog,
+                    versionMeta.catalog_version,
+                    versionMeta.updated_at,
+                    versionMeta.updated_by
+                );
+            } else if (versionMeta && versionMeta.catalog_version) {
+                setVersionMeta(versionMeta.catalog_version, versionMeta.updated_at);
+            }
         }
         updateSyncStatusUI('synced');
         if (realtimeChannel) {
@@ -930,7 +1064,8 @@
         if (typeof window.requireAdmin === 'function' && !window.requireAdmin('modify catalog')) {
             return { ok: false, message: 'Admin login required.' };
         }
-        updateSyncStatusUI('syncing');
+        const statusState = options.syncState || (endpoint.includes('/publish') ? 'publishing' : 'syncing');
+        updateSyncStatusUI(statusState);
         const token = window.authService ? window.authService.getToken() : '';
         const expectedVersion = (options && options.expectedVersion) ? Number(options.expectedVersion) : getCatalogVersion();
         const apiUrl = getApiUrl(endpoint);
@@ -950,7 +1085,7 @@
                 })
             });
         } catch (netErr) {
-            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error', netErr.message);
+            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error', `Publish error: ${netErr.message}`);
             return { ok: false, message: netErr.message || 'Network error' };
         }
 
@@ -967,13 +1102,14 @@
 
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
-            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error', json.message);
-            return { ok: false, status: res.status, message: json.message || `Request failed (HTTP ${res.status})` };
+            const errMsg = json.message || `Request failed (HTTP ${res.status})`;
+            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error', `Publish error: ${errMsg}`);
+            return { ok: false, status: res.status, message: errMsg };
         }
 
         if (json.catalog) {
             applyPublishedCatalogPayload(json.catalog, json.catalog_version, json.updated_at, json.updated_by);
-            await broadcastUpdate(json);
+            await broadcastUpdate(json, { skipApply: true });
         } else if (json.catalog_version) {
             await broadcastUpdate(json);
             await pullLatestStateFromSupabase(true);
@@ -986,6 +1122,13 @@
             lastPublishError = { message: 'Admin access required to publish changes.' };
             return false;
         }
+        if (navigator.onLine === false) {
+            lastPublishError = { message: 'You are offline. Draft changes are kept safely locally — retry Publish when online.' };
+            localStorage.setItem('hasUnpublishedChanges', 'true');
+            updateUnpublishedBanner();
+            updateSyncStatusUI('offline');
+            return false;
+        }
         const rawCatalog = typeof window.getCatalogState === 'function' ? window.getCatalogState() : null;
         if (!rawCatalog) {
             lastPublishError = { message: 'No catalog state loaded to publish.' };
@@ -996,7 +1139,7 @@
             : rawCatalog;
 
         try {
-            const apiRes = await apiPost('/api/catalog/publish', { catalog: slimCatalog }, options);
+            const apiRes = await apiPost('/api/catalog/publish', { catalog: slimCatalog }, { ...options, syncState: 'publishing' });
             if (!apiRes || !apiRes.ok) {
                 lastPublishError = apiRes || { message: 'Publish failed. Server did not confirm update.' };
                 if (apiRes && apiRes.conflict && apiRes.reloaded) {
@@ -1007,17 +1150,22 @@
                 } else {
                     localStorage.setItem('hasUnpublishedChanges', 'true');
                     updateUnpublishedBanner();
+                    updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error', `Publish failed: ${lastPublishError.message}`);
                 }
                 return false;
             }
             lastPublishError = null;
+            deferredServerSync = false;
             localStorage.setItem('hasUnpublishedChanges', 'false');
             updateUnpublishedBanner();
+            updateSyncStatusUI('synced');
+            flushPendingStorageCleanup().catch(() => {});
             return true;
         } catch (err) {
             lastPublishError = { message: (err && err.message) || 'Publish failed' };
             localStorage.setItem('hasUnpublishedChanges', 'true');
             updateUnpublishedBanner();
+            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'error', `Publish failed: ${lastPublishError.message}`);
             return false;
         }
     }
@@ -1046,7 +1194,16 @@
                 realtimeChannel.on('broadcast', { event: 'academic_state_updated' }, async (msg) => {
                     const incomingVer = msg && msg.payload ? Number(msg.payload.catalog_version || 0) : 0;
                     const localVer = getCatalogVersion();
+                    const isDirty = (typeof window.checkIsAdmin === 'function' ? window.checkIsAdmin() : authService.isAdmin()) && isLocalDraftDirty();
                     if (!incomingVer || incomingVer > localVer) {
+                        if (isDirty) {
+                            updateSyncStatusUI('draft', `Local draft active (server updated to v${incomingVer || 'newer'})`);
+                            return;
+                        }
+                        if (hasActiveEditModalOpen()) {
+                            deferredServerSync = true;
+                            return;
+                        }
                         await pullLatestStateFromSupabase(true);
                     }
                 });
@@ -1083,8 +1240,12 @@
         });
 
         window.addEventListener('online', () => {
-            updateSyncStatusUI('syncing');
-            checkForCatalogUpdates(true);
+            if (isLocalDraftDirty()) {
+                updateSyncStatusUI('draft', 'Back online — click Publish Draft to sync your local changes');
+            } else {
+                updateSyncStatusUI('syncing');
+                checkForCatalogUpdates(true);
+            }
         });
 
         window.addEventListener('offline', () => {
@@ -1212,6 +1373,8 @@
         cleanOrphans: cleanOrphansStorage,
         pullLatest: pullLatestStateFromSupabase,
         checkUpdates: checkForCatalogUpdates,
+        flushDeferredSync: flushDeferredSync,
+        isLocalDraftDirty: isLocalDraftDirty,
         getCatalogVersion: getCatalogVersion,
         setVersionMeta: setVersionMeta,
         hasSyncedCatalog: hasSyncedCatalog,
@@ -1245,7 +1408,10 @@
             } catch (e) {}
         }
         authService.updateHeaderUI();
-        updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'syncing');
+        const initialState = navigator.onLine === false
+            ? 'offline'
+            : (isLocalDraftDirty() ? 'draft' : (hasSyncedCatalog() ? 'synced' : 'syncing'));
+        updateSyncStatusUI(initialState);
         await authService.verifySession();
         initSupabaseRealtime();
         updateUnpublishedBanner();
@@ -1253,14 +1419,15 @@
         // Sync open tabs sharing the same origin immediately when another tab publishes/updates catalog
         window.addEventListener('storage', (e) => {
             if (!e) return;
-            if (e.key === 'enh_catalog_v2_cache' || e.key === CATALOG_VER_KEY) {
+            if (e.key === 'enh_catalog_v2_cache' || e.key === CATALOG_VER_KEY || e.key === 'hasUnpublishedChanges') {
                 if (typeof window.loadCatalogCache === 'function') {
                     const reloaded = window.loadCatalogCache();
                     if (reloaded && reloaded.catalog_version) {
                         inMemoryCatalogVersion = Number(reloaded.catalog_version) || inMemoryCatalogVersion;
                     }
                 }
-                updateSyncStatusUI('synced');
+                updateUnpublishedBanner();
+                updateSyncStatusUI(navigator.onLine === false ? 'offline' : (isLocalDraftDirty() ? 'draft' : 'synced'));
                 try {
                     window.dispatchEvent(new CustomEvent('academicStateRefreshed', {
                         detail: { catalog_version: getCatalogVersion() }
@@ -1272,10 +1439,12 @@
             }
         });
 
-        if (localStorage.getItem('hasUnpublishedChanges') !== 'true') {
+        if (!isLocalDraftDirty()) {
             try {
                 await pullLatestStateFromSupabase(false);
             } catch (e) {}
+        } else {
+            updateSyncStatusUI(navigator.onLine === false ? 'offline' : 'draft');
         }
     });
 })();

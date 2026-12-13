@@ -246,3 +246,123 @@ test('Read-only or clean viewer session silently refreshes on 409 without showin
     assert.equal(window.getCatalogState().catalog_version, 14);
     assert.equal(window.getCatalogState().subjects[0].title, 'Operating System and Administration [OS]');
 });
+
+test('catalogDraft saves locally without network publish, survives poll, retries offline publish cleanly', async () => {
+    let publishCalls = 0;
+    let shouldFailPublish = true;
+    const deletedFiles = [];
+    const pillEl = {
+        id: 'catalogSyncStatus',
+        className: 'catalog-sync-pill',
+        innerHTML: '',
+        title: '',
+        classes: new Set(),
+        classList: {
+            add(...cls) { cls.forEach(c => pillEl.classes.add(c)); },
+            remove(...cls) { cls.forEach(c => pillEl.classes.delete(c)); },
+            toggle(c, force) { force ? pillEl.classes.add(c) : pillEl.classes.delete(c); }
+        },
+        setAttribute() {}
+    };
+
+    const fetchMock = async (url, init) => {
+        if (url.includes('/api/catalog/publish')) {
+            publishCalls += 1;
+            if (shouldFailPublish) {
+                throw new Error('Network unreachable');
+            }
+            const body = JSON.parse(init.body);
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    success: true,
+                    catalog_version: 21,
+                    updated_at: '2026-12-13T10:00:00Z',
+                    updated_by: 'admin',
+                    catalog: { ...body.catalog, catalog_version: 21, updated_at: '2026-12-13T10:00:00Z' }
+                })
+            };
+        }
+        if (url.includes('/api/catalog/version')) {
+            return { ok: true, status: 200, json: async () => ({ success: true, catalog_version: 20 }) };
+        }
+        if (url.includes('/api/assignments/delete-file')) {
+            deletedFiles.push(JSON.parse(init.body).path);
+            return { ok: true, status: 200, json: async () => ({ success: true }) };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    const { window, localStorage } = loadFrontendSyncSandbox(fetchMock);
+    // Wire sync pill lookup
+    const realGetById = vm.runInNewContext ? null : null;
+    void realGetById;
+
+    window.setCatalogState({
+        schema_version: 2,
+        catalog_version: 19,
+        branches: [{ code: 'CE', name: 'CE', order: 1 }],
+        semesters: [{ id: 'Semester 2', name: 'Semester 2', order: 1 }],
+        subjects: [
+            {
+                id: 'dsa',
+                code: 'CE25PCC-202',
+                title: 'Data Structure [DS]',
+                branches: ['CE'],
+                semester: 'Semester 2',
+                chapters: [
+                    { id: 'u1', title: 'Unit 1: Intro', order: 1, files: { notes: { name: 'n1.pdf', url: 'https://x.supabase.co/storage/v1/object/public/academic-files/notes/dsa/u1/n1.pdf' } } },
+                    { id: 'u2', title: 'Unit 2: Trees', order: 2 }
+                ]
+            }
+        ]
+    });
+    window.supabaseRealtime.setVersionMeta(19, '2026-12-13T09:00:00Z');
+
+    // 1. Local draft edits: title edit + chapter reorder + file removal (0 publish network calls)
+    const t0 = performance.now();
+    const resSubj = window.catalogDraft.saveSubject({ id: 'dsa', title: 'Data Structures & Algorithms [DSA]' }, 'dsa');
+    const resReord = window.catalogDraft.reorderChapters({ subjectId: 'dsa', resourceType: 'notes', orderedIds: ['u2', 'u1'] });
+    const resRmFile = window.catalogDraft.removeChapterFile({ subjectId: 'dsa', resourceType: 'notes', chapterId: 'u1', view: 'notes' });
+    const draftElapsedMs = performance.now() - t0;
+
+    assert.equal(resSubj.ok, true);
+    assert.equal(resReord.ok, true);
+    assert.equal(resRmFile.ok, true);
+    assert.ok(draftElapsedMs < 100, `Expected <100ms draft mutations, got ${draftElapsedMs}ms`);
+    assert.equal(publishCalls, 0);
+    assert.equal(deletedFiles.length, 0);
+    assert.equal(localStorage.getItem('hasUnpublishedChanges'), 'true');
+    assert.equal(window.getCatalogState().subjects[0].title, 'Data Structures & Algorithms [DSA]');
+    assert.equal(window.getCatalogState().subjects[0].chapters[0].id, 'u2');
+
+    // 2. Background poll at v20 must NOT overwrite local draft
+    await window.supabaseRealtime.checkUpdates(true);
+    assert.equal(window.getCatalogState().subjects[0].title, 'Data Structures & Algorithms [DSA]');
+    assert.equal(localStorage.getItem('hasUnpublishedChanges'), 'true');
+
+    // 3. Offline / failed publish keeps draft intact
+    window.navigator.onLine = false;
+    const offlineOk = await window.supabaseRealtime.pushAndBroadcast();
+    assert.equal(offlineOk, false);
+    assert.equal(publishCalls, 0);
+    assert.equal(localStorage.getItem('hasUnpublishedChanges'), 'true');
+
+    window.navigator.onLine = true;
+    const errOk = await window.supabaseRealtime.pushAndBroadcast();
+    assert.equal(errOk, false);
+    assert.equal(publishCalls, 1);
+    assert.equal(localStorage.getItem('hasUnpublishedChanges'), 'true');
+    assert.equal(deletedFiles.length, 0);
+
+    // 4. Retry publish when server succeeds -> clears draft, bumps version, flushes deleted storage file
+    shouldFailPublish = false;
+    const pubOk = await window.supabaseRealtime.pushAndBroadcast();
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(pubOk, true);
+    assert.equal(publishCalls, 2);
+    assert.equal(localStorage.getItem('hasUnpublishedChanges'), 'false');
+    assert.equal(window.getCatalogState().catalog_version, 21);
+    assert.deepEqual(deletedFiles, ['notes/dsa/u1/n1.pdf']);
+});

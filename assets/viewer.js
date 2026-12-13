@@ -328,21 +328,24 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 `;
 
-                const reorderUnit = async (dir) => {
+                const reorderUnit = (dir) => {
                     if (!requireAdmin('reorder units')) return;
                     const swapIdx = index + dir;
                     if (swapIdx < 0 || swapIdx >= items.length) return;
                     const nextOrderIds = items.map(it => it.id);
                     const [moved] = nextOrderIds.splice(index, 1);
                     nextOrderIds.splice(swapIdx, 0, moved);
-                    if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                        const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters/reorder', {
+                    if (window.catalogDraft && typeof window.catalogDraft.reorderChapters === 'function') {
+                        const res = window.catalogDraft.reorderChapters({
                             subjectId: subjectKey,
                             resourceType: isQB ? 'qb' : 'notes',
                             orderedIds: nextOrderIds
                         });
                         if (res.ok) {
                             refreshDataAndUI();
+                            showToast('Unit order updated in Draft.');
+                        } else {
+                            showToast(res.message || 'Failed to reorder units.', true);
                         }
                     }
                 };
@@ -379,8 +382,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         e.stopPropagation();
                         if (!requireAdmin('delete unit')) return;
                         if (await customConfirm(`Are you sure you want to delete "${item.title || item.name}"?`)) {
-                            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                                const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters/delete', {
+                            if (window.catalogDraft && typeof window.catalogDraft.deleteChapter === 'function') {
+                                const res = window.catalogDraft.deleteChapter({
                                     subjectId: subjectKey,
                                     resourceType: isQB ? 'qb' : 'notes',
                                     chapterId: item.id
@@ -388,8 +391,8 @@ document.addEventListener('DOMContentLoaded', () => {
                                 if (res.ok) {
                                     if (activeIndex >= items.length - 1) activeIndex = Math.max(0, items.length - 2);
                                     refreshDataAndUI();
-                                    showToast('Chapter deleted.');
-                                } else if (!res.conflict) {
+                                    showToast('Chapter removed in Draft — click Publish Draft to go live.');
+                                } else {
                                     showToast(res.message || 'Failed to delete chapter.', true);
                                 }
                             }
@@ -653,51 +656,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (!requireAdmin('delete files')) return;
                     if (!(await customConfirm(`Remove uploaded ${isQB ? currentQBView : ''} file for ${currentItem.title}?`))) return;
 
-                    const docUrl = docData.url || docData.data || '';
-                    if (docUrl && (docUrl.includes('academic-files/') || docUrl.includes('/mock-storage/'))) {
-                        try {
-                            const relativePath = docUrl.includes('academic-files/')
-                                ? docUrl.split('academic-files/')[1]
-                                : docUrl.split('/mock-storage/')[1];
-                            if (relativePath) {
-                                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-                                const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/delete-file') : '/api/assignments/delete-file';
-                                const delRes = await fetch(apiUrl, {
-                                    method: 'POST',
-                                    headers: {
-                                        'Content-Type': 'application/json',
-                                        'Authorization': 'Bearer ' + (token || '')
-                                    },
-                                    body: JSON.stringify({ path: relativePath })
-                                });
-                                if (delRes.ok) {
-                                    const delJson = await delRes.json().catch(() => null);
-                                    if (delJson && delJson.catalog_version && window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function') {
-                                        window.supabaseRealtime.setVersionMeta(delJson.catalog_version, delJson.updated_at);
-                                    }
-                                }
-                            }
-                        } catch (err) {
-                            console.warn("Storage delete warning:", err);
-                        }
-                    }
-
-                    if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                        const removeRes = await window.supabaseRealtime.apiPost('/api/catalog/files', {
-                            action: 'remove',
+                    if (window.catalogDraft && typeof window.catalogDraft.removeChapterFile === 'function') {
+                        const removeRes = window.catalogDraft.removeChapterFile({
                             subjectId: subjectKey,
                             resourceType: isQB ? 'qb' : 'notes',
                             chapterId: currentItem.id,
                             view: isQB ? currentQBView : 'notes'
                         });
                         if (!removeRes.ok) {
-                            if (!removeRes.conflict) showToast(removeRes.message || 'Failed to remove file reference.', true);
+                            showToast(removeRes.message || 'Failed to remove file reference.', true);
                             return;
                         }
                     }
 
                     refreshDataAndUI();
-                    showToast("File permanently deleted.");
+                    showToast('File removed in Draft — click Publish Draft to apply live.');
                 };
             }
 
@@ -909,6 +882,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function closeQbUploadModal() {
         if (!qbUploadModalBackdrop) return;
         qbUploadModalBackdrop.classList.remove('active');
+        if (window.supabaseRealtime && typeof window.supabaseRealtime.flushDeferredSync === 'function') {
+            window.supabaseRealtime.flushDeferredSync().catch(() => {});
+        }
     }
 
     if (closeQbModalBtn) closeQbModalBtn.addEventListener('click', closeQbUploadModal);
@@ -995,17 +971,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     url: publicUrl
                 };
 
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                    const attachRes = await window.supabaseRealtime.apiPost('/api/catalog/files', {
-                        action: 'attach',
+                if (window.catalogDraft && typeof window.catalogDraft.attachChapterFile === 'function') {
+                    const attachRes = window.catalogDraft.attachChapterFile({
                         subjectId: subjectKey,
                         resourceType: isQB ? 'qb' : 'notes',
                         chapterId: items[targetIndex] ? items[targetIndex].id : '',
                         view: selectedDocType,
-                        file: docData
+                        fileDoc: docData
                     });
                     if (!attachRes.ok) {
-                        if (!attachRes.conflict) showToast(attachRes.message || 'Failed to attach uploaded file to catalog.', true);
+                        showToast(attachRes.message || 'Failed to attach uploaded file to draft.', true);
                         return;
                     }
                 }
@@ -1016,10 +991,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 refreshDataAndUI();
 
                 const targetTitle = items[targetIndex] ? items[targetIndex].title : (isQB ? 'Question Bank' : 'Unit Notes');
-                showToast(`${selectedDocType === 'questions' ? 'Question Paper' : 'Model Answer'} PDF uploaded & synced to ${targetTitle}!`);
+                showToast(`${selectedDocType === 'questions' ? 'Question Paper' : 'Model Answer'} PDF saved in Draft for ${targetTitle} — click Publish Draft to go live.`);
             } catch (err) {
                 console.error(err);
-                alert("Error uploading file to cloud storage: " + (err.message || err));
+                showToast('Upload failed: ' + (err.message || 'Please check connection and retry.'), true);
             } finally {
                 if (submitBtn) {
                     submitBtn.disabled = false;
@@ -1090,26 +1065,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 url: publicUrl
             };
 
-            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                const attachRes = await window.supabaseRealtime.apiPost('/api/catalog/files', {
-                    action: 'attach',
+            if (window.catalogDraft && typeof window.catalogDraft.attachChapterFile === 'function') {
+                const attachRes = window.catalogDraft.attachChapterFile({
                     subjectId: subjectKey,
                     resourceType: isQB ? 'qb' : 'notes',
                     chapterId: items[activeIndex] ? items[activeIndex].id : '',
                     view: isQB ? currentQBView : 'notes',
-                    file: docData
+                    fileDoc: docData
                 });
                 if (!attachRes.ok) {
-                    if (!attachRes.conflict) showToast(attachRes.message || 'Failed to attach uploaded file to catalog.', true);
+                    showToast(attachRes.message || 'Failed to attach uploaded file to draft.', true);
                     return;
                 }
             }
 
             refreshDataAndUI();
-            showToast(`File "${file.name}" categorized as ${catLabel} & synced!`);
+            showToast(`File "${file.name}" attached to Draft (${catLabel}) — click Publish Draft to go live.`);
         } catch (err) {
             console.error(err);
-            alert("Error uploading file to cloud storage. Please try again.");
+            showToast('Error uploading file to cloud storage: ' + (err.message || 'Retry when online.'), true);
         }
     }
 
@@ -1341,6 +1315,9 @@ document.addEventListener('DOMContentLoaded', () => {
             unitModalBackdrop.classList.remove('active');
             unitModalBackdrop.style.display = 'none';
         }
+        if (window.supabaseRealtime && typeof window.supabaseRealtime.flushDeferredSync === 'function') {
+            window.supabaseRealtime.flushDeferredSync().catch(() => {});
+        }
     }
 
     if (closeUnitModalBtn) closeUnitModalBtn.addEventListener('click', closeUnitModal);
@@ -1352,7 +1329,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (unitForm) {
-        unitForm.addEventListener('submit', async (e) => {
+        unitForm.addEventListener('submit', (e) => {
             e.preventDefault();
             if (!requireAdmin('save unit')) return;
             const titleInput = document.getElementById('unitModalTitleInput');
@@ -1380,13 +1357,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     order: existingItem ? existingItem.order : items.length
                 };
 
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                    const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters', {
+                if (window.catalogDraft && typeof window.catalogDraft.saveChapter === 'function') {
+                    const res = window.catalogDraft.saveChapter({
                         subjectId: subjectKey,
                         resourceType: isQB ? 'qb' : 'notes',
                         chapter: chapterPayload
                     });
-                    if (!res.ok && !res.conflict) {
+                    if (!res.ok) {
                         showToast(res.message || 'Failed to save chapter.', true);
                         return;
                     }
@@ -1395,24 +1372,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (indexVal === '') activeIndex = items.length;
                 closeUnitModal();
                 refreshDataAndUI();
-                showToast(`${existingItem ? `${itemSingular} updated` : `New ${itemSingular} added`} & synced!`);
+                showToast(`${existingItem ? `${itemSingular} updated` : `New ${itemSingular} added`} in Draft — click Publish Draft to go live.`);
             } finally {
                 if (submitBtn) submitBtn.disabled = false;
             }
         });
-    }
-
-    async function autoPublishState() {
-        if (!checkIsAdmin()) {
-            console.warn('Blocked autoPublishState: User is not an authenticated admin.');
-            return;
-        }
-        if (typeof window.markUnpublishedChanges === 'function') {
-            window.markUnpublishedChanges();
-        }
-        if (window.supabaseRealtime && typeof window.supabaseRealtime.pushAndBroadcast === 'function') {
-            await window.supabaseRealtime.pushAndBroadcast();
-        }
     }
 
     const publishBtn = document.getElementById('publishBtn');
@@ -1427,22 +1391,24 @@ document.addEventListener('DOMContentLoaded', () => {
                 let success = false;
                 if (window.supabaseRealtime && typeof window.supabaseRealtime.pushAndBroadcast === 'function') {
                     success = await window.supabaseRealtime.pushAndBroadcast();
-                } else if (typeof pushAndBroadcastStateChange === 'function') {
-                    success = await pushAndBroadcastStateChange();
                 }
                 if (success === true) {
                     localStorage.setItem('hasUnpublishedChanges', 'false');
                     if (typeof window.updateUnpublishedBanner === 'function') {
                         window.updateUnpublishedBanner();
                     }
+                    refreshDataAndUI();
                     if (typeof showToast === 'function') {
-                        showToast('Changes published successfully to all users!');
+                        showToast('Changes published live to all users!');
                     }
                 } else {
                     const lastErr = window.supabaseRealtime && typeof window.supabaseRealtime.getLastPublishError === 'function'
                         ? window.supabaseRealtime.getLastPublishError()
                         : null;
-                    showToast((lastErr && lastErr.message) || 'Publish failed: Changes kept locally.', true);
+                    if (lastErr && lastErr.reloaded) {
+                        refreshDataAndUI();
+                    }
+                    showToast((lastErr && lastErr.message) || 'Publish failed: Draft kept safely locally — retry anytime.', true);
                 }
             } catch (err) {
                 console.error(err);
@@ -1450,6 +1416,9 @@ document.addEventListener('DOMContentLoaded', () => {
             } finally {
                 publishBtn.innerHTML = `<i class="fa-solid fa-earth-americas"></i><span>Publish</span>`;
                 publishBtn.disabled = false;
+                if (typeof window.updateUnpublishedBanner === 'function') {
+                    window.updateUnpublishedBanner();
+                }
             }
         });
     }

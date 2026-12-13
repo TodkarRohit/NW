@@ -309,15 +309,46 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         async fetchAssignments() {
+            const normalizeAssRecord = (item) => {
+                if (!item || !item.id) return null;
+                return {
+                    id: item.id,
+                    subject_key: item.subject_key || item.subjectKey || this.subjectKey,
+                    chapterId: item.chapterId || item.chapter_id,
+                    chapter_id: item.chapter_id || item.chapterId,
+                    unit: item.unit,
+                    chapterTitle: item.chapterTitle || item.chapter_title,
+                    chapter_title: item.chapter_title || item.chapterTitle,
+                    num: item.num,
+                    title: item.title,
+                    questionFile: item.questionFile || item.question_file || '',
+                    answerFile: item.answerFile || item.answer_file || '',
+                    questionDataUrl: item.questionDataUrl || item.question_data_url || '',
+                    answerDataUrl: item.answerDataUrl || item.answer_data_url || '',
+                    views: item.views || 1,
+                    downloads: item.downloads || 0,
+                    isCustom: item.isCustom !== undefined ? item.isCustom : item.is_custom,
+                    comments: item.comments || [],
+                    questionPreview: item.questionPreview || item.question_preview || '',
+                    answerPreview: item.answerPreview || item.answer_preview || '',
+                    order: item.order
+                };
+            };
+
             const catalogItems = typeof window.getCatalogAssignments === 'function'
                 ? window.getCatalogAssignments(this.subjectKey || rawSubjectParam)
                 : [];
             const combinedMap = new Map();
             (Array.isArray(catalogItems) ? catalogItems : []).forEach(item => {
-                if (item && item.id) combinedMap.set(item.id, item);
+                const norm = normalizeAssRecord(item);
+                if (norm) combinedMap.set(norm.id, norm);
             });
 
-            if (window.supabaseClient) {
+            const hasLocalDraft = window.supabaseRealtime && typeof window.supabaseRealtime.isLocalDraftDirty === 'function'
+                ? window.supabaseRealtime.isLocalDraftDirty()
+                : (localStorage.getItem('hasUnpublishedChanges') === 'true');
+
+            if (window.supabaseClient && !hasLocalDraft) {
                 try {
                     const keysToQuery = this.getSubjectKeys();
                     if (keysToQuery.length > 0) {
@@ -328,25 +359,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                         if (!error && Array.isArray(data)) {
                             data.forEach(row => {
-                                if (!row || !row.id) return;
-                                combinedMap.set(row.id, {
-                                    id: row.id,
-                                    chapterId: row.chapter_id,
-                                    unit: row.unit,
-                                    chapterTitle: row.chapter_title,
-                                    num: row.num,
-                                    title: row.title,
-                                    questionFile: row.question_file,
-                                    answerFile: row.answer_file,
-                                    questionDataUrl: row.question_data_url,
-                                    answerDataUrl: row.answer_data_url,
-                                    views: row.views || 1,
-                                    downloads: row.downloads || 0,
-                                    isCustom: row.is_custom,
-                                    comments: row.comments || [],
-                                    questionPreview: row.question_preview,
-                                    answerPreview: row.answer_preview
-                                });
+                                const norm = normalizeAssRecord(row);
+                                if (norm) combinedMap.set(norm.id, norm);
                             });
                         }
                     }
@@ -360,11 +374,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         saveLocalCache() {
-            // Catalog & Supabase backend hold authoritative assignment records
+            // Draft catalog stored cleanly in enh_catalog_v2_cache
         }
 
         async publishAssignment(params) {
-            if (!requireAdmin('publish assignments')) return null;
+            if (!requireAdmin('save assignments')) return null;
             const { targetSubjectKey, targetChapterId, targetChObj, assNum, assTitle, qFile, aFile, qNotes, aNotes } = params;
 
             const qStoragePath = `assignments/${targetSubjectKey}/${targetChapterId}/questions/${Date.now()}_${qFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
@@ -400,18 +414,26 @@ document.addEventListener('DOMContentLoaded', async () => {
             const newAssId = `custom_ass_${Date.now()}`;
             const newAssignment = {
                 id: newAssId,
+                subject_key: targetSubjectKey,
                 chapterId: targetChapterId,
+                chapter_id: targetChapterId,
                 unit: targetChObj ? (targetChObj.unit || 'Unit 1') : 'Unit 1',
                 chapterTitle: targetChObj ? (targetChObj.name || targetChObj.title) : 'Unit 1',
+                chapter_title: targetChObj ? (targetChObj.name || targetChObj.title) : 'Unit 1',
                 num: assNum,
                 title: assTitle,
                 questionFile: qFile.name,
+                question_file: qFile.name,
                 answerFile: safeAnswerFile,
+                answer_file: safeAnswerFile,
                 questionDataUrl: safeQuestionDataUrl,
+                question_data_url: safeQuestionDataUrl,
                 answerDataUrl: safeAnswerDataUrl,
+                answer_data_url: safeAnswerDataUrl,
                 views: 1,
                 downloads: 0,
                 isCustom: true,
+                is_custom: true,
                 comments: [],
                 questionPreview: `
                     <div class="pdf-doc-view">
@@ -422,53 +444,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 `,
                 answerPreview: aPreviewHtml
             };
+            newAssignment.question_preview = newAssignment.questionPreview;
+            newAssignment.answer_preview = newAssignment.answerPreview;
 
-            try {
-                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-                const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/upsert') : '/api/assignments/upsert';
-                const res = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': 'Bearer ' + (token || '')
-                    },
-                    body: JSON.stringify({
-                        id: newAssId,
-                        subject_key: targetSubjectKey,
-                        chapter_id: targetChapterId,
-                        unit: newAssignment.unit,
-                        chapter_title: newAssignment.chapterTitle,
-                        num: assNum,
-                        title: assTitle,
-                        question_file: qFile.name,
-                        answer_file: safeAnswerFile,
-                        question_data_url: safeQuestionDataUrl,
-                        answer_data_url: safeAnswerDataUrl,
-                        question_preview: newAssignment.questionPreview,
-                        answer_preview: newAssignment.answerPreview,
-                        views: 1,
-                        downloads: 0,
-                        is_custom: true,
-                        comments: []
-                    })
-                });
-                if (!res.ok) {
-                    const errJson = await res.json().catch(() => ({ message: 'Failed to publish assignment' }));
-                    const errMsg = errJson.message || `Publish failed with status ${res.status}`;
-                    if (typeof showToast === 'function') showToast(errMsg, true);
-                    else if (typeof window.showToast === 'function') window.showToast(errMsg, true);
-                    throw new Error(errMsg);
-                }
-                const upsertJson = await res.json().catch(() => null);
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
-                    await window.supabaseRealtime.broadcastUpdate(upsertJson);
-                }
-            } catch (dbErr) {
-                console.error('Database Insert Error:', dbErr);
-                const errMsg = dbErr.message || 'Failed to publish assignment to backend';
-                if (typeof showToast === 'function') showToast(errMsg, true);
-                else if (typeof window.showToast === 'function') window.showToast(errMsg, true);
-                throw dbErr;
+            if (window.catalogDraft && typeof window.catalogDraft.upsertAssignment === 'function') {
+                window.catalogDraft.upsertAssignment(newAssignment);
             }
 
             this.dbAssignments.unshift(newAssignment);
@@ -481,11 +461,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             const targetItem = this.dbAssignments.find(a => a.id === assId);
             if (!targetItem) return;
 
-            // DELETE OLD SOLUTION FILE FROM STORAGE TO FREE UP SPACE
-            if (targetItem.answerDataUrl) {
-                await StorageManager.removeFile(targetItem.answerDataUrl);
-            }
-
             const aStoragePath = `assignments/${this.subjectKey}/${targetChapterId}/solutions/${Date.now()}_${aFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
             const newUrl = await StorageManager.uploadWithFallback('academic-files', aStoragePath, aFile);
 
@@ -497,98 +472,24 @@ document.addEventListener('DOMContentLoaded', async () => {
                 </div>
             `;
 
-            try {
-                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-                const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/upsert') : '/api/assignments/upsert';
-                const res = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': 'Bearer ' + (token || '')
-                    },
-                    body: JSON.stringify({
-                        id: assId,
-                        subject_key: this.subjectKey,
-                        chapter_id: targetChapterId,
-                        title: targetItem.title,
-                        question_file: targetItem.questionFile,
-                        question_data_url: targetItem.questionDataUrl,
-                        answer_file: aFile.name,
-                        answer_data_url: newUrl,
-                        answer_preview: newPreview
-                    })
-                });
-
-                if (!res.ok) {
-                    const errJson = await res.json().catch(() => ({ message: 'Solution update failed' }));
-                    const errMsg = errJson.message || `Solution update failed with status ${res.status}`;
-                    console.warn('[updateAssignmentSolution] Backend returned HTTP ' + res.status + ':', errMsg);
-                    if (typeof showToast === 'function') showToast(errMsg, true);
-                    else if (typeof window.showToast === 'function') window.showToast(errMsg, true);
-                    return;
-                }
-                const updJson = await res.json().catch(() => null);
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
-                    await window.supabaseRealtime.broadcastUpdate(updJson);
-                }
-            } catch (dbErr) {
-                console.error('Database update solution error:', dbErr);
-                const errMsg = dbErr.message || 'Database update solution error';
-                if (typeof showToast === 'function') showToast(errMsg, true);
-                else if (typeof window.showToast === 'function') window.showToast(errMsg, true);
-                return;
-            }
-
             targetItem.answerFile = aFile.name;
+            targetItem.answer_file = aFile.name;
             targetItem.answerDataUrl = newUrl;
+            targetItem.answer_data_url = newUrl;
             targetItem.answerPreview = newPreview;
+            targetItem.answer_preview = newPreview;
+
+            if (window.catalogDraft && typeof window.catalogDraft.upsertAssignment === 'function') {
+                window.catalogDraft.upsertAssignment({ ...targetItem, subject_key: targetItem.subject_key || this.subjectKey });
+            }
             this.saveLocalCache();
         }
 
-        async deleteAssignment(assId) {
+        deleteAssignment(assId) {
             if (!requireAdmin('delete assignments')) return;
-            const targetAss = this.dbAssignments.find(a => a.id === assId);
-            if (targetAss) {
-                // DELETE BOTH QUESTION AND ANSWER FILES FROM STORAGE TO FREE UP SPACE
-                if (targetAss.questionDataUrl) {
-                    await StorageManager.removeFile(targetAss.questionDataUrl);
-                }
-                if (targetAss.answerDataUrl) {
-                    await StorageManager.removeFile(targetAss.answerDataUrl);
-                }
+            if (window.catalogDraft && typeof window.catalogDraft.deleteAssignment === 'function') {
+                window.catalogDraft.deleteAssignment(assId);
             }
-
-            try {
-                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-                const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/delete') : '/api/assignments/delete';
-                const res = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': 'Bearer ' + (token || '')
-                    },
-                    body: JSON.stringify({ id: assId })
-                });
-                if (!res.ok) {
-                    const errJson = await res.json().catch(() => ({ message: 'Assignment deletion failed' }));
-                    const errMsg = errJson.message || `Assignment deletion failed with status ${res.status}`;
-                    console.warn('[deleteAssignment] Backend returned HTTP ' + res.status + ':', errMsg);
-                    if (typeof showToast === 'function') showToast(errMsg, true);
-                    else if (typeof window.showToast === 'function') window.showToast(errMsg, true);
-                    return;
-                }
-                const delJson = await res.json().catch(() => null);
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
-                    await window.supabaseRealtime.broadcastUpdate(delJson);
-                }
-            } catch (e) {
-                console.error('Database delete assignment error:', e);
-                const errMsg = e.message || 'Database delete assignment error';
-                if (typeof showToast === 'function') showToast(errMsg, true);
-                else if (typeof window.showToast === 'function') window.showToast(errMsg, true);
-                return;
-            }
-
             this.dbAssignments = this.dbAssignments.filter(a => a.id !== assId);
             this.saveLocalCache();
         }
@@ -604,9 +505,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             let nextQPreview = existing.questionPreview || '';
 
             if (qFile) {
-                if (existing.questionDataUrl) {
-                    await StorageManager.removeFile(existing.questionDataUrl);
-                }
                 const qPath = `assignments/${targetSubjectKey}/${targetChapterId}/questions/${Date.now()}_${qFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
                 nextQDataUrl = await StorageManager.uploadWithFallback('academic-files', qPath, qFile);
                 nextQFile = qFile.name;
@@ -631,9 +529,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             let nextAPreview = existing.answerPreview || '';
 
             if (aFile) {
-                if (existing.answerDataUrl) {
-                    await StorageManager.removeFile(existing.answerDataUrl);
-                }
                 const aPath = `assignments/${targetSubjectKey}/${targetChapterId}/solutions/${Date.now()}_${aFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
                 nextADataUrl = await StorageManager.uploadWithFallback('academic-files', aPath, aFile);
                 nextAFile = aFile.name;
@@ -653,67 +548,44 @@ document.addEventListener('DOMContentLoaded', async () => {
             const updatedUnit = targetChObj ? (targetChObj.unit || 'Unit 1') : (existing.unit || 'Unit 1');
             const updatedChapterTitle = targetChObj ? (targetChObj.name || targetChObj.title) : (existing.chapterTitle || 'Unit 1');
 
-            const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-            const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/upsert') : '/api/assignments/upsert';
-            const res = await fetch(apiUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + (token || '')
-                },
-                body: JSON.stringify({
-                    id: assId,
-                    subject_key: targetSubjectKey,
-                    chapter_id: targetChapterId,
-                    unit: updatedUnit,
-                    chapter_title: updatedChapterTitle,
-                    num: assNum,
-                    title: assTitle,
-                    question_file: nextQFile,
-                    answer_file: nextAFile,
-                    question_data_url: nextQDataUrl,
-                    answer_data_url: nextADataUrl,
-                    question_preview: nextQPreview,
-                    answer_preview: nextAPreview
-                })
-            });
-
-            if (!res.ok) {
-                const errJson = await res.json().catch(() => ({ message: 'Failed to update assignment' }));
-                throw new Error(errJson.message || `Update failed with status ${res.status}`);
-            }
-            const upsertJson = await res.json().catch(() => null);
-            if (window.supabaseRealtime && typeof window.supabaseRealtime.broadcastUpdate === 'function') {
-                await window.supabaseRealtime.broadcastUpdate(upsertJson);
-            }
-
             Object.assign(existing, {
+                subject_key: targetSubjectKey,
                 chapterId: targetChapterId,
+                chapter_id: targetChapterId,
                 unit: updatedUnit,
                 chapterTitle: updatedChapterTitle,
+                chapter_title: updatedChapterTitle,
                 num: assNum,
                 title: assTitle,
                 questionFile: nextQFile,
+                question_file: nextQFile,
                 answerFile: nextAFile,
+                answer_file: nextAFile,
                 questionDataUrl: nextQDataUrl,
+                question_data_url: nextQDataUrl,
                 answerDataUrl: nextADataUrl,
+                answer_data_url: nextADataUrl,
                 questionPreview: nextQPreview,
-                answerPreview: nextAPreview
+                question_preview: nextQPreview,
+                answerPreview: nextAPreview,
+                answer_preview: nextAPreview
             });
+
+            if (window.catalogDraft && typeof window.catalogDraft.upsertAssignment === 'function') {
+                window.catalogDraft.upsertAssignment(existing);
+            }
             return existing;
         }
 
-        async reorderAssignments(orderedIds) {
+        reorderAssignments(orderedIds) {
             if (!requireAdmin('reorder assignments')) return false;
-            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                const res = await window.supabaseRealtime.apiPost('/api/assignments/reorder', {
+            if (window.catalogDraft && typeof window.catalogDraft.reorderAssignments === 'function') {
+                const res = window.catalogDraft.reorderAssignments({
                     subjectKey: this.subjectKey,
                     orderedIds
                 });
                 if (!res.ok) {
-                    if (!res.conflict && typeof showToast === 'function') {
-                        showToast(res.message || 'Failed to reorder assignments.', true);
-                    }
+                    if (typeof showToast === 'function') showToast(res.message || 'Failed to reorder assignments.', true);
                     return false;
                 }
                 const rank = new Map(orderedIds.map((id, i) => [id, i]));
@@ -796,6 +668,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (openUploadModalBtn) {
             openUploadModalBtn.style.display = isAdminMode ? 'inline-flex' : 'none';
         }
+        const publishStateBtn = document.getElementById('publishStateBtn');
+        if (publishStateBtn) {
+            publishStateBtn.style.display = isAdminMode ? 'inline-flex' : 'none';
+            if (typeof window.updateUnpublishedBanner === 'function') {
+                window.updateUnpublishedBanner();
+            }
+        }
         if (typeof NavigationManager !== 'undefined' && subjectKey) {
             NavigationManager.connectHeaderTabs(subjectKey, 'assignments');
         }
@@ -804,6 +683,44 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderChapterNav();
         renderAssignments(searchInput ? searchInput.value : '');
         updateUploadChapterDropdown();
+    }
+
+    const publishStateBtn = document.getElementById('publishStateBtn');
+    if (publishStateBtn) {
+        publishStateBtn.addEventListener('click', async () => {
+            if (!requireAdmin('publish changes')) return;
+            publishStateBtn.disabled = true;
+            const origHtml = publishStateBtn.innerHTML;
+            publishStateBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Publishing...</span>';
+            showToast('Publishing draft changes live...');
+            try {
+                const success = window.supabaseRealtime && typeof window.supabaseRealtime.pushAndBroadcast === 'function'
+                    ? await window.supabaseRealtime.pushAndBroadcast()
+                    : false;
+                if (success) {
+                    await refreshAssignmentsFromCatalog();
+                    renderAdminUploadSection();
+                    showToast('Published all changes live to all devices!');
+                } else {
+                    const lastErr = window.supabaseRealtime && typeof window.supabaseRealtime.getLastPublishError === 'function'
+                        ? window.supabaseRealtime.getLastPublishError()
+                        : null;
+                    if (lastErr && lastErr.reloaded) {
+                        await refreshAssignmentsFromCatalog();
+                        renderAdminUploadSection();
+                    }
+                    showToast((lastErr && lastErr.message) || 'Publish failed: Draft kept safely locally — retry anytime.', true);
+                }
+            } catch (err) {
+                showToast('Publish failed: ' + (err.message || 'Draft kept locally — click Publish to retry.'), true);
+            } finally {
+                publishStateBtn.disabled = false;
+                publishStateBtn.innerHTML = origHtml;
+                if (typeof window.updateUnpublishedBanner === 'function') {
+                    window.updateUnpublishedBanner();
+                }
+            }
+        });
     }
 
     function renderAdminUploadSection() {
@@ -852,10 +769,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const visBtn = document.getElementById('toggleAssVisibilityBtn');
         if (visBtn && rawSubj) {
-            visBtn.addEventListener('click', async () => {
+            visBtn.addEventListener('click', () => {
                 if (!requireAdmin('change assignment visibility')) return;
-                if (!window.supabaseRealtime || typeof window.supabaseRealtime.apiPost !== 'function') {
-                    showToast('Catalog sync service unavailable.', true);
+                if (!window.catalogDraft || typeof window.catalogDraft.saveSubject !== 'function') {
+                    showToast('Catalog draft store unavailable.', true);
                     return;
                 }
                 const nextEnable = !isPublicVisible;
@@ -871,20 +788,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                         assignments: nextEnable
                     }
                 };
-                visBtn.disabled = true;
-                try {
-                    const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects', payload);
-                    if (res.ok) {
-                        showToast(nextEnable
-                            ? 'Assignments published live! Public users can now open Assignments.'
-                            : 'Assignments set to Coming Soon for public users (Admin access stays active).');
-                        await refreshAssignmentsFromCatalog();
-                        renderAdminUploadSection();
-                    } else if (!res.conflict) {
-                        showToast(res.message || 'Failed to update visibility.', true);
-                    }
-                } finally {
-                    visBtn.disabled = false;
+                const res = window.catalogDraft.saveSubject(payload, rawSubj.id);
+                if (res.ok) {
+                    showToast(nextEnable
+                        ? 'Assignments set Live in Draft — click Publish Draft to go live.'
+                        : 'Assignments set Coming Soon in Draft — click Publish Draft to go live.');
+                    refreshAssignmentsFromCatalog().catch(() => {});
+                    renderAdminUploadSection();
+                } else {
+                    showToast(res.message || 'Failed to update visibility.', true);
                 }
             });
         }
@@ -1032,7 +944,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     renderChapterNav();
                     renderAssignments(searchInput ? searchInput.value : '');
 
-                    showToast('Assignment published successfully under ' + (targetChObj ? targetChObj.unit || 'chapter' : 'chapter') + '!');
+                    showToast('Assignment saved in Draft under ' + (targetChObj ? targetChObj.unit || 'chapter' : 'chapter') + ' — click Publish Draft to go live.');
                 } catch (err) {
                     console.error(err);
                     showToast('Error uploading files.', true);
@@ -1518,7 +1430,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         // Admin Reorder Assignment Buttons
-        const reorderAss = async (assId, dir) => {
+        const reorderAss = (assId, dir) => {
             if (!requireAdmin('reorder assignments')) return;
             const list = getCombinedAssignments(subjectKey);
             const idx = list.findIndex(a => a && a.id === assId);
@@ -1527,9 +1439,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             const orderedIds = list.map(a => a.id);
             const [moved] = orderedIds.splice(idx, 1);
             orderedIds.splice(swapIdx, 0, moved);
-            const ok = await assignmentService.reorderAssignments(orderedIds);
+            const ok = assignmentService.reorderAssignments(orderedIds);
             if (ok) {
-                showToast('Assignments reordered.');
+                showToast('Assignments reordered in Draft.');
                 renderAssignments(searchInput ? searchInput.value : '');
             }
         };
@@ -1573,7 +1485,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         showToast('Uploading solution PDF...');
                         await assignmentService.updateSolution(assId, targetChapterId, file);
                         renderAssignments(searchInput ? searchInput.value : '');
-                        showToast('Solution PDF uploaded & attached successfully!');
+                        showToast('Solution PDF saved in Draft — click Publish Draft to go live.');
                     } catch (err) {
                         console.error('Error updating solution:', err);
                         showToast('Failed to upload solution PDF', true);
@@ -1708,10 +1620,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    async function deleteCustomAssignment(sKey, assId) {
+    function deleteCustomAssignment(sKey, assId) {
         try {
-            await assignmentService.deleteAssignment(assId);
-            showToast('Assignment and storage files deleted successfully.');
+            assignmentService.deleteAssignment(assId);
+            showToast('Assignment removed in Draft — click Publish Draft to go live.');
             renderChapterNav();
             renderAssignments(searchInput ? searchInput.value : '');
         } catch (e) {
@@ -1878,8 +1790,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
         if (uploadEditingAssIdEl) uploadEditingAssIdEl.value = '';
-        if (uploadModalTitleEl) uploadModalTitleEl.textContent = 'Upload New Assignment (Admin)';
-        if (uploadSubmitBtn) uploadSubmitBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Save &amp; Publish Assignment';
+        if (uploadModalTitleEl) uploadModalTitleEl.textContent = 'Upload New Assignment (Draft)';
+        if (uploadSubmitBtn) uploadSubmitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save to Draft';
         if (qPdfCurrentHintEl) {
             qPdfCurrentHintEl.style.display = 'none';
             qPdfCurrentHintEl.textContent = '';
@@ -1936,6 +1848,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (qPdfCurrentHintEl) qPdfCurrentHintEl.style.display = 'none';
         if (qPdfNameDisplay) qPdfNameDisplay.textContent = 'Choose Question PDF...';
         if (aPdfNameDisplay) aPdfNameDisplay.textContent = 'Choose Solution PDF (Optional)...';
+        if (window.supabaseRealtime && typeof window.supabaseRealtime.flushDeferredSync === 'function') {
+            window.supabaseRealtime.flushDeferredSync().catch(() => {});
+        }
     }
 
     if (closeUploadModalBtn) closeUploadModalBtn.addEventListener('click', closeUploadModal);
@@ -2027,23 +1942,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
         });
 
-        const moveUnit = async (idx, dir) => {
+        const moveUnit = (idx, dir) => {
             if (!requireAdmin('reorder units')) return;
             const swapIdx = idx + dir;
             if (swapIdx < 0 || swapIdx >= subjectChapters.length) return;
             const orderedIds = subjectChapters.map(c => c.id);
             const [moved] = orderedIds.splice(idx, 1);
             orderedIds.splice(swapIdx, 0, moved);
-            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters/reorder', {
+            if (window.catalogDraft && typeof window.catalogDraft.reorderChapters === 'function') {
+                const res = window.catalogDraft.reorderChapters({
                     subjectId: subjectKey,
                     resourceType: 'notes',
                     orderedIds
                 });
                 if (res.ok) {
-                    await refreshAssignmentsFromCatalog();
+                    refreshAssignmentsFromCatalog().catch(() => {});
                     renderAssUnitsManagerList();
-                    showToast('Units reordered.');
+                    showToast('Units reordered in Draft.');
                 }
             }
         };
@@ -2057,18 +1972,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const ch = subjectChapters[Number(b.getAttribute('data-idx'))];
                 if (!ch) return;
                 if (!(await customConfirm(`Delete unit "${ch.title || ch.name}"?`))) return;
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                    const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters/delete', {
+                if (window.catalogDraft && typeof window.catalogDraft.deleteChapter === 'function') {
+                    const res = window.catalogDraft.deleteChapter({
                         subjectId: subjectKey,
                         resourceType: 'notes',
                         chapterId: ch.id
                     });
                     if (res.ok) {
                         if (activeChapterId === ch.id) activeChapterId = 'all';
-                        await refreshAssignmentsFromCatalog();
+                        refreshAssignmentsFromCatalog().catch(() => {});
                         renderAssUnitsManagerList();
                         renderAdminUploadSection();
-                        showToast('Unit deleted.');
+                        showToast('Unit removed in Draft.');
                     }
                 }
             });
@@ -2085,6 +2000,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     function closeAssUnitModal() {
         if (assUnitModalBackdrop) assUnitModalBackdrop.classList.remove('active');
         resetAssUnitForm();
+        if (window.supabaseRealtime && typeof window.supabaseRealtime.flushDeferredSync === 'function') {
+            window.supabaseRealtime.flushDeferredSync().catch(() => {});
+        }
     }
 
     if (closeAssUnitModalBtn) closeAssUnitModalBtn.addEventListener('click', closeAssUnitModal);
@@ -2095,7 +2013,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
     if (assUnitForm) {
-        assUnitForm.addEventListener('submit', async (e) => {
+        assUnitForm.addEventListener('submit', (e) => {
             e.preventDefault();
             if (!requireAdmin('save unit')) return;
             const unitLabel = (assUnitLabelInput ? assUnitLabelInput.value : '').trim() || 'Unit 1';
@@ -2106,8 +2024,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             const editingId = assEditingUnitIdEl ? assEditingUnitIdEl.value.trim() : '';
             const fullTitle = unitName.startsWith(unitLabel) ? unitName : `${unitLabel}: ${unitName}`;
-            if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                const res = await window.supabaseRealtime.apiPost('/api/catalog/chapters', {
+            if (window.catalogDraft && typeof window.catalogDraft.saveChapter === 'function') {
+                const res = window.catalogDraft.saveChapter({
                     subjectId: subjectKey,
                     resourceType: 'notes',
                     chapter: {
@@ -2119,11 +2037,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 });
                 if (res.ok) {
                     resetAssUnitForm();
-                    await refreshAssignmentsFromCatalog();
+                    refreshAssignmentsFromCatalog().catch(() => {});
                     renderAssUnitsManagerList();
                     renderAdminUploadSection();
-                    showToast(editingId ? 'Unit updated!' : 'Unit added!');
-                } else if (!res.conflict) {
+                    showToast(editingId ? 'Unit updated in Draft!' : 'Unit added in Draft!');
+                } else {
                     showToast(res.message || 'Failed to save unit.', true);
                 }
             }
@@ -2182,7 +2100,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         aNotes
                     });
                     closeUploadModal();
-                    showToast('Assignment Updated Successfully!');
+                    showToast('Assignment updated in Draft — click Publish Draft to go live.');
                 } else {
                     showToast('Uploading assignment PDF files...');
                     await assignmentService.publishAssignment({
@@ -2197,7 +2115,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         aNotes
                     });
                     closeUploadModal();
-                    showToast('Assignment Published Successfully!');
+                    showToast('Assignment saved in Draft — click Publish Draft to go live.');
                 }
 
                 if ((matchedSub && matchedSub.id === subjectKey) || targetSubjectKey === subjectKey) {
