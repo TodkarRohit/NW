@@ -1236,7 +1236,113 @@ document.addEventListener('DOMContentLoaded', () => {
         renderItemList(e.target.value);
     });
 
-    // 10. Print Control
+    // 10. Print Control (prints ONLY the active PDF/document, never surrounding website UI)
+    let activePrintBlobUrl = null;
+
+    function triggerHiddenBlobPrint(blobUrl) {
+        return new Promise((resolve, reject) => {
+            const oldFrame = document.getElementById('pdfPrintFrame');
+            if (oldFrame && oldFrame.parentNode) {
+                oldFrame.parentNode.removeChild(oldFrame);
+            }
+            if (activePrintBlobUrl && activePrintBlobUrl !== blobUrl) {
+                try { URL.revokeObjectURL(activePrintBlobUrl); } catch (e) {}
+            }
+            activePrintBlobUrl = blobUrl;
+
+            const printFrame = document.createElement('iframe');
+            printFrame.id = 'pdfPrintFrame';
+            printFrame.setAttribute('aria-hidden', 'true');
+            printFrame.title = 'PDF Print Frame';
+            printFrame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+
+            let settled = false;
+            const timeoutId = setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    reject(new Error('Timed out loading PDF print frame'));
+                }
+            }, 10000);
+
+            printFrame.addEventListener('load', () => {
+                clearTimeout(timeoutId);
+                setTimeout(() => {
+                    if (settled) return;
+                    settled = true;
+                    try {
+                        if (printFrame.contentWindow) {
+                            printFrame.contentWindow.focus();
+                            printFrame.contentWindow.print();
+                            resolve(true);
+                            return;
+                        }
+                    } catch (err) {
+                        reject(err);
+                        return;
+                    }
+                    reject(new Error('Print frame window unavailable'));
+                }, 180);
+            });
+
+            printFrame.src = blobUrl;
+            document.body.appendChild(printFrame);
+        });
+    }
+
+    async function printActiveDocument(docData) {
+        const safeHref = safeMediaUrl(docData && (docData.url || docData.data));
+        if (!safeHref) {
+            showToast('Document URL is invalid or unavailable for printing.', true);
+            return;
+        }
+
+        const mime = String(docData.mime || docData.type || '').toLowerCase();
+        const isImage = mime.startsWith('image/') || Boolean(notesDocument && notesDocument.querySelector('.doc-preview-body img'));
+        if (isImage) {
+            window.print();
+            return;
+        }
+
+        // 1. Try direct print if embedded PDF iframe is same-origin
+        const previewIframe = notesDocument ? notesDocument.querySelector('.doc-preview-body iframe') : null;
+        let isSameOrigin = safeHref.startsWith('blob:') || safeHref.startsWith('data:');
+        if (!isSameOrigin) {
+            try {
+                isSameOrigin = new URL(safeHref, window.location.href).origin === window.location.origin;
+            } catch (e) {}
+        }
+
+        if (isSameOrigin && previewIframe && previewIframe.contentWindow) {
+            try {
+                previewIframe.contentWindow.focus();
+                previewIframe.contentWindow.print();
+                return;
+            } catch (e) {}
+        }
+
+        // 2. Fetch cross-origin PDF (e.g. Supabase Storage) into same-origin Blob iframe so Chrome prints raw PDF pages only
+        if (printBtn) printBtn.disabled = true;
+        showToast('Preparing PDF for print...');
+        try {
+            const res = await fetch(safeHref, { mode: 'cors' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const rawBlob = await res.blob();
+            const pdfBlob = new Blob([rawBlob], { type: 'application/pdf' });
+            const blobUrl = URL.createObjectURL(pdfBlob);
+            await triggerHiddenBlobPrint(blobUrl);
+        } catch (err) {
+            // 3. Fallback: open standalone raw PDF or use print stylesheet hiding all page UI
+            const popup = window.open(safeHref, '_blank', 'noopener');
+            if (!popup) {
+                window.print();
+            } else {
+                showToast('Opened raw PDF in a new tab — press Ctrl+P to print.');
+            }
+        } finally {
+            if (printBtn) printBtn.disabled = false;
+        }
+    }
+
     printBtn.addEventListener('click', () => {
         const currentItem = items && items[activeIndex];
         const isAdminMode = checkIsAdmin();
@@ -1247,7 +1353,7 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('No PDF available to print.', true);
             return;
         }
-        window.print();
+        printActiveDocument(docData);
     });
 
     // 11. Mobile Drawer Navigation

@@ -166,15 +166,20 @@
                 color: #f5f5f7;
                 border-color: rgba(255, 255, 255, 0.16);
             }
-            /* Reserve 88px bottom clearance across Homepage, Viewer, and Assignments */
+            /* Reserve 88px bottom clearance on scrollable content containers so cards, PDF text, and Next/Prev clear Ask AI */
             body.ask-ai-floating-active .main-content,
             body.ask-ai-floating-active .assignments-main,
-            body.ask-ai-floating-active .preview-panel,
-            body.ask-ai-floating-active footer.footer,
-            body.ask-ai-floating-active > footer {
+            body.ask-ai-floating-active .preview-panel {
                 padding-bottom: 88px !important;
             }
             @media (max-width: 640px) {
+                body.ask-ai-floating-active footer.footer {
+                    padding: 16px 164px 16px 20px;
+                    text-align: left;
+                }
+                body.ask-ai-floating-active footer.footer .developers {
+                    justify-content: flex-start;
+                }
                 .ask-ai-dock {
                     right: 12px;
                     bottom: 12px;

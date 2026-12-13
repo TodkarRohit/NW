@@ -32,8 +32,8 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="../assets/styles.css?v=4.6">
-    <link rel="stylesheet" href="../assets/viewer.css?v=4.5">
+    <link rel="stylesheet" href="../assets/styles.css?v=4.7">
+    <link rel="stylesheet" href="../assets/viewer.css?v=4.8">
 </head>
 
 <body>
@@ -80,13 +80,13 @@
         </div>
 
         <div class="container header-grid">
-            <div class="header-titles" style="text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1rem;">
-                <div style="display:flex; align-items:center; gap: 1rem; justify-content: center; flex-wrap: wrap;">
-                    <span id="resourceTypeBadge" style="background: rgba(255,255,255,0.9); color: #1e293b; font-weight: 700; padding: 4px 12px; border-radius: 20px; font-size: 0.85rem; letter-spacing: 0.5px; text-transform: uppercase;">Resource</span>
-                    <h1 id="subjectHeading" style="margin: 0; font-size: 1.5rem; font-weight: 700;">Loading...</h1>
+            <div class="header-titles">
+                <div class="viewer-title-row">
+                    <span id="resourceTypeBadge" class="viewer-eyebrow-pill">Resource</span>
+                    <h1 id="subjectHeading">Loading...</h1>
                 </div>
                 <nav class="viewer-breadcrumb" id="viewerBreadcrumb" aria-label="Breadcrumb"></nav>
-                <div style="display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 1rem; width: 100%;">
+                <div class="viewer-tabs-actions-row">
                     <!-- Resource Switcher Nav Pills -->
                     <nav class="resource-switcher-nav" style="margin: 0;">
                         <a href="#" class="res-tab-pill" id="tabNotesLink">
@@ -367,9 +367,9 @@
     <script defer src="../assets/data.js?v=4.6"></script>
     <script defer src="../assets/auth.js?v=4.6"></script>
     <script defer src="../assets/loading-content.js?v=4.1"></script>
-    <script defer src="../assets/viewer.js?v=4.6"></script>
+    <script defer src="../assets/viewer.js?v=4.8"></script>
     <script defer src="../assets/auth-modal.js?v=4.1"></script>
-    <script defer src="../assets/ai-launcher.js?v=4.4"></script>
+    <script defer src="../assets/ai-launcher.js?v=4.7"></script>
 </body>
 
 </html>
