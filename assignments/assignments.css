@@ -8,9 +8,9 @@
     --answer-theme: #16a34a;
     --answer-bg: rgba(22, 163, 74, 0.08);
     --text-dark: #1d1d1f;
-    --text-muted: #6e6e73;
-    --border-color: rgba(0, 0, 0, 0.1);
-    --card-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+    --text-muted: #59595e;
+    --border-color: rgba(15, 23, 42, 0.1);
+    --card-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
     --border-radius: 16px;
     --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -18,16 +18,16 @@
     --page-bg: #f5f5f7;
     --header-bg: rgba(255, 255, 255, 0.92);
     --card-bg: #ffffff;
-    --card-border: rgba(0, 0, 0, 0.08);
+    --card-border: rgba(15, 23, 42, 0.08);
     --qa-question-bg: #ffffff;
     --qa-question-border: rgba(0, 113, 227, 0.25);
     --qa-answer-bg: #ffffff;
     --qa-answer-border: rgba(22, 163, 74, 0.25);
     --element-bg: #f2f2f7;
-    --element-border: rgba(0, 0, 0, 0.1);
+    --element-border: rgba(15, 23, 42, 0.1);
     --element-text: #1d1d1f;
     --banner-bg: #ffffff;
-    --banner-border: rgba(0, 0, 0, 0.08);
+    --banner-border: rgba(15, 23, 42, 0.08);
 }
 
 [data-theme="dark"] {
@@ -48,8 +48,23 @@
     --banner-bg: #1c1c1e;
     --banner-border: rgba(255, 255, 255, 0.12);
     --text-dark: #f5f5f7;
-    --text-muted: #a1a1a6;
+    --text-muted: #b0b0b5;
     --border-color: rgba(255, 255, 255, 0.12);
+}
+
+::selection {
+    background: rgba(0, 113, 227, 0.22);
+    color: #1d1d1f;
+}
+
+[data-theme="dark"] ::selection {
+    background: rgba(10, 132, 255, 0.38);
+    color: #ffffff;
+}
+
+:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
 }
 
 body {
@@ -57,6 +72,8 @@ body {
     font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', system-ui, sans-serif;
     color: var(--text-dark);
     transition: background-color 0.2s ease, color 0.2s ease;
+    min-height: 100vh;
+    min-height: 100svh;
     max-width: 100%;
     overflow-x: hidden;
 }
@@ -290,8 +307,12 @@ body {
     border-radius: 9999px;
     color: var(--text-dark);
     font-size: 0.95rem;
-    outline: none;
     transition: border-color 0.2s ease, box-shadow 0.2s var(--ease-spring), background-color 0.2s ease;
+}
+
+.search-box input:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
 }
 
 .search-box input::placeholder {
@@ -768,13 +789,13 @@ body {
 .pdf-page-header {
     display: flex;
     justify-content: space-between;
-    font-size: 0.675rem;
+    font-size: 0.75rem;
     font-weight: 700;
-    color: #64748b;
+    color: #475569;
     border-bottom: 1px solid #e2e8f0;
     padding-bottom: 4px;
     margin-bottom: 8px;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.04em;
 }
 
 [data-theme="dark"] .pdf-page-header {
@@ -850,8 +871,8 @@ body {
     border-top: 1px solid #e2e8f0;
     margin-top: 12px;
     padding-top: 4px;
-    font-size: 0.675rem;
-    color: #64748b;
+    font-size: 0.75rem;
+    color: #475569;
     text-align: right;
     font-weight: 600;
 }
@@ -977,13 +998,14 @@ body {
     left: 0;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     background: rgba(15, 23, 42, 0.6);
     backdrop-filter: blur(4px);
     z-index: 1000;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-    transition: opacity 0.3s ease, visibility 0.3s ease;
+    transition: opacity 0.28s ease, visibility 0.28s ease;
 }
 
 .comment-modal-backdrop.active {
@@ -995,21 +1017,23 @@ body {
 .comment-drawer {
     position: fixed;
     top: 0;
-    right: -450px;
+    right: 0;
     width: 100%;
     max-width: 420px;
     height: 100vh;
+    height: 100dvh;
     background: var(--element-bg);
     color: var(--element-text);
-    box-shadow: -10px 0 30px rgba(0, 0, 0, 0.2);
+    box-shadow: -10px 0 30px rgba(15, 23, 42, 0.2);
     z-index: 1001;
     display: flex;
     flex-direction: column;
-    transition: right 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    transform: translateX(100%);
+    transition: transform 0.28s var(--ease-spring);
 }
 
 .comment-modal-backdrop.active .comment-drawer {
-    right: 0;
+    transform: translateX(0);
 }
 
 .drawer-header {
@@ -1097,7 +1121,6 @@ body {
     border: 1px solid var(--element-border);
     border-radius: 6px;
     font-size: 0.9rem;
-    outline: none;
     font-family: inherit;
 }
 
@@ -1385,6 +1408,7 @@ body {
     left: 0;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     background: rgba(15, 23, 42, 0.7);
     backdrop-filter: blur(6px);
     z-index: 1500;
@@ -1394,7 +1418,7 @@ body {
     padding: 20px;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.3s ease;
+    transition: opacity 0.25s ease;
 }
 
 .admin-upload-backdrop.active {
@@ -1410,11 +1434,11 @@ body {
     border-radius: 16px;
     width: 100%;
     max-width: 680px;
-    max-height: 90vh;
+    max-height: min(90svh, 90dvh);
     overflow-y: auto;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
-    transform: translateY(20px);
-    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.32);
+    transform: translateY(16px);
+    transition: transform 0.28s var(--ease-spring);
 }
 
 .admin-upload-backdrop.active .admin-upload-card {
@@ -1597,7 +1621,6 @@ body {
     border-radius: 8px;
     font-size: 0.9rem;
     font-family: inherit;
-    outline: none;
     transition: border-color 0.2s, box-shadow 0.2s;
 }
 
@@ -2266,6 +2289,7 @@ body {
     left: 0;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     background: rgba(15, 23, 42, 0.85);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
@@ -2276,7 +2300,7 @@ body {
     padding: 20px;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: opacity 0.25s var(--ease-spring);
 }
 
 .full-view-backdrop.active {
@@ -2291,13 +2315,13 @@ body {
     border-radius: 16px;
     width: 100%;
     max-width: 920px;
-    max-height: 92vh;
+    max-height: min(92svh, 92dvh);
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    box-shadow: 0 25px 60px rgba(0, 0, 0, 0.5);
-    transform: scale(0.95) translateY(20px);
-    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 25px 60px rgba(15, 23, 42, 0.42);
+    transform: scale(0.96) translateY(16px);
+    transition: transform 0.26s var(--ease-spring);
 }
 
 .full-view-backdrop.active .full-view-card {
