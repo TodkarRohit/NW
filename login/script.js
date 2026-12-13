@@ -109,14 +109,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             publishStateBtn.disabled = true;
             const originalHTML = publishStateBtn.innerHTML;
             publishStateBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Publishing...</span>';
-            showToast('Syncing changes & cleaning Cloud storage...');
+            showToast('Publishing draft changes live to server...');
 
             try {
                 if (!window.supabaseRealtime || typeof window.supabaseRealtime.pushAndBroadcast !== 'function') {
                     throw new Error('Supabase sync service is unavailable.');
-                }
-                if (window.supabaseRealtime.cleanOrphans) {
-                    await window.supabaseRealtime.cleanOrphans();
                 }
                 const success = await window.supabaseRealtime.pushAndBroadcast();
                 if (success === true) {
@@ -124,7 +121,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (typeof window.updateUnpublishedBanner === 'function') {
                         window.updateUnpublishedBanner();
                     }
-                    showToast('Published all changes live to Supabase Cloud!');
+                    showToast('Published all changes live to all devices!');
+                    if (typeof renderBranchesSidebar === 'function') renderBranchesSidebar();
+                    if (typeof renderSemestersFilter === 'function') renderSemestersFilter();
                     if (typeof renderSubjectsGrid === 'function') {
                         renderSubjectsGrid(searchInput ? searchInput.value : '');
                     }
@@ -138,17 +137,21 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (lastErr && lastErr.reloaded) {
                         showToast(lastErr.message || 'Reloaded latest server catalog.');
                         renderBranchesSidebar();
+                        renderSemestersFilter();
                         renderSubjectsGrid(searchInput ? searchInput.value : '');
                     } else {
-                        showToast((lastErr && lastErr.message) || 'Publish failed: Changes kept locally.', true);
+                        showToast((lastErr && lastErr.message) || 'Publish failed: Draft kept safely locally — click Publish to retry.', true);
                     }
                 }
             } catch (err) {
                 console.error('Publish error:', err);
-                showToast('Failed to publish changes: ' + (err.message || 'Error'), true);
+                showToast('Failed to publish changes: ' + (err.message || 'Draft kept locally — click Publish to retry.'), true);
             } finally {
                 publishStateBtn.disabled = false;
                 publishStateBtn.innerHTML = originalHTML;
+                if (typeof window.updateUnpublishedBanner === 'function') {
+                    window.updateUnpublishedBanner();
+                }
             }
         });
     }
@@ -218,16 +221,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
 
             if (isAdmin) {
-                const reorderBranch = async (code, dir) => {
+                const reorderBranch = (code, dir) => {
                     const idx = nonAllBranches.findIndex(b => b.code === code);
                     const target = idx + dir;
                     if (idx < 0 || target < 0 || target >= nonAllBranches.length) return;
                     const codes = nonAllBranches.map(b => b.code);
                     [codes[idx], codes[target]] = [codes[target], codes[idx]];
-                    const res = await window.supabaseRealtime.apiPost('/api/catalog/branches/reorder', { orderedCodes: codes });
+                    const res = window.catalogDraft.reorderBranches(codes);
                     if (res.ok) {
-                        showToast('Branch order updated.');
-                    } else if (!res.conflict) {
+                        this.renderSidebar();
+                        renderSemestersFilter();
+                        renderSubjectsGrid(searchInput ? searchInput.value : '');
+                        showToast('Branch order updated (Draft — click Publish Draft to go live).');
+                    } else {
                         showToast(res.message || 'Failed to reorder branch.', true);
                     }
                 };
@@ -284,36 +290,43 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         closeModal() {
             if (branchModalBackdrop) branchModalBackdrop.style.display = 'none';
+            if (window.supabaseRealtime && typeof window.supabaseRealtime.flushDeferredSync === 'function') {
+                window.supabaseRealtime.flushDeferredSync().catch(() => {});
+            }
         }
 
-        async deleteBranch(bCode, bName) {
+        deleteBranch(bCode, bName) {
             if (!requireAdmin('delete branches')) return;
-            const res = await window.supabaseRealtime.apiPost('/api/catalog/branches/delete', { code: bCode });
+            const res = window.catalogDraft.deleteBranch(bCode);
             if (res.ok) {
                 if (this.getActiveBranch() === bCode) {
                     localStorage.setItem('user_branch', 'ALL');
                 }
-                showToast(`Branch "${bName}" deleted.`);
                 this.renderSidebar();
+                renderSemestersFilter();
                 renderSubjectsGrid(searchInput ? searchInput.value : '');
-            } else if (!res.conflict) {
+                showToast(`Branch "${bName}" removed in Draft — click Publish Draft to go live.`);
+            } else {
                 showToast(res.message || 'Failed to delete branch.', true);
             }
         }
 
-        async saveBranch(code, name, editCode) {
+        saveBranch(code, name, editCode) {
             if (!requireAdmin('save branch')) return;
             const upperCode = String(editCode || code || '').trim().toUpperCase();
-            const res = await window.supabaseRealtime.apiPost('/api/catalog/branches', {
+            const cleanName = String(name || upperCode).trim();
+            const res = window.catalogDraft.saveBranch({
                 code: upperCode,
-                name: String(name || upperCode).trim()
+                name: cleanName,
+                editCode
             });
             if (res.ok) {
                 this.closeModal();
-                showToast(`Branch "${name}" saved.`);
                 this.renderSidebar();
+                renderSemestersFilter();
                 renderSubjectsGrid(searchInput ? searchInput.value : '');
-            } else if (!res.conflict) {
+                showToast(`Branch "${cleanName}" saved as Draft — click Publish Draft to go live.`);
+            } else {
                 showToast(res.message || 'Failed to save branch.', true);
             }
         }
@@ -596,7 +609,7 @@ class SubjectCard {
         `;
     }
 
-    async save(editId = null) {
+    save(editId = null) {
         if (!requireAdmin('save subject')) return false;
         const targetId = (editId && typeof editId === 'string' && editId.trim()) ? editId.trim() : this.id;
         const payload = {
@@ -616,38 +629,38 @@ class SubjectCard {
             assignments: this.assignments
         };
 
-        if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-            const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects', payload);
+        if (window.catalogDraft && typeof window.catalogDraft.saveSubject === 'function') {
+            const res = window.catalogDraft.saveSubject(payload, editId || null);
             if (!res.ok) {
                 throw new Error(res.message || 'Failed to save subject');
             }
             return true;
         }
-        throw new Error('Catalog API client unavailable.');
+        throw new Error('Catalog draft store unavailable.');
     }
 
-    static async deleteGlobally(sId, title = '') {
+    static deleteGlobally(sId, title = '') {
         if (!requireAdmin('delete subject')) return false;
-        if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-            const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects/delete', { id: sId, title });
-            if (!res.ok && !res.conflict) {
+        if (window.catalogDraft && typeof window.catalogDraft.deleteSubject === 'function') {
+            const res = window.catalogDraft.deleteSubject({ id: sId });
+            if (!res.ok) {
                 showToast(res.message || 'Failed to delete subject.', true);
                 return false;
             }
-            return res.ok;
+            return true;
         }
         return false;
     }
 
-    static async reorderSubjects(orderedIds) {
+    static reorderSubjects(orderedIds) {
         if (!requireAdmin('reorder subjects')) return false;
-        if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-            const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects/reorder', { orderedIds });
-            if (!res.ok && !res.conflict) {
+        if (window.catalogDraft && typeof window.catalogDraft.reorderSubjects === 'function') {
+            const res = window.catalogDraft.reorderSubjects(orderedIds);
+            if (!res.ok) {
                 showToast(res.message || 'Failed to reorder subjects.', true);
                 return false;
             }
-            return res.ok;
+            return true;
         }
         return false;
     }
@@ -761,7 +774,7 @@ window.SubjectCard = SubjectCard;
 
         // Attach Edit, Delete & Reorder Listeners for Subject Cards
         if (isAdmin) {
-            const handleSubjectReorder = async (sId, dir) => {
+            const handleSubjectReorder = (sId, dir) => {
                 const allIds = uniqueSubjects.map(s => s.id);
                 const idx = allIds.indexOf(sId);
                 if (idx < 0) return;
@@ -770,21 +783,24 @@ window.SubjectCard = SubjectCard;
                 const nextIds = [...allIds];
                 const [item] = nextIds.splice(idx, 1);
                 nextIds.splice(swapIdx, 0, item);
-                await SubjectCard.reorderSubjects(nextIds);
-                renderSubjectsGrid(searchInput ? searchInput.value : '');
+                const ok = SubjectCard.reorderSubjects(nextIds);
+                if (ok) {
+                    renderSubjectsGrid(searchInput ? searchInput.value : '');
+                    showToast('Order updated in Draft — click Publish Draft to go live.');
+                }
             };
 
             document.querySelectorAll('.move-subject-up-btn').forEach(btn => {
-                btn.addEventListener('click', async (e) => {
+                btn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    await handleSubjectReorder(btn.dataset.id, -1);
+                    handleSubjectReorder(btn.dataset.id, -1);
                 });
             });
 
             document.querySelectorAll('.move-subject-down-btn').forEach(btn => {
-                btn.addEventListener('click', async (e) => {
+                btn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    await handleSubjectReorder(btn.dataset.id, 1);
+                    handleSubjectReorder(btn.dataset.id, 1);
                 });
             });
 
@@ -843,42 +859,30 @@ window.SubjectCard = SubjectCard;
     if (cancelDeleteOptionsBtn) cancelDeleteOptionsBtn.addEventListener('click', closeSubjectDeleteOptionsModal);
 
     if (deleteCurrentBranchOnlyBtn) {
-        deleteCurrentBranchOnlyBtn.addEventListener('click', async () => {
+        deleteCurrentBranchOnlyBtn.addEventListener('click', () => {
             if (!requireAdmin('delete subject')) return;
             if (!activeDeleteSubjectId) return;
             const sId = activeDeleteSubjectId;
             const activeBranch = getActiveBranch();
             const subj = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(sId) : subjectsData[sId];
 
-            if (subj) {
-                let branches = subj.branches || ['ALL'];
-                if (branches.includes('ALL')) {
-                    const avail = typeof window.getAvailableBranches === 'function' ? window.getAvailableBranches().map(b => b.code) : [];
-                    branches = avail.filter(b => b !== activeBranch);
+            if (subj && window.catalogDraft) {
+                const res = window.catalogDraft.deleteSubject({ id: subj.id || sId, branchCode: activeBranch });
+                if (res.ok) {
+                    showToast(`Removed "${subj.title}" from ${activeBranch} Branch (Draft).`);
                 } else {
-                    branches = branches.filter(b => b !== activeBranch);
-                }
-
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.apiPost === 'function') {
-                    const res = await window.supabaseRealtime.apiPost('/api/catalog/subjects', {
-                        ...subj,
-                        branches
-                    });
-                    if (res.ok) {
-                        showToast(`Removed "${subj.title}" from ${activeBranch} Branch.`);
-                    } else if (!res.conflict) {
-                        showToast(res.message || 'Failed to update subject branches.', true);
-                    }
+                    showToast(res.message || 'Failed to update subject branches.', true);
                 }
             }
 
             closeSubjectDeleteOptionsModal();
+            renderSemestersFilter();
             renderSubjectsGrid(searchInput ? searchInput.value : '');
         });
     }
 
     if (deleteGlobalSubjectBtn) {
-        deleteGlobalSubjectBtn.addEventListener('click', async () => {
+        deleteGlobalSubjectBtn.addEventListener('click', () => {
             if (!requireAdmin('delete subject')) return;
             if (!activeDeleteSubjectId) return;
             const sId = activeDeleteSubjectId;
@@ -886,14 +890,16 @@ window.SubjectCard = SubjectCard;
             const title = subj ? subj.title : sId;
 
             closeSubjectDeleteOptionsModal();
-            await deleteSubjectGlobally(sId, title);
+            deleteSubjectGlobally(sId, title);
         });
     }
 
-    async function deleteSubjectGlobally(sId, title) {
-        await SubjectCard.deleteGlobally(sId, title);
-        showToast(`Subject "${title}" deleted globally.`);
-        renderSubjectsGrid(searchInput ? searchInput.value : '');
+    function deleteSubjectGlobally(sId, title) {
+        if (SubjectCard.deleteGlobally(sId, title)) {
+            showToast(`Subject "${title}" removed in Draft — click Publish Draft to go live.`);
+            renderSemestersFilter();
+            renderSubjectsGrid(searchInput ? searchInput.value : '');
+        }
     }
 
     // Helper: Dynamic Custom Link Rows
@@ -1021,6 +1027,9 @@ window.SubjectCard = SubjectCard;
 
     function closeSubjectModal() {
         if (subjectModalBackdrop) subjectModalBackdrop.style.display = 'none';
+        if (window.supabaseRealtime && typeof window.supabaseRealtime.flushDeferredSync === 'function') {
+            window.supabaseRealtime.flushDeferredSync().catch(() => {});
+        }
     }
 
     if (addSubjectBtn) {
@@ -1111,11 +1120,13 @@ window.SubjectCard = SubjectCard;
                     assignments: existingSubj ? existingSubj.assignments : undefined
                 });
 
-                await card.save(editId || null);
+                card.save(editId || null);
 
                 closeSubjectModal();
-                showToast(`Subject "${title}" saved & synced!`);
+                renderBranchesSidebar();
+                renderSemestersFilter();
                 renderSubjectsGrid(searchInput ? searchInput.value : '');
+                showToast(`Subject "${title}" saved as Draft — click Publish Draft to go live.`);
             } catch (err) {
                 showToast(err.message || 'Failed to save subject.', true);
             } finally {
@@ -1142,16 +1153,18 @@ window.SubjectCard = SubjectCard;
             </div>
         `).join('');
 
-        const reorderSemesters = async (idx, dir) => {
+        const reorderSemesters = (idx, dir) => {
             const ids = semesters.map(s => s.id);
             const swap = idx + dir;
             if (swap < 0 || swap >= ids.length) return;
             const [item] = ids.splice(idx, 1);
             ids.splice(swap, 0, item);
-            const res = await window.supabaseRealtime.apiPost('/api/catalog/semesters/reorder', { orderedIds: ids });
+            const res = window.catalogDraft.reorderSemesters(ids);
             if (res.ok) {
                 renderSemestersModalList();
+                renderSemestersFilter();
                 renderSubjectsGrid(searchInput ? searchInput.value : '');
+                showToast('Semester order updated in Draft.');
             }
         };
 
@@ -1162,14 +1175,15 @@ window.SubjectCard = SubjectCard;
             btn.addEventListener('click', () => reorderSemesters(Number(btn.dataset.index), 1));
         });
         semestersListContainer.querySelectorAll('.sem-save-btn').forEach(btn => {
-            btn.addEventListener('click', async () => {
+            btn.addEventListener('click', () => {
                 const row = btn.closest('.semester-manage-row');
                 const nameVal = row ? row.querySelector('.semester-name-input').value.trim() : '';
                 if (!nameVal) return;
-                const res = await window.supabaseRealtime.apiPost('/api/catalog/semesters', { id: btn.dataset.id, name: nameVal });
+                const res = window.catalogDraft.saveSemester({ id: btn.dataset.id, name: nameVal });
                 if (res.ok) {
-                    showToast(`Updated "${nameVal}"!`);
+                    showToast(`Updated "${nameVal}" in Draft.`);
                     renderSemestersModalList();
+                    renderSemestersFilter();
                     renderSubjectsGrid(searchInput ? searchInput.value : '');
                 }
             });
@@ -1178,10 +1192,11 @@ window.SubjectCard = SubjectCard;
             btn.addEventListener('click', async () => {
                 const semName = btn.dataset.name || btn.dataset.id;
                 if (!(await customConfirm(`Delete semester "${semName}"?`))) return;
-                const res = await window.supabaseRealtime.apiPost('/api/catalog/semesters/delete', { id: btn.dataset.id });
+                const res = window.catalogDraft.deleteSemester(btn.dataset.id);
                 if (res.ok) {
-                    showToast(`Deleted semester "${semName}".`);
+                    showToast(`Deleted semester "${semName}" in Draft.`);
                     renderSemestersModalList();
+                    renderSemestersFilter();
                     renderSubjectsGrid(searchInput ? searchInput.value : '');
                 }
             });
@@ -1198,31 +1213,28 @@ window.SubjectCard = SubjectCard;
     if (closeSemesterModalBtn && semesterModalBackdrop) {
         closeSemesterModalBtn.addEventListener('click', () => {
             semesterModalBackdrop.style.display = 'none';
+            if (window.supabaseRealtime && typeof window.supabaseRealtime.flushDeferredSync === 'function') {
+                window.supabaseRealtime.flushDeferredSync().catch(() => {});
+            }
         });
     }
     if (semesterAddForm) {
-        semesterAddForm.addEventListener('submit', async (e) => {
+        semesterAddForm.addEventListener('submit', (e) => {
             e.preventDefault();
             if (!requireAdmin('add semester')) return;
             const nameVal = newSemesterNameInput ? newSemesterNameInput.value.trim() : '';
             if (!nameVal) return;
-            const res = await window.supabaseRealtime.apiPost('/api/catalog/semesters', { name: nameVal });
+            const res = window.catalogDraft.saveSemester({ name: nameVal });
             if (res.ok) {
                 if (newSemesterNameInput) newSemesterNameInput.value = '';
-                showToast(`Semester "${nameVal}" added!`);
+                showToast(`Semester "${nameVal}" added in Draft.`);
                 renderSemestersModalList();
+                renderSemestersFilter();
                 renderSubjectsGrid(searchInput ? searchInput.value : '');
-            } else if (!res.conflict) {
+            } else {
                 showToast(res.message || 'Failed to add semester.', true);
             }
         });
-    }
-
-    async function autoPublishState() {
-        if (!checkIsAdmin()) return;
-        if (window.supabaseRealtime && typeof window.supabaseRealtime.pushAndBroadcast === 'function') {
-            await window.supabaseRealtime.pushAndBroadcast();
-        }
     }
 
 
