@@ -683,7 +683,10 @@ test('Assignments page renders real PDF iframes, mobile Open PDF card, 3 view mo
     assert.equal(assJs.includes('/api/assignments/metric'), true);
     assert.equal(assJs.includes('/api/assignments/metrics'), true);
     assert.equal(assJs.includes('downloadDebounceMap'), true);
-    assert.equal(assCss.includes('min-height: 70vh;'), true);
+    assert.equal(assCss.includes('clamp(420px, 55vh, 620px)'), true);
+    assert.equal(assCss.includes('clamp(480px, 62vh, 700px)'), true);
+    assert.equal(assCss.includes('clamp(380px, 52vh, 560px)'), true);
+    assert.equal(assCss.includes('max-width: 1440px;'), true);
     assert.equal(assCss.includes('white-space: normal;'), true);
     assert.equal(assCss.includes('2px solid #0284c7'), false, 'heavy dark neon question border should be removed');
     assert.equal(assCss.includes('2px solid #16a34a'), false, 'heavy dark neon answer border should be removed');
