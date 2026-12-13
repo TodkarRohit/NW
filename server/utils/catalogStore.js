@@ -84,6 +84,67 @@ async function readMetaTable() {
     return null;
 }
 
+async function readDbAssignmentMetricsMap() {
+    const metricMap = new Map();
+    try {
+        const { data } = await supabaseAdmin.from('assignments').select('id, views, downloads');
+        if (Array.isArray(data)) {
+            data.forEach((row) => {
+                if (!row || !row.id) return;
+                metricMap.set(String(row.id), {
+                    views: Math.max(0, Number(row.views) || 0),
+                    downloads: Math.max(0, Number(row.downloads) || 0)
+                });
+            });
+        }
+    } catch {
+        // Optional assignments table read
+    }
+    return metricMap;
+}
+
+async function getExistingDbAssignmentMetric(assId, dbMetricsMap) {
+    if (dbMetricsMap && dbMetricsMap.has(assId)) return dbMetricsMap.get(assId);
+    try {
+        const res = await supabaseAdmin
+            .from('assignments')
+            .select('id, views, downloads')
+            .eq('id', assId)
+            .maybeSingle();
+        if (res && res.data && res.data.id) {
+            return {
+                views: Math.max(0, Number(res.data.views) || 0),
+                downloads: Math.max(0, Number(res.data.downloads) || 0)
+            };
+        }
+    } catch {
+        // Optional row lookup
+    }
+    return null;
+}
+
+async function mergeMonotonicAssignmentMetrics(assignmentsList, extraCatalogAssignments = []) {
+    if (!Array.isArray(assignmentsList) || assignmentsList.length === 0) return;
+    const dbMetricsMap = await readDbAssignmentMetricsMap();
+    const catMetricsMap = new Map();
+    (Array.isArray(extraCatalogAssignments) ? extraCatalogAssignments : []).forEach((item) => {
+        if (!item || !item.id) return;
+        catMetricsMap.set(String(item.id), {
+            views: Math.max(0, Number(item.views) || 0),
+            downloads: Math.max(0, Number(item.downloads) || 0)
+        });
+    });
+
+    for (const a of assignmentsList) {
+        if (!a || !a.id) continue;
+        const id = String(a.id);
+        const dbMetric = await getExistingDbAssignmentMetric(id, dbMetricsMap);
+        const catMetric = catMetricsMap.get(id);
+        a.views = Math.max(0, Number(a.views) || 0, dbMetric ? dbMetric.views : 0, catMetric ? catMetric.views : 0);
+        a.downloads = Math.max(0, Number(a.downloads) || 0, dbMetric ? dbMetric.downloads : 0, catMetric ? catMetric.downloads : 0);
+    }
+}
+
 async function syncPostgresTables(catalogV2) {
     try {
         await supabaseAdmin
@@ -162,11 +223,18 @@ async function syncPostgresTables(catalogV2) {
     try {
         if (Array.isArray(catalogV2.assignments)) {
             const validIds = new Set();
+            const existingMetricMap = await readDbAssignmentMetricsMap();
             for (const a of catalogV2.assignments) {
                 if (!a || !a.id) continue;
-                validIds.add(String(a.id));
+                const assId = String(a.id);
+                validIds.add(assId);
+                const existingRowMetric = await getExistingDbAssignmentMetric(assId, existingMetricMap);
+                const nextViews = Math.max(0, Number(a.views) || 0, existingRowMetric ? existingRowMetric.views : 0);
+                const nextDownloads = Math.max(0, Number(a.downloads) || 0, existingRowMetric ? existingRowMetric.downloads : 0);
+                a.views = nextViews;
+                a.downloads = nextDownloads;
                 const row = {
-                    id: String(a.id),
+                    id: assId,
                     subject_key: String(a.subject_key || a.subjectKey || ''),
                     chapter_id: String(a.chapter_id || a.chapterId || ''),
                     unit: a.unit || null,
@@ -179,8 +247,8 @@ async function syncPostgresTables(catalogV2) {
                     answer_data_url: String(a.answer_data_url || a.answerDataUrl || ''),
                     question_preview: a.question_preview || a.questionPreview || null,
                     answer_preview: a.answer_preview || a.answerPreview || null,
-                    views: Number(a.views) || 0,
-                    downloads: Number(a.downloads) || 0,
+                    views: nextViews,
+                    downloads: nextDownloads,
                     is_custom: a.is_custom !== undefined ? Boolean(a.is_custom) : (a.isCustom !== undefined ? Boolean(a.isCustom) : true),
                     comments: Array.isArray(a.comments) ? a.comments : []
                 };
@@ -410,6 +478,11 @@ async function persistCatalog(nextCatalog, expectedVersion, forceOverwrite, upda
         updated_at: updatedAt,
         updated_by: actor
     });
+
+    await mergeMonotonicAssignmentMetrics(
+        normalized.assignments,
+        current && current.catalog ? current.catalog.assignments : []
+    );
 
     const { error } = await uploadJsonToStorage(CATALOG_PATH, normalized);
     if (error) {
@@ -800,7 +873,13 @@ async function upsertAssignmentInCatalog(assPayload, opts = {}) {
         cat.assignments = Array.isArray(cat.assignments) ? cat.assignments : [];
         const idx = cat.assignments.findIndex(a => a && a.id === assPayload.id);
         if (idx >= 0) {
-            cat.assignments[idx] = { ...cat.assignments[idx], ...assPayload };
+            const existing = cat.assignments[idx];
+            cat.assignments[idx] = {
+                ...existing,
+                ...assPayload,
+                views: Math.max(Number(existing.views) || 0, Number(assPayload.views) || 0),
+                downloads: Math.max(Number(existing.downloads) || 0, Number(assPayload.downloads) || 0)
+            };
         } else {
             const nextOrder = Number.isFinite(Number(assPayload.order))
                 ? Number(assPayload.order)

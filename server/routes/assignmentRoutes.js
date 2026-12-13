@@ -188,9 +188,25 @@ router.post('/delete-file', protect, requireAdmin, async (req, res, next) => {
  */
 router.post('/upsert', protect, requireAdmin, async (req, res, next) => {
     try {
-        const assignmentData = req.body;
+        const assignmentData = { ...req.body };
         if (!assignmentData || (!assignmentData.id && !assignmentData.title)) {
             return res.status(400).json({ success: false, message: 'Invalid assignment data' });
+        }
+
+        if (assignmentData.id) {
+            try {
+                const { data: existingRow } = await supabaseAdmin
+                    .from('assignments')
+                    .select('id, views, downloads')
+                    .eq('id', String(assignmentData.id))
+                    .maybeSingle();
+                if (existingRow) {
+                    assignmentData.views = Math.max(Number(assignmentData.views) || 0, Number(existingRow.views) || 0);
+                    assignmentData.downloads = Math.max(Number(assignmentData.downloads) || 0, Number(existingRow.downloads) || 0);
+                }
+            } catch {
+                // Keep incoming values if row read fails
+            }
         }
 
         const { data, error } = await supabaseAdmin

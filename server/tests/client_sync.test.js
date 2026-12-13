@@ -688,3 +688,153 @@ test('Assignments page renders real PDF iframes, mobile Open PDF card, 3 view mo
     assert.equal(assCss.includes('2px solid #0284c7'), false, 'heavy dark neon question border should be removed');
     assert.equal(assCss.includes('2px solid #16a34a'), false, 'heavy dark neon answer border should be removed');
 });
+
+test('catalogStore publish sync keeps max(DB, catalog) so views/downloads never decrease (DB=20, catalog=14 -> 20)', async () => {
+    const adminPath = path.join(__dirname, '../config/supabaseAdmin.js');
+    const storePath = path.join(__dirname, '../utils/catalogStore.js');
+
+    let storedCatalog = {
+        schema_version: 2,
+        catalog_version: 5,
+        updated_at: '2026-12-13T10:00:00.000Z',
+        updated_by: 'admin',
+        branches: [{ code: 'CE', name: 'CE', order: 1 }],
+        semesters: [{ id: 'Semester 2', name: 'Semester 2', order: 1 }],
+        subjects: [
+            {
+                id: 'dsa',
+                code: 'CE25PCC-202',
+                title: 'Data Structure [DS]',
+                branches: ['CE'],
+                semester: 'Semester 2',
+                chapters: []
+            }
+        ],
+        assignments: [
+            {
+                id: 'ass-dsa-1',
+                subject_key: 'dsa',
+                chapter_id: 'dsa-u1',
+                num: 1,
+                title: 'Linked List Lab Assignment',
+                question_file: 'Q1.pdf',
+                question_data_url: 'https://example.supabase.co/storage/v1/object/public/academic-files/q1.pdf',
+                answer_file: '',
+                answer_data_url: '',
+                views: 14,
+                downloads: 3
+            }
+        ],
+        docs: {},
+        deleted_keys_global: []
+    };
+
+    let dbRow = {
+        id: 'ass-dsa-1',
+        subject_key: 'dsa',
+        chapter_id: 'dsa-u1',
+        title: 'Linked List Lab Assignment',
+        question_file: 'Q1.pdf',
+        question_data_url: 'https://example.supabase.co/storage/v1/object/public/academic-files/q1.pdf',
+        views: 20,
+        downloads: 9
+    };
+
+    const upsertedRows = [];
+
+    require.cache[adminPath] = {
+        id: adminPath,
+        filename: adminPath,
+        loaded: true,
+        exports: {
+            storage: {
+                from: () => ({
+                    download: async (filePath) => {
+                        if (filePath.includes('catalog_meta.json')) {
+                            return { data: Buffer.from(JSON.stringify({ catalog_version: storedCatalog.catalog_version, updated_at: storedCatalog.updated_at, updated_by: storedCatalog.updated_by })), error: null };
+                        }
+                        if (filePath.includes('catalog.json')) {
+                            return { data: Buffer.from(JSON.stringify(storedCatalog)), error: null };
+                        }
+                        return { data: null, error: { message: 'not found' } };
+                    },
+                    upload: async (filePath, buf) => {
+                        if (filePath.includes('catalog.json')) {
+                            storedCatalog = JSON.parse(buf.toString('utf8'));
+                        }
+                        return { error: null };
+                    }
+                })
+            },
+            from: (table) => ({
+                select: () => ({
+                    eq: (col, val) => ({
+                        maybeSingle: async () => ({
+                            data: table === 'assignments' && val === dbRow.id ? { ...dbRow } : null,
+                            error: null
+                        })
+                    }),
+                    then: (resolve) => resolve({ data: table === 'assignments' ? [{ ...dbRow }] : [], error: null })
+                }),
+                upsert: async (row) => {
+                    if (table === 'assignments' && row && row.id === dbRow.id) {
+                        upsertedRows.push({ ...row });
+                        dbRow = { ...dbRow, ...row };
+                    }
+                    return { error: null };
+                },
+                delete: () => ({
+                    in: async () => ({ error: null })
+                })
+            })
+        }
+    };
+
+    delete require.cache[storePath];
+    const catalogStore = require(storePath);
+    catalogStore.resetForTests();
+
+    const publishRes = await catalogStore.saveCatalogState({
+        data: {
+            ...storedCatalog,
+            assignments: [
+                {
+                    ...storedCatalog.assignments[0],
+                    title: 'Linked List Lab Assignment (Updated)',
+                    views: 14,
+                    downloads: 3
+                }
+            ]
+        },
+        expectedVersion: 5,
+        updatedBy: 'admin'
+    });
+
+    assert.equal(publishRes.conflict, false);
+    assert.equal(dbRow.views, 20);
+    assert.equal(dbRow.downloads, 9);
+    assert.equal(upsertedRows.length, 1);
+    assert.equal(upsertedRows[0].views, 20);
+    assert.equal(upsertedRows[0].downloads, 9);
+    assert.equal(publishRes.catalog.assignments[0].views, 20);
+    assert.equal(publishRes.catalog.assignments[0].downloads, 9);
+    assert.equal(storedCatalog.assignments[0].views, 20);
+    assert.equal(storedCatalog.assignments[0].downloads, 9);
+
+    // Also test upsertAssignmentInCatalog keeps higher existing/DB counts when payload carries stale lower numbers
+    const upsertRes = await catalogStore.upsertAssignmentInCatalog({
+        id: 'ass-dsa-1',
+        subject_key: 'dsa',
+        chapter_id: 'dsa-u1',
+        title: 'Linked List Lab Assignment (Re-saved)',
+        question_file: 'Q1.pdf',
+        question_data_url: 'https://example.supabase.co/storage/v1/object/public/academic-files/q1.pdf',
+        views: 1,
+        downloads: 0
+    }, { updatedBy: 'admin' });
+
+    assert.equal(upsertRes.catalog.assignments[0].views, 20);
+    assert.equal(upsertRes.catalog.assignments[0].downloads, 9);
+    assert.equal(dbRow.views, 20);
+    assert.equal(dbRow.downloads, 9);
+});
