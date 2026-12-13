@@ -557,3 +557,134 @@ test('printActiveDocument prints isolated PDF iframe (Notes & QB) instead of ful
     assert.equal(previewPrinted, true);
     assert.equal(windowPrintCount, 0);
 });
+
+test('catalogStore increments assignment views/downloads safely and enforces whitelist', async () => {
+    const adminPath = path.join(__dirname, '../config/supabaseAdmin.js');
+    const storePath = path.join(__dirname, '../utils/catalogStore.js');
+
+    let storedCatalog = {
+        schema_version: 2,
+        catalog_version: 10,
+        updated_at: '2026-12-13T10:00:00.000Z',
+        updated_by: 'admin',
+        branches: [{ code: 'CE', name: 'CE', order: 1 }],
+        semesters: [{ id: 'Semester 2', name: 'Semester 2', order: 1 }],
+        subjects: [],
+        assignments: [
+            {
+                id: 'ass-dsa-1',
+                subject_key: 'dsa',
+                chapter_id: 'dsa-u1',
+                num: 1,
+                title: 'Linked List Lab Assignment',
+                question_file: 'Q1.pdf',
+                question_data_url: 'https://example.supabase.co/storage/v1/object/public/academic-files/q1.pdf',
+                answer_file: 'A1.pdf',
+                answer_data_url: 'https://example.supabase.co/storage/v1/object/public/academic-files/a1.pdf',
+                views: 4,
+                downloads: 2
+            }
+        ],
+        docs: {},
+        deleted_keys_global: []
+    };
+
+    const dbRow = { id: 'ass-dsa-1', subject_key: 'dsa', views: 4, downloads: 2 };
+
+    require.cache[adminPath] = {
+        id: adminPath,
+        filename: adminPath,
+        loaded: true,
+        exports: {
+            storage: {
+                from: () => ({
+                    download: async (filePath) => {
+                        if (filePath.includes('catalog_meta.json')) {
+                            return { data: Buffer.from(JSON.stringify({ catalog_version: storedCatalog.catalog_version, updated_at: storedCatalog.updated_at, updated_by: storedCatalog.updated_by })), error: null };
+                        }
+                        if (filePath.includes('catalog.json')) {
+                            return { data: Buffer.from(JSON.stringify(storedCatalog)), error: null };
+                        }
+                        return { data: null, error: { message: 'not found' } };
+                    },
+                    upload: async (filePath, buf) => {
+                        if (filePath.includes('catalog.json')) {
+                            storedCatalog = JSON.parse(buf.toString('utf8'));
+                        }
+                        return { error: null };
+                    }
+                })
+            },
+            from: (table) => ({
+                select: () => ({
+                    eq: (col, val) => ({
+                        maybeSingle: async () => ({
+                            data: table === 'assignments' && val === dbRow.id ? { ...dbRow } : null,
+                            error: null
+                        })
+                    }),
+                    then: (resolve) => resolve({ data: table === 'assignments' ? [{ ...dbRow }] : [], error: null })
+                }),
+                update: (patch) => ({
+                    eq: async (col, val) => {
+                        if (table === 'assignments' && val === dbRow.id) {
+                            if (typeof patch.views === 'number') dbRow.views = patch.views;
+                            if (typeof patch.downloads === 'number') dbRow.downloads = patch.downloads;
+                        }
+                        return { error: null };
+                    }
+                })
+            })
+        }
+    };
+
+    delete require.cache[storePath];
+    const catalogStore = require(storePath);
+    catalogStore.resetForTests();
+
+    const vRes = await catalogStore.incrementAssignmentMetric({ id: 'ass-dsa-1', metric: 'view' });
+    assert.equal(vRes.views, 5);
+    assert.equal(vRes.downloads, 2);
+
+    const dRes1 = await catalogStore.incrementAssignmentMetric({ id: 'ass-dsa-1', metric: 'download' });
+    const dRes2 = await catalogStore.incrementAssignmentMetric({ id: 'ass-dsa-1', metric: 'download' });
+    assert.equal(dRes2.views, 5);
+    assert.equal(dRes2.downloads, 4);
+    assert.equal(dRes1.downloads, 3);
+    assert.equal(storedCatalog.assignments[0].views, 5);
+    assert.equal(storedCatalog.assignments[0].downloads, 4);
+    assert.equal(dbRow.views, 5);
+    assert.equal(dbRow.downloads, 4);
+
+    // Non-metric fields stay untouched
+    assert.equal(storedCatalog.assignments[0].title, 'Linked List Lab Assignment');
+
+    const badMetric = await catalogStore.incrementAssignmentMetric({ id: 'ass-dsa-1', metric: 'title' });
+    assert.ok(badMetric.validationError);
+
+    const missing = await catalogStore.incrementAssignmentMetric({ id: 'ass-missing', metric: 'view' });
+    assert.equal(missing.notFound, true);
+
+    const metricsMap = await catalogStore.getAssignmentMetrics(['dsa']);
+    assert.deepEqual(metricsMap['ass-dsa-1'], { views: 5, downloads: 4 });
+});
+
+test('Assignments page renders real PDF iframes, mobile Open PDF card, 3 view modes, slim toolbar & single filename', () => {
+    const assJs = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.js'), 'utf8');
+    const assCss = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.css'), 'utf8');
+
+    assert.equal(assJs.includes('file-name-bar'), false, 'bottom duplicate .file-name-bar must be removed');
+    assert.equal(assJs.includes('<iframe src="${escapeHtml(safeUrl)}" loading="lazy"'), true);
+    assert.equal(assJs.includes('mobile-pdf-fallback-card'), true);
+    assert.equal(assJs.includes('Open PDF'), true);
+    assert.equal(assJs.includes('data-mode="normal"'), true);
+    assert.equal(assJs.includes('data-mode="fullsite"'), true);
+    assert.equal(assJs.includes('data-mode="fullscreen"'), true);
+    assert.equal(assJs.includes('/api/assignments/metric'), true);
+    assert.equal(assJs.includes('/api/assignments/metrics'), true);
+    assert.equal(assJs.includes('downloadDebounceMap'), true);
+    assert.equal(assCss.includes('min-height: 70vh;'), true);
+    assert.equal(assCss.includes('white-space: normal;'), true);
+    assert.equal(assCss.includes('2px solid #0284c7'), false, 'heavy dark neon question border should be removed');
+    assert.equal(assCss.includes('2px solid #16a34a'), false, 'heavy dark neon answer border should be removed');
+});

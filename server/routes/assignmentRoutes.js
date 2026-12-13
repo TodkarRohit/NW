@@ -10,6 +10,16 @@ const catalogStore = require('../utils/catalogStore');
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp']);
 const ALLOWED_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10MB
+const METRIC_DEDUPE_CACHE = new Map();
+const METRIC_DEDUPE_VIEW_MS = 3000;
+const METRIC_DEDUPE_DOWNLOAD_MS = 450;
+
+function pruneMetricCache(now) {
+    if (METRIC_DEDUPE_CACHE.size < 500) return;
+    for (const [k, exp] of METRIC_DEDUPE_CACHE.entries()) {
+        if (exp <= now) METRIC_DEDUPE_CACHE.delete(k);
+    }
+}
 
 /**
  * Inspect magic bytes to verify actual file format (rejects HTML, SVG, scripts, etc.)
@@ -333,6 +343,109 @@ router.post('/publish-state', protect, requireAdmin, async (req, res, next) => {
             updated_at: result.updated_at,
             updated_by: result.updated_by,
             data: result.catalog
+        });
+    } catch (err) {
+        next(err);
+    }
+});
+
+/**
+ * @desc    Read current assignment view/download counters
+ * @route   GET /api/assignments/metrics
+ * @access  Public
+ */
+router.get('/metrics', async (req, res, next) => {
+    try {
+        const rawSubjects = String(req.query.subject || req.query.subjects || '').trim();
+        const subjectKeys = rawSubjects
+            ? rawSubjects.split(',').map(s => s.trim()).filter(Boolean)
+            : [];
+        const metrics = await catalogStore.getAssignmentMetrics(subjectKeys);
+        res.set({
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+        });
+        return res.status(200).json({
+            success: true,
+            metrics
+        });
+    } catch (err) {
+        next(err);
+    }
+});
+
+/**
+ * @desc    Safely increment assignment view or download counter (public, strict whitelist)
+ * @route   POST /api/assignments/metric
+ * @access  Public
+ */
+router.post('/metric', async (req, res, next) => {
+    try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const allowedKeys = new Set(['id', 'metric', 'slot', 'sessionId']);
+        const hasUnexpectedFields = Object.keys(body).some(k => !allowedKeys.has(k));
+        if (hasUnexpectedFields) {
+            return res.status(400).json({
+                success: false,
+                message: 'Only id and metric fields are allowed on metric updates.'
+            });
+        }
+
+        const id = String(body.id || '').trim();
+        const metric = String(body.metric || '').trim().toLowerCase();
+        const rawSlot = String(body.slot || 'default').trim().toLowerCase();
+        const slot = ['question', 'answer', 'default'].includes(rawSlot) ? rawSlot : 'default';
+
+        if (!id || !/^[a-zA-Z0-9._-]{1,120}$/.test(id)) {
+            return res.status(400).json({ success: false, message: 'Valid assignment ID is required.' });
+        }
+        if (metric !== 'view' && metric !== 'download') {
+            return res.status(400).json({ success: false, message: 'Metric must be "view" or "download".' });
+        }
+
+        const now = Date.now();
+        pruneMetricCache(now);
+        const clientSession = String(body.sessionId || req.headers['x-client-session'] || '').trim().slice(0, 64);
+        const ip = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+        const dedupeWindow = metric === 'view' ? METRIC_DEDUPE_VIEW_MS : METRIC_DEDUPE_DOWNLOAD_MS;
+        const dedupeKey = `${ip}:${clientSession || 'anon'}:${id}:${metric}:${slot}`;
+        const existingExpiry = METRIC_DEDUPE_CACHE.get(dedupeKey) || 0;
+
+        res.set({
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+        });
+
+        if (existingExpiry > now) {
+            const metrics = await catalogStore.getAssignmentMetrics([]);
+            const cur = metrics[id] || { views: 0, downloads: 0 };
+            return res.status(200).json({
+                success: true,
+                deduped: true,
+                id,
+                views: cur.views,
+                downloads: cur.downloads
+            });
+        }
+
+        METRIC_DEDUPE_CACHE.set(dedupeKey, now + dedupeWindow);
+        const result = await catalogStore.incrementAssignmentMetric({ id, metric });
+
+        if (result && result.validationError) {
+            return res.status(400).json({ success: false, message: result.validationError });
+        }
+        if (result && result.notFound) {
+            return res.status(404).json({ success: false, message: 'Assignment not found.' });
+        }
+
+        return res.status(200).json({
+            success: true,
+            deduped: false,
+            id: result.id,
+            views: result.views,
+            downloads: result.downloads
         });
     } catch (err) {
         next(err);

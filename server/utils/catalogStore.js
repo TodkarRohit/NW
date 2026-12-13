@@ -840,6 +840,145 @@ async function deleteAssignmentFromCatalog(assId, opts = {}) {
     }, opts);
 }
 
+async function getAssignmentMetrics(subjectKeys = []) {
+    const current = await hydrateFromBackend(false);
+    const catalog = current && current.catalog ? current.catalog : null;
+    const keySet = new Set(
+        (Array.isArray(subjectKeys) ? subjectKeys : [])
+            .map(k => String(k || '').trim().toLowerCase())
+            .filter(Boolean)
+    );
+
+    const metrics = {};
+    const assignments = catalog && Array.isArray(catalog.assignments) ? catalog.assignments : [];
+    assignments.forEach((a) => {
+        if (!a || !a.id) return;
+        const sk = String(a.subject_key || a.subjectKey || '').trim().toLowerCase();
+        if (keySet.size > 0 && !keySet.has(sk)) return;
+        metrics[String(a.id)] = {
+            views: Math.max(0, Number(a.views) || 0),
+            downloads: Math.max(0, Number(a.downloads) || 0)
+        };
+    });
+
+    try {
+        let query = supabaseAdmin.from('assignments').select('id, subject_key, views, downloads');
+        const { data } = await query;
+        if (Array.isArray(data)) {
+            data.forEach((row) => {
+                if (!row || !row.id) return;
+                const sk = String(row.subject_key || '').trim().toLowerCase();
+                if (keySet.size > 0 && !keySet.has(sk)) return;
+                const existing = metrics[String(row.id)] || { views: 0, downloads: 0 };
+                metrics[String(row.id)] = {
+                    views: Math.max(existing.views, Number(row.views) || 0),
+                    downloads: Math.max(existing.downloads, Number(row.downloads) || 0)
+                };
+            });
+        }
+    } catch {
+        // Optional assignments table read
+    }
+
+    return metrics;
+}
+
+async function incrementAssignmentMetric({ id, metric } = {}) {
+    const assId = String(id || '').trim();
+    const metricType = String(metric || '').trim().toLowerCase();
+    if (!assId || !/^[a-zA-Z0-9._-]{1,120}$/.test(assId)) {
+        return { validationError: 'Valid assignment ID is required.' };
+    }
+    if (metricType !== 'view' && metricType !== 'download') {
+        return { validationError: 'Metric must be "view" or "download".' };
+    }
+
+    const column = metricType === 'download' ? 'downloads' : 'views';
+
+    return enqueueWrite(async () => {
+        const current = await hydrateFromBackend(false);
+        const cat = current.catalog ? JSON.parse(JSON.stringify(current.catalog)) : null;
+
+        let foundInCatalog = false;
+        let nextViews = 0;
+        let nextDownloads = 0;
+
+        if (cat && Array.isArray(cat.assignments)) {
+            const idx = cat.assignments.findIndex(a => a && String(a.id) === assId);
+            if (idx >= 0) {
+                foundInCatalog = true;
+                const item = cat.assignments[idx];
+                const curViews = Math.max(0, Number(item.views) || 0);
+                const curDownloads = Math.max(0, Number(item.downloads) || 0);
+                nextViews = column === 'views' ? curViews + 1 : curViews;
+                nextDownloads = column === 'downloads' ? curDownloads + 1 : curDownloads;
+                cat.assignments[idx] = {
+                    ...item,
+                    views: nextViews,
+                    downloads: nextDownloads
+                };
+            }
+        }
+
+        let dbRow = null;
+        try {
+            const { data } = await supabaseAdmin
+                .from('assignments')
+                .select('id, views, downloads')
+                .eq('id', assId)
+                .maybeSingle();
+            if (data && data.id) dbRow = data;
+        } catch {
+            // Ignore optional DB failure when storage catalog holds assignment
+        }
+
+        if (!foundInCatalog && !dbRow) {
+            return { notFound: true };
+        }
+
+        if (dbRow) {
+            const dbViews = Math.max(0, Number(dbRow.views) || 0);
+            const dbDownloads = Math.max(0, Number(dbRow.downloads) || 0);
+            nextViews = column === 'views' ? Math.max(nextViews, dbViews + 1) : Math.max(nextViews, dbViews);
+            nextDownloads = column === 'downloads' ? Math.max(nextDownloads, dbDownloads + 1) : Math.max(nextDownloads, dbDownloads);
+            if (foundInCatalog && cat && Array.isArray(cat.assignments)) {
+                const idx = cat.assignments.findIndex(a => a && String(a.id) === assId);
+                if (idx >= 0) {
+                    cat.assignments[idx] = {
+                        ...cat.assignments[idx],
+                        views: nextViews,
+                        downloads: nextDownloads
+                    };
+                }
+            }
+            try {
+                await supabaseAdmin
+                    .from('assignments')
+                    .update({ views: nextViews, downloads: nextDownloads })
+                    .eq('id', assId);
+            } catch {
+                // Keep non-fatal if table update unavailable
+            }
+        }
+
+        if (foundInCatalog && cat) {
+            const nextCatalog = normalizeCatalogV2(cat);
+            await uploadJsonToStorage(CATALOG_PATH, nextCatalog);
+            cache = {
+                ...cache,
+                catalog: nextCatalog,
+                hydrated: true
+            };
+        }
+
+        return {
+            id: assId,
+            views: nextViews,
+            downloads: nextDownloads
+        };
+    });
+}
+
 async function bumpMetaVersion(updatedBy = 'admin') {
     return enqueueWrite(async () => {
         const current = await hydrateFromBackend(false);
@@ -905,6 +1044,8 @@ module.exports = {
     upsertAssignmentInCatalog,
     reorderAssignments,
     deleteAssignmentFromCatalog,
+    getAssignmentMetrics,
+    incrementAssignmentMetric,
     bumpMetaVersion,
     resetForTests
 };

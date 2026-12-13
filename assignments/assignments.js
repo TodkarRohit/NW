@@ -9,6 +9,49 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (kb < 1024) return `${kb.toFixed(1)} KB`;
         return `${(kb / 1024).toFixed(2)} MB`;
     }
+
+    function getDisplayFileName(rawName, rawUrl, fallbackName = 'assignment.pdf') {
+        let candidate = rawName ? String(rawName).trim() : '';
+        if (!candidate && rawUrl) {
+            try {
+                const pathPart = String(rawUrl).split('?')[0].split('/').pop() || '';
+                candidate = decodeURIComponent(pathPart);
+            } catch {
+                candidate = String(rawUrl).split('?')[0].split('/').pop() || '';
+            }
+        }
+        candidate = candidate.replace(/^\d{10,16}[_-](?:[0-9a-f]{4,16}[_-])?/i, '');
+        return candidate || fallbackName;
+    }
+
+    function isMobilePdfFallbackBrowser() {
+        const ua = (navigator && navigator.userAgent) || '';
+        const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+        const isSmallCoarse = window.innerWidth <= 768 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        return isMobileUA || isSmallCoarse;
+    }
+
+    function getMediaKind(fileName, url) {
+        const val = String(url || '').trim().toLowerCase();
+        const name = String(fileName || '').trim().toLowerCase();
+        if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(val) || /\.(png|jpe?g|webp)(\?.*)?$/i.test(val) || /\.(png|jpe?g|webp)$/i.test(name)) {
+            return 'image';
+        }
+        return 'pdf';
+    }
+
+    function getAssClientSessionId() {
+        try {
+            let sid = sessionStorage.getItem('ass_client_session_id');
+            if (!sid) {
+                sid = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+                sessionStorage.setItem('ass_client_session_id', sid);
+            }
+            return sid;
+        } catch {
+            return 's_fallback';
+        }
+    }
     // ---------------------------------------------------------
     // 1. Theme Management (Dark / Light Mode)
     // ---------------------------------------------------------
@@ -370,6 +413,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             this.dbAssignments = Array.from(combinedMap.values());
+            await syncServerAssignmentMetrics(this.dbAssignments);
             return this.dbAssignments;
         }
 
@@ -959,18 +1003,141 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ---------------------------------------------------------
-    // 9. Persistent Counts & Comments Helper
+    // 9. Persistent Server Counters & Comments Helper
     // ---------------------------------------------------------
-    function getStoredCounts(assId, defaultViews, defaultDownloads) {
-        const stored = localStorage.getItem(`counts_${assId}`);
-        if (stored) {
-            return JSON.parse(stored);
+    const serverMetricsCache = {};
+    const metricInFlightMap = new Map();
+    const downloadDebounceMap = new Map();
+
+    function normalizeCounterPair(viewsVal, downloadsVal) {
+        const v = Number(viewsVal);
+        const d = Number(downloadsVal);
+        return {
+            views: Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0,
+            downloads: Number.isFinite(d) && d >= 0 ? Math.floor(d) : 0
+        };
+    }
+
+    function applyMetricCountsToDom(assId, counts) {
+        if (!assId || !counts) return;
+        const safeViews = Math.max(0, Number(counts.views) || 0);
+        const safeDownloads = Math.max(0, Number(counts.downloads) || 0);
+        ['q', 'a'].forEach((prefix) => {
+            const viewEl = document.getElementById(`view-count-${prefix}-${assId}`);
+            if (viewEl) {
+                viewEl.innerHTML = `<i class="fa-regular fa-eye"></i> ${safeViews} views`;
+            }
+            const dlEl = document.getElementById(`dl-count-${prefix}-${assId}`);
+            if (dlEl) {
+                dlEl.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> ${safeDownloads} downloads`;
+            }
+        });
+    }
+
+    async function syncServerAssignmentMetrics(assignmentsList = []) {
+        const keys = assignmentService ? assignmentService.getSubjectKeys() : [subjectKey, rawSubjectParam].filter(Boolean);
+        const query = keys.length > 0 ? `subject=${encodeURIComponent(keys.join(','))}&` : '';
+        const apiUrl = typeof window.getApiUrl === 'function'
+            ? window.getApiUrl(`/api/assignments/metrics?${query}t=${Date.now()}`)
+            : `/api/assignments/metrics?${query}t=${Date.now()}`;
+        try {
+            const res = await fetch(apiUrl, { method: 'GET', cache: 'no-store' });
+            if (res && res.ok) {
+                const json = await res.json().catch(() => null);
+                if (json && json.metrics && typeof json.metrics === 'object') {
+                    Object.entries(json.metrics).forEach(([id, pair]) => {
+                        if (!pair || typeof pair !== 'object') return;
+                        serverMetricsCache[id] = normalizeCounterPair(pair.views, pair.downloads);
+                    });
+                }
+            }
+        } catch (err) {
+            // Fall back smoothly to catalog/DB metrics when offline
         }
-        return { views: defaultViews || 1, downloads: defaultDownloads || 0 };
+        (Array.isArray(assignmentsList) ? assignmentsList : []).forEach((item) => {
+            if (!item || !item.id) return;
+            const cached = serverMetricsCache[item.id];
+            if (cached) {
+                item.views = Math.max(Number(item.views) || 0, cached.views);
+                item.downloads = Math.max(Number(item.downloads) || 0, cached.downloads);
+                serverMetricsCache[item.id] = { views: item.views, downloads: item.downloads };
+                saveStoredCounts(item.id, serverMetricsCache[item.id]);
+            }
+        });
+    }
+
+    async function trackAssignmentMetric(assId, metricType, slot = 'default') {
+        if (!assId || (metricType !== 'view' && metricType !== 'download')) return null;
+        const flightKey = `${assId}:${metricType}:${slot}`;
+        if (metricInFlightMap.has(flightKey)) return metricInFlightMap.get(flightKey);
+
+        const promise = (async () => {
+            try {
+                const apiUrl = typeof window.getApiUrl === 'function'
+                    ? window.getApiUrl('/api/assignments/metric')
+                    : '/api/assignments/metric';
+                const res = await fetch(apiUrl, {
+                    method: 'POST',
+                    cache: 'no-store',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Client-Session': getAssClientSessionId()
+                    },
+                    body: JSON.stringify({
+                        id: assId,
+                        metric: metricType,
+                        slot,
+                        sessionId: getAssClientSessionId()
+                    })
+                });
+                if (res && res.ok) {
+                    const data = await res.json().catch(() => null);
+                    if (data && data.success) {
+                        const updated = normalizeCounterPair(data.views, data.downloads);
+                        serverMetricsCache[assId] = updated;
+                        saveStoredCounts(assId, updated);
+                        const match = (assignmentService.getCombinedAssignments() || []).find(a => a && a.id === assId);
+                        if (match) {
+                            match.views = updated.views;
+                            match.downloads = updated.downloads;
+                        }
+                        applyMetricCountsToDom(assId, updated);
+                        return updated;
+                    }
+                }
+            } catch (err) {
+                // Non-fatal fallback
+            } finally {
+                metricInFlightMap.delete(flightKey);
+            }
+            return null;
+        })();
+
+        metricInFlightMap.set(flightKey, promise);
+        return promise;
+    }
+
+    function getStoredCounts(assId, defaultViews, defaultDownloads) {
+        if (serverMetricsCache[assId]) {
+            return { ...serverMetricsCache[assId] };
+        }
+        if (Number.isFinite(Number(defaultViews)) || Number.isFinite(Number(defaultDownloads))) {
+            return normalizeCounterPair(defaultViews ?? 0, defaultDownloads ?? 0);
+        }
+        try {
+            const stored = localStorage.getItem(`counts_${assId}`);
+            if (stored) {
+                const parsed = JSON.parse(stored);
+                return normalizeCounterPair(parsed.views, parsed.downloads);
+            }
+        } catch {
+            // Ignore malformed storage entry
+        }
+        return { views: 0, downloads: 0 };
     }
 
     function saveStoredCounts(assId, counts) {
-        safeLocalStorageSetItem(`counts_${assId}`, JSON.stringify(counts));
+        safeLocalStorageSetItem(`counts_${assId}`, JSON.stringify(normalizeCounterPair(counts && counts.views, counts && counts.downloads)));
     }
 
     function getStoredComments(assId, defaultComments) {
@@ -989,6 +1156,273 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 10. Render Assignments List
     // ---------------------------------------------------------
     const assignmentsContainer = document.getElementById('assignmentsList');
+    let allowMetricViewTracking = false;
+
+    async function triggerSafeDownload(safeUrl, fileName) {
+        const cleanName = fileName || 'assignment.pdf';
+        if (!safeUrl) return;
+        if (/^(data:|blob:)/i.test(safeUrl)) {
+            const link = document.createElement('a');
+            link.href = safeUrl;
+            link.download = cleanName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            return;
+        }
+        try {
+            const res = await fetch(safeUrl, { mode: 'cors' });
+            if (res && res.ok) {
+                const blob = await res.blob();
+                const blobUrl = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = blobUrl;
+                link.download = cleanName;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+                return;
+            }
+        } catch (err) {
+            // Fall through to opening safely in new tab without navigating away
+        }
+        const fallbackLink = document.createElement('a');
+        fallbackLink.href = safeUrl;
+        fallbackLink.target = '_blank';
+        fallbackLink.rel = 'noopener noreferrer';
+        fallbackLink.download = cleanName;
+        document.body.appendChild(fallbackLink);
+        fallbackLink.click();
+        document.body.removeChild(fallbackLink);
+    }
+
+    function buildPanelMediaHtml({ safeUrl, displayName, assId, assNum, assTitle, slot, unitTag, chapterId, isPendingSolution, isAdmin }) {
+        if (isPendingSolution) {
+            return `
+                <div class="pending-solution-box ass-pending-solution">
+                    <div class="pending-icon"><i class="fa-solid fa-hourglass-half"></i></div>
+                    <div class="pending-badge">SOLUTION PENDING</div>
+                    <h4>Solution Document Coming Soon</h4>
+                    <p>Question PDF is available. Faculty/Admin will upload the solution PDF for Assignment ${escapeHtml(assNum)} soon.</p>
+                    ${isAdmin ? `
+                        <button type="button" class="action-btn admin-upload-solution-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-chapter="${escapeHtml(chapterId)}">
+                            <i class="fa-solid fa-cloud-arrow-up"></i> Upload Solution PDF
+                        </button>
+                    ` : ''}
+                </div>
+            `;
+        }
+
+        if (!safeUrl) {
+            return `
+                <div class="pending-solution-box">
+                    <div class="pending-icon"><i class="fa-solid fa-file-circle-xmark"></i></div>
+                    <h4>No Document Attached Yet</h4>
+                    <p>${escapeHtml(unitTag)} &bull; Assignment ${escapeHtml(assNum)} preview is unavailable.</p>
+                </div>
+            `;
+        }
+
+        const kind = getMediaKind(displayName, safeUrl);
+        if (kind === 'image') {
+            return `<img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(displayName)}" class="ass-preview-image" loading="lazy">`;
+        }
+
+        if (isMobilePdfFallbackBrowser()) {
+            const label = slot === 'answer' ? 'Solution PDF Ready' : 'Question PDF Ready';
+            return `
+                <div class="mobile-pdf-fallback-card">
+                    <div class="mobile-pdf-badge"><i class="fa-solid fa-file-pdf"></i> ${label}</div>
+                    <div class="mobile-pdf-meta">Tap Open PDF to view full screen in your mobile PDF reader.</div>
+                    <div class="mobile-pdf-actions">
+                        <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="upload-action-pill mobile-pdf-open-btn" data-id="${escapeHtml(assId)}" data-slot="${escapeHtml(slot)}">
+                            <i class="fa-solid fa-arrow-up-right-from-square"></i> Open PDF
+                        </a>
+                    </div>
+                </div>
+            `;
+        }
+
+        const iframeTitle = `${assTitle || 'Assignment'} - ${slot === 'answer' ? 'Solution' : 'Question'} PDF`;
+        return `<iframe src="${escapeHtml(safeUrl)}" loading="lazy" title="${escapeHtml(iframeTitle)}"></iframe>`;
+    }
+
+    function buildAssignmentPanelHtml({
+        assId,
+        assNum,
+        unitTag,
+        assTitle,
+        chapterId,
+        slot,
+        rawFile,
+        rawUrl,
+        counts,
+        commentsCount,
+        isAdmin
+    }) {
+        const isAnswer = slot === 'answer';
+        const hasMedia = !!(rawFile || rawUrl);
+        const isPendingSolution = isAnswer && !hasMedia;
+        const safeUrl = hasMedia ? safeMediaUrl(rawUrl) : '';
+        const defaultName = isAnswer ? `Assignment_${assNum}_Solution.pdf` : `Assignment_${assNum}_Question.pdf`;
+        const displayName = hasMedia ? getDisplayFileName(rawFile, safeUrl, defaultName) : 'Solution Pending';
+        const isImg = hasMedia && getMediaKind(displayName, safeUrl) === 'image';
+        const isInlineDesktop = Boolean(safeUrl && (isImg || !isMobilePdfFallbackBrowser()));
+
+        const badgeText = isPendingSolution
+            ? `<i class="fa-solid fa-clock"></i> SOLUTION PENDING`
+            : `ASSIGNMENT ${escapeHtml(assNum)} &bull; ${escapeHtml(unitTag)} ${isAnswer ? 'SOLUTION' : 'QUESTION'}`;
+
+        const headerIconClass = isPendingSolution
+            ? 'fa-solid fa-clock'
+            : (isImg ? 'fa-solid fa-image' : 'fa-solid fa-file-pdf');
+
+        const panelModeSwitcherHtml = hasMedia ? `
+            <div class="pdf-mode-switcher" role="group" aria-label="${isAnswer ? 'Solution' : 'Question'} view mode">
+                <button type="button" class="pdf-mode-btn active" data-mode="normal" data-ass-id="${escapeHtml(assId)}" data-slot="${escapeHtml(slot)}" title="Normal Side-by-Side View">
+                    <i class="fa-solid fa-table-cells-large"></i> <span>Normal</span>
+                </button>
+                <button type="button" class="pdf-mode-btn" data-mode="fullsite" data-ass-id="${escapeHtml(assId)}" data-slot="${escapeHtml(slot)}" title="Full Width View">
+                    <i class="fa-solid fa-expand"></i> <span>Full width</span>
+                </button>
+                <button type="button" class="pdf-mode-btn" data-mode="fullscreen" data-ass-id="${escapeHtml(assId)}" data-slot="${escapeHtml(slot)}" title="Full Screen View">
+                    <i class="fa-solid fa-maximize"></i> <span>Full screen</span>
+                </button>
+            </div>
+        ` : '';
+
+        const primaryDownloadBtnHtml = hasMedia ? `
+            <button type="button" class="action-btn download-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-file="${escapeHtml(displayName)}" data-type="${escapeHtml(slot)}">
+                <i class="fa-solid fa-download"></i> Download
+            </button>
+        ` : (isAdmin && isPendingSolution ? `
+            <button type="button" class="action-btn admin-upload-solution-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-chapter="${escapeHtml(chapterId)}">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Upload Solution
+            </button>
+        ` : `
+            <button type="button" class="action-btn" disabled title="Solution PDF not uploaded yet">
+                <i class="fa-solid fa-clock"></i> Solution Pending
+            </button>
+        `);
+
+        const adminUpdateBtnHtml = (isAdmin && isAnswer && hasMedia) ? `
+            <button type="button" class="action-btn admin-upload-solution-btn" data-id="${escapeHtml(assId)}" data-chapter="${escapeHtml(chapterId)}" title="Replace Solution PDF">
+                <i class="fa-solid fa-pen-to-square"></i> Update
+            </button>
+        ` : '';
+
+        const prefix = isAnswer ? 'a' : 'q';
+        const bodyHtml = buildPanelMediaHtml({
+            safeUrl,
+            displayName,
+            assId,
+            assNum,
+            assTitle,
+            slot,
+            unitTag,
+            chapterId,
+            isPendingSolution,
+            isAdmin
+        });
+
+        return `
+            <div class="qa-box ${isAnswer ? 'answer-box' : 'question-box'}${isPendingSolution ? ' pending-answer-box' : ''}" data-ass-id="${escapeHtml(assId)}" data-slot="${escapeHtml(slot)}">
+                <div class="qa-top-bar">
+                    <span class="tag-badge${isPendingSolution ? ' pending-tag' : ''}">${badgeText}</span>
+                    <h3 class="file-title-bar">${escapeHtml(assTitle)}</h3>
+                </div>
+
+                <div class="pdf-preview-box">
+                    <div class="pdf-header-controls">
+                        <div class="pdf-panel-file-info" title="${escapeHtml(displayName)}">
+                            <i class="${headerIconClass}"></i>
+                            <span class="pdf-panel-filename">${escapeHtml(displayName)}</span>
+                        </div>
+                        ${panelModeSwitcherHtml}
+                    </div>
+                    <div class="pdf-body-content${isInlineDesktop ? ' has-embedded-media' : ''}">
+                        ${bodyHtml}
+                    </div>
+                </div>
+
+                <div class="action-toolbar">
+                    <div class="action-btn-group">
+                        ${primaryDownloadBtnHtml}
+                        <button type="button" class="action-btn share-btn" data-id="${escapeHtml(assId)}">
+                            <i class="fa-solid fa-share-nodes"></i> Share
+                        </button>
+                        <button type="button" class="action-btn comment-btn" data-id="${escapeHtml(assId)}" data-title="${escapeHtml(assTitle)}">
+                            <i class="fa-regular fa-comment"></i> Comment (${commentsCount})
+                        </button>
+                        ${adminUpdateBtnHtml}
+                    </div>
+                    <div class="ass-meta-counters" aria-label="Views and downloads">
+                        <span class="meta-counter-item" id="view-count-${prefix}-${escapeHtml(assId)}"><i class="fa-regular fa-eye"></i> ${counts.views} views</span>
+                        <span class="meta-dot" aria-hidden="true">&bull;</span>
+                        <span class="meta-counter-item" id="dl-count-${prefix}-${escapeHtml(assId)}"><i class="fa-solid fa-cloud-arrow-down"></i> ${counts.downloads} downloads</span>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function syncCardViewModeClasses(card, slot, mode) {
+        if (!card) return;
+        card.classList.remove('panel-expanded-question', 'panel-expanded-answer');
+        card.querySelectorAll('.pdf-mode-btn[data-mode]').forEach(btn => {
+            const btnSlot = btn.getAttribute('data-slot');
+            if (btnSlot === slot) {
+                btn.classList.toggle('active', btn.getAttribute('data-mode') === mode);
+            } else {
+                btn.classList.toggle('active', btn.getAttribute('data-mode') === 'normal');
+            }
+        });
+        if (mode === 'fullsite') {
+            card.classList.add(slot === 'answer' ? 'panel-expanded-answer' : 'panel-expanded-question');
+        }
+    }
+
+    function setPanelViewMode(panelBox, card, slot, mode) {
+        if (!panelBox || !card) return;
+        if (mode === 'fullscreen') {
+            syncCardViewModeClasses(card, slot, 'fullscreen');
+            const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+            if (fsEl && fsEl !== panelBox) {
+                if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+                else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            }
+            if (panelBox.requestFullscreen) {
+                panelBox.requestFullscreen().catch(() => {
+                    syncCardViewModeClasses(card, slot, 'fullsite');
+                });
+            } else if (panelBox.webkitRequestFullscreen) {
+                panelBox.webkitRequestFullscreen();
+            } else {
+                syncCardViewModeClasses(card, slot, 'fullsite');
+            }
+            return;
+        }
+
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        if (fsEl) {
+            if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        }
+        syncCardViewModeClasses(card, slot, mode);
+    }
+
+    const handleAssignmentsFullscreenChange = () => {
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+            document.querySelectorAll('.assignment-card .pdf-mode-btn[data-mode="fullscreen"].active').forEach(btn => {
+                const card = btn.closest('.assignment-card');
+                const slot = btn.getAttribute('data-slot') || 'question';
+                syncCardViewModeClasses(card, slot, 'normal');
+            });
+        }
+    };
+    document.addEventListener('fullscreenchange', handleAssignmentsFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleAssignmentsFullscreenChange);
 
     function renderAssignments(filterTerm = '') {
         if (!assignmentsContainer) return;
@@ -1071,10 +1505,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             const counts = getStoredCounts(ass.id, ass.views, ass.downloads);
             const comments = getStoredComments(ass.id, ass.comments);
 
-            if (!sessionStorage.getItem(`viewed_${ass.id}`)) {
+            const viewSessionKey = `ass_metric_viewed_${ass.id}`;
+            if (allowMetricViewTracking && !sessionStorage.getItem(viewSessionKey)) {
+                sessionStorage.setItem(viewSessionKey, 'true');
                 counts.views += 1;
+                serverMetricsCache[ass.id] = { ...counts };
                 saveStoredCounts(ass.id, counts);
-                sessionStorage.setItem(`viewed_${ass.id}`, 'true');
+                trackAssignmentMetric(ass.id, 'view', 'default');
             }
 
             const card = document.createElement('div');
@@ -1085,112 +1522,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             const matchedCh = subjectChapters.find(c => c.id === ass.chapterId);
             const unitTag = ass.unit || (matchedCh && (matchedCh.unit || matchedCh.title)) || 'Unit 1';
             const safeAssId = escapeHtml(ass.id);
-            const safeUnitTag = escapeHtml(unitTag);
             const safeAssNum = escapeHtml(ass.num || (assIdx + 1));
-            const safeChapterId = escapeHtml(ass.chapterId || 'unit-1');
-
-            const adminDeleteBtnHtml = isAdminMode ? `
-                <button class="action-btn admin-delete-btn" data-id="${safeAssId}" title="Delete Assignment (Admin)">
-                    <i class="fa-solid fa-trash-can"></i> Delete
-                </button>
-            ` : '';
-
-            const hasAnswer = !!(ass.answerFile || ass.answerDataUrl);
-
-            const answerBoxHtml = hasAnswer ? `
-                <div class="qa-box answer-box">
-                    <div class="qa-top-bar">
-                        <span class="tag-badge">ASSIGNMENT ${safeAssNum} • ${safeUnitTag} ANSWER</span>
-                        <div class="file-title-bar" title="${escapeHtml(ass.title)}">${escapeHtml(ass.title)}</div>
-                    </div>
-
-                    <!-- PDF Preview Box -->
-                    <div class="pdf-preview-box">
-                        <div class="pdf-header-controls">
-                            <span><i class="fa-solid fa-file-pdf" style="color:#4ade80"></i> Solution Document Preview</span>
-                            <div class="pdf-controls-group">
-                                <button class="pdf-control-btn view-pdf-btn" data-file="${escapeHtml(ass.answerFile)}" data-id="${safeAssId}" data-type="answer">
-                                    <i class="fa-solid fa-expand"></i> Full View
-                                </button>
-                            </div>
-                        </div>
-                        <div class="pdf-body-content">
-                            ${sanitizePreviewHtml(ass.answerPreview) || '<p>Solution Available</p>'}
-                        </div>
-                    </div>
-
-                    <!-- File Name Indicator -->
-                    <div class="file-name-bar">
-                        <i class="fa-solid fa-file-pdf" style="color:#16a34a"></i> <span>${escapeHtml(ass.answerFile)}</span>
-                    </div>
-
-                    <!-- Action Toolbar -->
-                    <div class="action-toolbar">
-                        <button class="action-btn download-btn" data-id="${safeAssId}" data-file="${escapeHtml(ass.answerFile)}" data-type="answer">
-                            <i class="fa-solid fa-download"></i> Download
-                        </button>
-                        <button class="action-btn comment-btn" data-id="${safeAssId}" data-title="${escapeHtml(ass.title)}">
-                            <i class="fa-solid fa-comment-dots"></i> Comment (${comments.length})
-                        </button>
-                        ${isAdminMode ? `
-                            <button class="action-btn admin-upload-solution-btn" data-id="${safeAssId}" data-chapter="${safeChapterId}" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.3);">
-                                <i class="fa-solid fa-pen-to-square"></i> Update Solution
-                            </button>
-                        ` : ''}
-                        ${adminDeleteBtnHtml}
-                        <div class="count-badge">
-                            <span><i class="fa-solid fa-eye" style="color:#16a34a"></i> ${counts.views} views</span>
-                            <span>•</span>
-                            <span id="dl-count-a-${safeAssId}"><i class="fa-solid fa-cloud-arrow-down" style="color:#16a34a"></i> ${counts.downloads} downloads</span>
-                        </div>
-                    </div>
-                </div>
-            ` : `
-                <div class="qa-box answer-box pending-answer-box">
-                    <div class="qa-top-bar">
-                        <span class="tag-badge pending-tag" style="background:rgba(245,158,11,0.2); color:#f59e0b; border:1px solid rgba(245,158,11,0.4);">
-                            <i class="fa-solid fa-clock"></i> SOLUTION PENDING
-                        </span>
-                        <div class="file-title-bar" title="${escapeHtml(ass.title)}">${escapeHtml(ass.title)}</div>
-                    </div>
-
-                    <!-- PDF Preview Box -->
-                    <div class="pdf-preview-box">
-                        <div class="pdf-header-controls">
-                            <span><i class="fa-solid fa-clock" style="color:#f59e0b"></i> Solution Pending</span>
-                        </div>
-                        <div class="pdf-body-content">
-                            <div class="pdf-doc-view" style="text-align:center; padding:1.75rem 1rem;">
-                                <i class="fa-solid fa-hourglass-half" style="font-size:2.2rem; color:#f59e0b; margin-bottom:0.6rem;"></i>
-                                <div class="pdf-doc-title" style="color: var(--text-dark); font-weight:600; font-size:1.05rem;">Solution Document Coming Soon</div>
-                                <p style="font-size:0.85rem; color: var(--text-muted); margin-top:6px;">Question PDF is available. Faculty/Admin will upload the solution PDF here soon.</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- File Name Indicator -->
-                    <div class="file-name-bar" style="color:#94a3b8; font-style:italic;">
-                        <i class="fa-solid fa-file-circle-xmark" style="color:#f59e0b"></i> <span>No solution PDF attached yet</span>
-                    </div>
-
-                    <!-- Action Toolbar -->
-                    <div class="action-toolbar">
-                        ${isAdminMode ? `
-                            <button class="action-btn admin-upload-solution-btn" data-id="${safeAssId}" data-chapter="${safeChapterId}" style="background:#16a34a; color:#ffffff; font-weight:600;">
-                                <i class="fa-solid fa-cloud-arrow-up"></i> Upload Solution PDF
-                            </button>
-                        ` : `
-                            <button class="action-btn" disabled style="opacity:0.5; cursor:not-allowed;">
-                                <i class="fa-solid fa-clock"></i> Solution Pending
-                            </button>
-                        `}
-                        <button class="action-btn comment-btn" data-id="${safeAssId}" data-title="${escapeHtml(ass.title)}">
-                            <i class="fa-solid fa-comment-dots"></i> Comment (${comments.length})
-                        </button>
-                        ${adminDeleteBtnHtml}
-                    </div>
-                </div>
-            `;
+            const chapterIdVal = ass.chapterId || 'unit-1';
 
             const adminCardHeaderHtml = isAdminMode ? `
                 <div class="ass-admin-card-bar">
@@ -1214,57 +1547,38 @@ document.addEventListener('DOMContentLoaded', async () => {
                 </div>
             ` : '';
 
+            const questionBoxHtml = buildAssignmentPanelHtml({
+                assId: ass.id,
+                assNum: ass.num || (assIdx + 1),
+                unitTag,
+                assTitle: ass.title,
+                chapterId: chapterIdVal,
+                slot: 'question',
+                rawFile: ass.questionFile,
+                rawUrl: ass.questionDataUrl,
+                counts,
+                commentsCount: comments.length,
+                isAdmin: isAdminMode
+            });
+
+            const answerBoxHtml = buildAssignmentPanelHtml({
+                assId: ass.id,
+                assNum: ass.num || (assIdx + 1),
+                unitTag,
+                assTitle: ass.title,
+                chapterId: chapterIdVal,
+                slot: 'answer',
+                rawFile: ass.answerFile,
+                rawUrl: ass.answerDataUrl,
+                counts,
+                commentsCount: comments.length,
+                isAdmin: isAdminMode
+            });
+
             card.innerHTML = `
                 ${adminCardHeaderHtml}
                 <div class="qa-grid">
-                    <!-- LEFT BOX: QUESTION BOX -->
-                    <div class="qa-box question-box">
-                        <div class="qa-top-bar">
-                            <span class="tag-badge">ASSIGNMENT ${safeAssNum} • ${safeUnitTag} QUESTION</span>
-                            <div class="file-title-bar" title="${escapeHtml(ass.title)}">${escapeHtml(ass.title)}</div>
-                        </div>
-
-                        <!-- PDF Preview Box -->
-                        <div class="pdf-preview-box">
-                            <div class="pdf-header-controls">
-                                <span><i class="fa-solid fa-file-pdf" style="color:#38bdf8"></i> Question Document Preview</span>
-                                <div class="pdf-controls-group">
-                                    <button class="pdf-control-btn view-pdf-btn" data-file="${escapeHtml(ass.questionFile)}" data-id="${safeAssId}" data-type="question">
-                                        <i class="fa-solid fa-expand"></i> Full View
-                                    </button>
-                                </div>
-                            </div>
-                            <div class="pdf-body-content">
-                                ${sanitizePreviewHtml(ass.questionPreview)}
-                            </div>
-                        </div>
-
-                        <!-- File Name Indicator -->
-                        <div class="file-name-bar">
-                            <i class="fa-solid fa-file-pdf" style="color:#0284c7"></i> <span>${escapeHtml(ass.questionFile)}</span>
-                        </div>
-
-                        <!-- Action Toolbar -->
-                        <div class="action-toolbar">
-                            <button class="action-btn download-btn" data-id="${safeAssId}" data-file="${escapeHtml(ass.questionFile)}" data-type="question">
-                                <i class="fa-solid fa-download"></i> Download
-                            </button>
-                            <button class="action-btn comment-btn" data-id="${safeAssId}" data-title="${escapeHtml(ass.title)}">
-                                <i class="fa-solid fa-comment-dots"></i> Comment (${comments.length})
-                            </button>
-                            <button class="action-btn share-btn" data-id="${safeAssId}">
-                                <i class="fa-solid fa-share-nodes"></i> Share
-                            </button>
-                            ${adminDeleteBtnHtml}
-                            <div class="count-badge">
-                                <span><i class="fa-solid fa-eye" style="color:#0284c7"></i> ${counts.views} views</span>
-                                <span>•</span>
-                                <span id="dl-count-q-${safeAssId}"><i class="fa-solid fa-cloud-arrow-down" style="color:#2563eb"></i> ${counts.downloads} downloads</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- RIGHT BOX: ANSWER BOX -->
+                    ${questionBoxHtml}
                     ${answerBoxHtml}
                 </div>
             `;
@@ -1359,6 +1673,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                     closeFullView();
                 } else if (typeof commentModalBackdrop !== 'undefined' && commentModalBackdrop && commentModalBackdrop.classList.contains('active')) {
                     closeCommentDrawerHandler();
+                } else if (document.querySelector('.assignment-card.panel-expanded-question, .assignment-card.panel-expanded-answer')) {
+                    document.querySelectorAll('.assignment-card.panel-expanded-question, .assignment-card.panel-expanded-answer').forEach(card => {
+                        syncCardViewModeClasses(card, 'question', 'normal');
+                    });
                 } else if (document.activeElement === searchInput) {
                     searchInput.value = '';
                     performAssignmentSearch('');
@@ -1384,38 +1702,49 @@ document.addEventListener('DOMContentLoaded', async () => {
     let activeCommentAssId = null;
 
     function attachActionListeners() {
-        // Download Buttons
+        // Download Buttons (both Question and Solution downloads persist to server counters)
         document.querySelectorAll('.download-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const assId = btn.getAttribute('data-id');
                 const fileName = btn.getAttribute('data-file');
-                const type = btn.getAttribute('data-type');
+                const type = btn.getAttribute('data-type') || 'question';
 
                 const allAss = getCombinedAssignments(subjectKey);
                 const assObj = allAss.find(a => a.id === assId);
 
                 const safeUrl = safeMediaUrl(type === 'question' ? assObj?.questionDataUrl : assObj?.answerDataUrl);
                 if (assObj && safeUrl) {
-                    const counts = getStoredCounts(assId, assObj.views, assObj.downloads);
-                    counts.downloads += 1;
-                    saveStoredCounts(assId, counts);
+                    const debounceKey = `${assId}:${type}`;
+                    const now = Date.now();
+                    const lastClick = downloadDebounceMap.get(debounceKey) || 0;
+                    if (now - lastClick >= 500) {
+                        downloadDebounceMap.set(debounceKey, now);
+                        const counts = getStoredCounts(assId, assObj.views, assObj.downloads);
+                        counts.downloads += 1;
+                        serverMetricsCache[assId] = { ...counts };
+                        assObj.downloads = counts.downloads;
+                        saveStoredCounts(assId, counts);
+                        applyMetricCountsToDom(assId, counts);
+                        trackAssignmentMetric(assId, 'download', type);
+                    }
 
-                    const qBadge = document.getElementById(`dl-count-q-${assId}`);
-                    const aBadge = document.getElementById(`dl-count-a-${assId}`);
-                    if (qBadge) qBadge.innerHTML = `<i class="fa-solid fa-cloud-arrow-down" style="color:#2563eb"></i> ${counts.downloads} downloads`;
-                    if (aBadge) aBadge.innerHTML = `<i class="fa-solid fa-cloud-arrow-down" style="color:#16a34a"></i> ${counts.downloads} downloads`;
-
-                    const link = document.createElement('a');
-                    link.href = safeUrl;
-                    link.download = fileName || 'assignment.pdf';
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
+                    triggerSafeDownload(safeUrl, fileName || 'assignment.pdf');
                     showToast(`Downloading ${fileName}...`);
                     return;
                 }
 
                 showToast('No PDF uploaded for this assignment yet.', true);
+            });
+        });
+
+        // 3-Mode PDF View Switcher (Normal / Full width / Full screen) per panel
+        document.querySelectorAll('.pdf-mode-btn[data-mode]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const mode = btn.getAttribute('data-mode') || 'normal';
+                const slot = btn.getAttribute('data-slot') || 'question';
+                const panelBox = btn.closest('.qa-box');
+                const card = btn.closest('.assignment-card');
+                setPanelViewMode(panelBox, card, slot, mode);
             });
         });
 
@@ -2323,6 +2652,7 @@ async function initAssignmentsPage() {
         console.warn('Background assignment fetch:', e);
     }
 
+    allowMetricViewTracking = true;
     renderChapterNav();
     renderAssignments(searchInput ? searchInput.value : '');
     updateAdminUI();
