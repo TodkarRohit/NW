@@ -349,21 +349,34 @@ body {
     }
 }
 
-/* Header Search Row & Search Box */
+/* Toolbar Search Row & Search Box (Full Content Width in Main) */
+.assignments-toolbar-section {
+    width: 100%;
+    margin-bottom: 1.25rem;
+}
+
 .header-search-row {
     display: flex;
-    justify-content: center;
+    justify-content: space-between;
     align-items: center;
     gap: 1rem;
-    margin-top: 0.25rem;
+    margin-top: 0;
+    width: 100%;
 }
 
 .search-box {
     position: relative;
+    flex: 1;
+    min-width: 0;
     width: 100%;
-    max-width: 520px;
+    max-width: 100%;
     display: flex;
     align-items: center;
+}
+
+.assignments-toolbar-section .search-box input {
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
 }
 
 .search-box .search-icon,
@@ -519,7 +532,7 @@ body {
     max-width: 1400px;
     width: 100%;
     margin: 0 auto;
-    padding: 2rem 20px 4rem;
+    padding: 1.5rem 20px 4rem;
 }
 
 /* View Switcher Bar */
@@ -1461,6 +1474,9 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 44px;
     background: linear-gradient(135deg, #2563eb, #1d4ed8);
     color: white;
     border: none;

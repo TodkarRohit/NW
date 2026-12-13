@@ -554,10 +554,11 @@ class SubjectCard {
         ];
 
         const orderedResourceSpecs = orderSubjectResourceSpecs(resourceSpecs);
-        orderedResourceSpecs.forEach((spec) => {
+        orderedResourceSpecs.forEach((spec, idx) => {
             if (spec.publicEnabled) {
+                const primaryClass = idx === 0 ? ' btn-primary-row' : '';
                 resourceLinksHTML += `
-                    <a href="${escapeHTML(spec.url)}" class="btn ${spec.btnClass}">
+                    <a href="${escapeHTML(spec.url)}" class="btn ${spec.btnClass}${primaryClass}">
                         <i class="${spec.icon}"></i> <span>${spec.label}</span>
                     </a>
                 `;

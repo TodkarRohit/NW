@@ -1007,20 +1007,7 @@ mark.search-highlight {
     transform: scale(0.98);
 }
 
-.btn-notes {
-    background-color: var(--primary-color);
-    color: #ffffff;
-    border-color: var(--primary-color);
-}
-
-.btn-notes:hover {
-    background-color: var(--primary-hover);
-    border-color: var(--primary-hover);
-    color: #ffffff;
-    box-shadow: 0 4px 14px var(--primary-light);
-    transform: translateY(-1px);
-}
-
+.btn-notes,
 .btn-qb,
 .btn-assignments,
 .btn-custom-link {
@@ -1029,6 +1016,7 @@ mark.search-highlight {
     border-color: var(--border-color);
 }
 
+.btn-notes:hover,
 .btn-qb:hover,
 .btn-assignments:hover,
 .btn-custom-link:hover {
@@ -1036,6 +1024,27 @@ mark.search-highlight {
     color: var(--primary-color);
     border-color: var(--primary-color);
     transform: translateY(-1px);
+}
+
+.btn.btn-primary-row {
+    background-color: var(--primary-color);
+    color: #ffffff;
+    border-color: var(--primary-color);
+}
+
+.btn.btn-primary-row:hover {
+    background-color: var(--primary-hover);
+    border-color: var(--primary-hover);
+    color: #ffffff;
+    box-shadow: 0 4px 14px var(--primary-light);
+    transform: translateY(-1px);
+}
+
+.btn.btn-primary-row:active:not(:disabled) {
+    background-color: var(--primary-active);
+    border-color: var(--primary-active);
+    color: #ffffff;
+    transform: scale(0.98);
 }
 
 .btn-coming-soon {

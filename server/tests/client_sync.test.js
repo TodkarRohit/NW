@@ -402,33 +402,57 @@ test('SubjectCard orders available resources first and Coming Soon rows below (a
         return labels;
     };
 
-    // 1. ADS case: only Assignments available -> Assignments, Study Notes, Question Banks
+    // 1. ADS case: only Assignments available -> Assignments first + btn-primary-row, Study Notes & QB Coming Soon (never blue)
     const adsPublic = new window.SubjectCard({
         id: 'ads',
         code: 'CE25PCC-208',
         title: 'ADS',
         resources: { notes: false, qb: false, assignments: true }
     });
-    assert.deepEqual(extractOrder(adsPublic.render(false)), ['Assignments', 'Study Notes', 'Question Banks']);
-    assert.deepEqual(extractOrder(adsPublic.render(true)), ['Assignments', 'Study Notes', 'Question Banks']);
+    const adsPublicHtml = adsPublic.render(false);
+    const adsAdminHtml = adsPublic.render(true);
+    assert.deepEqual(extractOrder(adsPublicHtml), ['Assignments', 'Study Notes', 'Question Banks']);
+    assert.deepEqual(extractOrder(adsAdminHtml), ['Assignments', 'Study Notes', 'Question Banks']);
+    assert.match(adsPublicHtml, /class="btn btn-assignments btn-primary-row"/);
+    assert.match(adsAdminHtml, /class="btn btn-assignments btn-primary-row"/);
+    assert.equal((adsPublicHtml.match(/btn-primary-row/g) || []).length, 1);
+    assert.equal((adsAdminHtml.match(/btn-primary-row/g) || []).length, 1);
 
-    // 2. Study Notes + Assignments available, QB coming soon -> Study Notes, Assignments, Question Banks
+    // 2. Study Notes + Assignments available, QB coming soon -> Study Notes top blue, Assignments neutral, QB coming soon
     const osCard = new window.SubjectCard({
         id: 'os',
         title: 'OS',
         resources: { notes: true, qb: false, assignments: true }
     });
-    assert.deepEqual(extractOrder(osCard.render(false)), ['Study Notes', 'Assignments', 'Question Banks']);
+    const osHtml = osCard.render(false);
+    assert.deepEqual(extractOrder(osHtml), ['Study Notes', 'Assignments', 'Question Banks']);
+    assert.match(osHtml, /class="btn btn-notes btn-primary-row"/);
+    assert.match(osHtml, /class="btn btn-assignments"/);
+    assert.doesNotMatch(osHtml, /btn-assignments btn-primary-row/);
 
-    // 3. All 3 available -> Study Notes, Question Banks, Assignments
+    // 3. QB-only top -> Question Banks gets btn-primary-row
+    const qbTopCard = new window.SubjectCard({
+        id: 'qb-top',
+        title: 'QB Top',
+        resources: { notes: false, qb: true, assignments: true }
+    });
+    const qbTopHtml = qbTopCard.render(false);
+    assert.deepEqual(extractOrder(qbTopHtml), ['Question Banks', 'Assignments', 'Study Notes']);
+    assert.match(qbTopHtml, /class="btn btn-qb btn-primary-row"/);
+    assert.equal((qbTopHtml.match(/btn-primary-row/g) || []).length, 1);
+
+    // 4. All 3 available (DMS / DSA) -> Study Notes top blue, QB & Assignments below neutral
     const dsaCard = new window.SubjectCard({
         id: 'dsa',
         title: 'DSA',
         resources: { notes: true, qb: true, assignments: true }
     });
-    assert.deepEqual(extractOrder(dsaCard.render(false)), ['Study Notes', 'Question Banks', 'Assignments']);
+    const dsaHtml = dsaCard.render(false);
+    assert.deepEqual(extractOrder(dsaHtml), ['Study Notes', 'Question Banks', 'Assignments']);
+    assert.match(dsaHtml, /class="btn btn-notes btn-primary-row"/);
+    assert.equal((dsaHtml.match(/btn-primary-row/g) || []).length, 1);
 
-    // 4. Subject-wide comingSoon=true -> all 3 Coming Soon in original order
+    // 5. Subject-wide comingSoon=true -> all 3 Coming Soon, zero primary blue buttons
     const soonCard = new window.SubjectCard({
         id: 'soon',
         title: 'Soon',
@@ -436,6 +460,8 @@ test('SubjectCard orders available resources first and Coming Soon rows below (a
         resources: { notes: true, qb: true, assignments: true }
     });
     assert.equal(extractOrder(soonCard.render(false)).join(','), 'Study Notes,Question Banks,Assignments');
+    assert.doesNotMatch(soonCard.render(false), /btn-primary-row/);
+    assert.doesNotMatch(soonCard.render(true), /btn-primary-row/);
     assert.match(soonCard.render(true), /Coming soon &bull; Admin/i);
     assert.match(soonCard.render(false), /Coming Soon/i);
 });
