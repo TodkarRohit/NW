@@ -208,7 +208,7 @@
                 const link = document.createElement('link');
                 link.id = 'studyAiAssistantStyles';
                 link.rel = 'stylesheet';
-                link.href = `${base}ai-assistant.css?v=4.4`;
+                link.href = `${base}ai-assistant.css?v=4.5`;
                 document.head.appendChild(link);
             }
 
