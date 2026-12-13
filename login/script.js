@@ -480,6 +480,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+// Stable row ordering helper: available resources first, Coming Soon below, original relative order preserved
+function orderSubjectResourceSpecs(resourceSpecs) {
+    const list = Array.isArray(resourceSpecs) ? resourceSpecs : [];
+    return [
+        ...list.filter(spec => spec && spec.publicEnabled),
+        ...list.filter(spec => spec && !spec.publicEnabled)
+    ];
+}
+window.orderSubjectResourceSpecs = orderSubjectResourceSpecs;
+
 // SubjectCard OOP Class Definition (DB-driven catalog v2)
 class SubjectCard {
     constructor(subj) {
@@ -543,7 +553,8 @@ class SubjectCard {
             }
         ];
 
-        resourceSpecs.forEach((spec) => {
+        const orderedResourceSpecs = orderSubjectResourceSpecs(resourceSpecs);
+        orderedResourceSpecs.forEach((spec) => {
             if (spec.publicEnabled) {
                 resourceLinksHTML += `
                     <a href="${escapeHTML(spec.url)}" class="btn ${spec.btnClass}">

@@ -366,3 +366,168 @@ test('catalogDraft saves locally without network publish, survives poll, retries
     assert.equal(window.getCatalogState().catalog_version, 21);
     assert.deepEqual(deletedFiles, ['notes/dsa/u1/n1.pdf']);
 });
+
+test('SubjectCard orders available resources first and Coming Soon rows below (all combinations)', () => {
+    const scriptCode = fs.readFileSync(path.join(__dirname, '../../login/script.js'), 'utf8');
+    const domReadyMatch = scriptCode.indexOf("document.addEventListener('DOMContentLoaded'");
+    const topHelpers = scriptCode.slice(scriptCode.indexOf('// Stable row ordering helper'));
+    void domReadyMatch;
+    void topHelpers;
+
+    const { window } = loadFrontendSyncSandbox(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    const fnStart = scriptCode.indexOf('function orderSubjectResourceSpecs');
+    const fnEnd = scriptCode.indexOf('// SubjectCard OOP Class Definition');
+    const classStart = scriptCode.indexOf('class SubjectCard');
+    const classEnd = scriptCode.indexOf('window.SubjectCard = SubjectCard;');
+    assert.ok(fnStart >= 0 && fnEnd > fnStart && classStart > fnEnd && classEnd > classStart);
+
+    const sandbox = vm.createContext({
+        window,
+        escapeHTML: (s) => String(s || ''),
+        NavigationManager: {
+            getNotesUrl: (id) => `../notes/viewer.html?subject=${id}&type=notes`,
+            getQuestionBankUrl: (id) => `../notes/viewer.html?subject=${id}&type=qb`,
+            getAssignmentsUrl: (id) => `../assignments/assignments.html?subject=${id}`
+        }
+    });
+    vm.runInContext(scriptCode.slice(fnStart, fnEnd) + '\n' + scriptCode.slice(classStart, classEnd + 'window.SubjectCard = SubjectCard;'.length), sandbox);
+
+    const extractOrder = (html) => {
+        const labels = [];
+        const re = /(Study Notes|Question Banks|Assignments)/g;
+        let m;
+        while ((m = re.exec(html)) !== null) {
+            if (!labels.includes(m[1])) labels.push(m[1]);
+        }
+        return labels;
+    };
+
+    // 1. ADS case: only Assignments available -> Assignments, Study Notes, Question Banks
+    const adsPublic = new window.SubjectCard({
+        id: 'ads',
+        code: 'CE25PCC-208',
+        title: 'ADS',
+        resources: { notes: false, qb: false, assignments: true }
+    });
+    assert.deepEqual(extractOrder(adsPublic.render(false)), ['Assignments', 'Study Notes', 'Question Banks']);
+    assert.deepEqual(extractOrder(adsPublic.render(true)), ['Assignments', 'Study Notes', 'Question Banks']);
+
+    // 2. Study Notes + Assignments available, QB coming soon -> Study Notes, Assignments, Question Banks
+    const osCard = new window.SubjectCard({
+        id: 'os',
+        title: 'OS',
+        resources: { notes: true, qb: false, assignments: true }
+    });
+    assert.deepEqual(extractOrder(osCard.render(false)), ['Study Notes', 'Assignments', 'Question Banks']);
+
+    // 3. All 3 available -> Study Notes, Question Banks, Assignments
+    const dsaCard = new window.SubjectCard({
+        id: 'dsa',
+        title: 'DSA',
+        resources: { notes: true, qb: true, assignments: true }
+    });
+    assert.deepEqual(extractOrder(dsaCard.render(false)), ['Study Notes', 'Question Banks', 'Assignments']);
+
+    // 4. Subject-wide comingSoon=true -> all 3 Coming Soon in original order
+    const soonCard = new window.SubjectCard({
+        id: 'soon',
+        title: 'Soon',
+        comingSoon: true,
+        resources: { notes: true, qb: true, assignments: true }
+    });
+    assert.equal(extractOrder(soonCard.render(false)).join(','), 'Study Notes,Question Banks,Assignments');
+    assert.match(soonCard.render(true), /Coming soon &bull; Admin/i);
+    assert.match(soonCard.render(false), /Coming Soon/i);
+});
+
+test('printActiveDocument prints isolated PDF iframe (Notes & QB) instead of full webpage UI', async () => {
+    const viewerCode = fs.readFileSync(path.join(__dirname, '../../assets/viewer.js'), 'utf8');
+    const fnStart = viewerCode.indexOf('let activePrintBlobUrl = null;');
+    const fnEnd = viewerCode.indexOf('printBtn.addEventListener(\'click\'');
+    assert.ok(fnStart >= 0 && fnEnd > fnStart);
+
+    const printedCalls = [];
+    const createdFrames = [];
+    let windowPrintCount = 0;
+    let previewQueryReturn = null;
+
+    const sandbox = vm.createContext({
+        window: {
+            location: { origin: 'http://localhost:4173', href: 'http://localhost:4173/notes/viewer.html?subject=dsa&type=notes' },
+            print: () => { windowPrintCount += 1; },
+            open: () => null
+        },
+        document: {
+            getElementById: () => null,
+            createElement: (tag) => {
+                const listeners = {};
+                const frame = {
+                    tag,
+                    id: '',
+                    style: {},
+                    contentWindow: {
+                        focus: () => printedCalls.push({ kind: 'focus', src: frame.src }),
+                        print: () => printedCalls.push({ kind: 'iframe-print', src: frame.src })
+                    },
+                    setAttribute() {},
+                    addEventListener: (ev, fn) => { listeners[ev] = fn; },
+                    _triggerLoad: () => { if (listeners.load) listeners.load(); }
+                };
+                createdFrames.push(frame);
+                return frame;
+            },
+            body: {
+                appendChild: (node) => {
+                    setTimeout(() => node._triggerLoad && node._triggerLoad(), 5);
+                }
+            }
+        },
+        notesDocument: {
+            querySelector: (sel) => (sel === '.doc-preview-body iframe' ? previewQueryReturn : null)
+        },
+        printBtn: { disabled: false },
+        safeMediaUrl: (u) => u,
+        showToast: () => {},
+        fetch: async (url) => ({
+            ok: true,
+            status: 200,
+            blob: async () => Buffer.from(`%PDF-1.4 mock ${url}`)
+        }),
+        Blob,
+        URL: Object.assign(function MockURL(input, base) {
+            return new globalThis.URL(input, base);
+        }, {
+            createObjectURL: () => `blob:http://localhost:4173/mock-${Math.random().toString(36).slice(2, 8)}`,
+            revokeObjectURL: () => {}
+        }),
+        setTimeout,
+        clearTimeout
+    });
+
+    vm.runInContext(viewerCode.slice(fnStart, fnEnd), sandbox);
+
+    // 1. Cross-origin Notes PDF (Supabase storage) -> fetched to same-origin Blob iframe and printed via iframe.contentWindow.print()
+    await sandbox.printActiveDocument({ name: 'Unit1_Notes.pdf', mime: 'application/pdf', url: 'https://qkasthiyysuussaxtkzi.supabase.co/storage/v1/object/public/academic-files/notes/dsa/u1.pdf' });
+    assert.equal(windowPrintCount, 0);
+    assert.equal(createdFrames.length, 1);
+    assert.match(createdFrames[0].src, /^blob:http:\/\/localhost:4173\//);
+    assert.ok(printedCalls.some(c => c.kind === 'iframe-print' && c.src === createdFrames[0].src));
+
+    // 2. Cross-origin Question Bank PDF -> fetched to same-origin Blob iframe and printed via iframe.contentWindow.print()
+    await sandbox.printActiveDocument({ name: 'Unit1_QB.pdf', mime: 'application/pdf', url: 'https://qkasthiyysuussaxtkzi.supabase.co/storage/v1/object/public/academic-files/question_bank/dsa/qb1.pdf' });
+    assert.equal(windowPrintCount, 0);
+    assert.equal(createdFrames.length, 2);
+    assert.match(createdFrames[1].src, /^blob:http:\/\/localhost:4173\//);
+
+    // 3. Same-origin preview iframe -> prints existing preview iframe directly
+    let previewPrinted = false;
+    previewQueryReturn = {
+        contentWindow: {
+            focus: () => {},
+            print: () => { previewPrinted = true; }
+        }
+    };
+    await sandbox.printActiveDocument({ name: 'Local.pdf', mime: 'application/pdf', url: 'http://localhost:4173/assets/local.pdf' });
+    assert.equal(previewPrinted, true);
+    assert.equal(windowPrintCount, 0);
+});

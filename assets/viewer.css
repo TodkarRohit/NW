@@ -126,16 +126,71 @@ body {
     border-color: var(--primary-color);
 }
 
+.viewer-header .header-titles,
+.assignments-header.viewer-header .header-titles {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.85rem;
+}
+
+.viewer-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.85rem;
+}
+
+.viewer-eyebrow-pill {
+    display: inline-flex;
+    align-items: center;
+    background: var(--primary-light);
+    color: var(--primary-color);
+    border: 1px solid rgba(0, 113, 227, 0.22);
+    font-weight: 700;
+    padding: 4px 12px;
+    border-radius: 9999px;
+    font-size: 0.78rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+[data-theme="dark"] .viewer-eyebrow-pill {
+    background: rgba(10, 132, 255, 0.18);
+    color: #60a5fa;
+    border-color: rgba(10, 132, 255, 0.34);
+}
+
+.viewer-header .header-titles h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.viewer-tabs-actions-row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    width: 100%;
+}
+
 .back-btn {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
     color: var(--text-muted);
     text-decoration: none;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
     font-weight: 600;
     padding: 8px 14px;
-    border-radius: 8px;
+    min-height: 40px;
+    border-radius: 9999px;
     background: var(--bg-page);
     border: 1px solid var(--border-color);
     transition: transform 0.2s var(--ease-spring), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
@@ -195,10 +250,11 @@ body {
 .res-tab-pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 5px 12px;
-    border-radius: 20px;
-    font-size: 0.8rem;
+    gap: 5px;
+    padding: 6px 14px;
+    min-height: 40px;
+    border-radius: 9999px;
+    font-size: 0.82rem;
     font-weight: 600;
     text-decoration: none;
     color: var(--text-muted);
@@ -2844,5 +2900,81 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
     *, *::before, *::after {
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
+    }
+}
+
+/* ==========================================================================
+   Print Stylesheet: Hide all website UI, print ONLY active PDF / Document
+   ========================================================================== */
+@media print {
+    @page {
+        margin: 0;
+    }
+
+    html,
+    body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+        width: 100% !important;
+        height: auto !important;
+        overflow: visible !important;
+    }
+
+    .viewer-header,
+    .sidebar-panel,
+    .sidebar-backdrop,
+    .floating-pdf-mode-switcher,
+    .preview-meta-bar,
+    .content-toolbar,
+    .qb-switcher-container,
+    .structure-header,
+    .uploaded-doc-header,
+    .chapter-pagination,
+    .ask-ai-dock,
+    .study-ai-backdrop,
+    .toast-notification,
+    .admin-upload-backdrop,
+    .modal-backdrop,
+    footer,
+    #pdfPrintFrame {
+        display: none !important;
+    }
+
+    .viewer-container,
+    .preview-panel,
+    .notes-document,
+    .document-wrapper,
+    .uploaded-document-card,
+    .doc-preview-body {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        background: transparent !important;
+        overflow: visible !important;
+    }
+
+    .doc-preview-body iframe {
+        display: block !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        min-height: 100vh !important;
+        border: none !important;
+    }
+
+    .doc-preview-body img {
+        display: block !important;
+        max-width: 100% !important;
+        max-height: 100vh !important;
+        margin: 0 auto !important;
+        border-radius: 0 !important;
     }
 }

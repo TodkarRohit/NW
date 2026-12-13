@@ -32,15 +32,17 @@
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="stylesheet" href="../assets/styles.css?v=4.7">
-    <link rel="stylesheet" href="assignments.css?v=4.5">
+    <link rel="stylesheet" href="assignments.css?v=4.8">
 </head>
 
 <body>
     <!-- Top Header Navigation -->
-    <header class="assignments-header">
-        <div class="container header-top-bar">
+    <header class="assignments-header viewer-header">
+        <div class="header-top-bar">
             <div class="header-left-actions">
-                <a href="../login/index.html" class="back-btn"><i class="fa-solid fa-arrow-left"></i> Back to Subjects</a>
+                <a href="../login/index.html" class="back-btn" id="backToHome">
+                    <i class="fa-solid fa-arrow-left"></i> Back to Subjects
+                </a>
             </div>
             <div class="header-right-actions">
                 <button id="publishStateBtn" class="publish-state-btn" style="display: none;" title="Publish all changes live to Supabase Cloud">
@@ -48,10 +50,10 @@
                     <span class="publish-btn-text">Publish Changes</span>
                 </button>
                 <button id="adminToggleBtn" class="admin-toggle-btn" title="Account & Login">
-                    <i class="fa-solid fa-right-to-bracket"></i>
+                    <i class="fa-solid fa-user-shield"></i>
                     <span id="adminBtnText">Login / Register</span>
                 </button>
-                <button id="themeToggleBtn" class="theme-toggle-btn" aria-label="Toggle theme">
+                <button id="themeToggleBtn" class="theme-toggle-btn" aria-label="Toggle theme" title="Toggle Dark/Light Mode">
                     <i class="fa-solid fa-moon"></i>
                     <span class="theme-btn-text">Dark Mode</span>
                 </button>
@@ -59,38 +61,43 @@
         </div>
         <div class="container header-grid">
             <div class="header-titles">
-                <h1 id="subjectTitle">Loading...</h1>
-                <p id="subjectSubtitle">Engineering Notes Hub</p>
-                <nav class="viewer-breadcrumb" id="assignmentsBreadcrumb" aria-label="Breadcrumb" style="margin-bottom: 10px;"></nav>
-                <!-- Resource Switcher Nav Pills -->
-                <nav class="resource-switcher-nav">
-                    <a href="#" class="res-tab-pill" id="notesNavBtn">
-                        <span>📖 Study Notes</span>
-                    </a>
-                    <a href="#" class="res-tab-pill" id="qbNavBtn">
-                        <span>❓ Question Banks</span>
-                    </a>
-                    <a href="#" class="res-tab-pill active" id="assNavBtn">
-                        <span>📁 Assignments</span>
-                    </a>
-                </nav>
+                <div class="viewer-title-row">
+                    <span id="resourceTypeBadge" class="viewer-eyebrow-pill">Assignments</span>
+                    <h1 id="subjectTitle">Loading...</h1>
+                </div>
+                <p id="subjectSubtitle" class="sr-only">Engineering Notes Hub</p>
+                <nav class="viewer-breadcrumb" id="assignmentsBreadcrumb" aria-label="Breadcrumb"></nav>
+                <div class="viewer-tabs-actions-row">
+                    <!-- Resource Switcher Nav Pills -->
+                    <nav class="resource-switcher-nav" style="margin: 0;">
+                        <a href="#" class="res-tab-pill" id="notesNavBtn">
+                            <span>📖 Study Notes</span>
+                        </a>
+                        <a href="#" class="res-tab-pill" id="qbNavBtn">
+                            <span>❓ Question Banks</span>
+                        </a>
+                        <a href="#" class="res-tab-pill active" id="assNavBtn">
+                            <span>📁 Assignments</span>
+                        </a>
+                    </nav>
+                </div>
             </div>
-        </div>
-        <div class="container header-search-row">
-            <div class="search-box">
-                <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                <label for="assignmentSearch" class="sr-only">Search assignments by title or topic</label>
-                <input type="text" id="assignmentSearch" placeholder="Search assignments by title or topic..." aria-label="Search assignments by title or topic" autocomplete="off">
-                <button type="button" class="search-clear-btn" id="assignmentSearchClearBtn" style="display:none;" title="Clear Search (Esc)">
-                    <i class="fa-solid fa-circle-xmark"></i>
+            <div class="header-search-row">
+                <div class="search-box">
+                    <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                    <label for="assignmentSearch" class="sr-only">Search assignments by title or topic</label>
+                    <input type="text" id="assignmentSearch" placeholder="Search assignments by title or topic..." aria-label="Search assignments by title or topic" autocomplete="off">
+                    <button type="button" class="search-clear-btn" id="assignmentSearchClearBtn" style="display:none;" title="Clear Search (Esc)">
+                        <i class="fa-solid fa-circle-xmark"></i>
+                    </button>
+                    <span class="search-kbd-badge" title="Press Ctrl+K to search"><kbd>Ctrl</kbd> <kbd>K</kbd></span>
+                </div>
+                <button id="openUploadModalBtn" class="upload-btn-header" style="display:none;">
+                    <i class="fa-solid fa-cloud-arrow-up"></i> Upload PDF Assignment
                 </button>
-                <span class="search-kbd-badge" title="Press Ctrl+K to search"><kbd>Ctrl</kbd> <kbd>K</kbd></span>
             </div>
-            <button id="openUploadModalBtn" class="upload-btn-header" style="display:none;">
-                <i class="fa-solid fa-cloud-arrow-up"></i> Upload PDF Assignment
-            </button>
+            <div id="assignmentSearchCounter" class="search-counter-badge" style="display:none; text-align:center; margin-top: 8px;"></div>
         </div>
-        <div id="assignmentSearchCounter" class="search-counter-badge" style="display:none; text-align:center; margin-top: 8px;"></div>
     </header>
 
     <main class="container assignments-main">
