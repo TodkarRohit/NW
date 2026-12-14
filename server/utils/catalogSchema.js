@@ -11,6 +11,42 @@ const DEFAULT_ALIAS_HINTS = {
     'oe-1': ['oe-1', 'maths', 'math', 'computational mathematics', 'mathematics']
 };
 
+const DEFAULT_COMMENTS_SETTINGS = Object.freeze({
+    enabled: true,
+    slowModeSeconds: 0,
+    maxPerUserPerAssignmentPerDay: 5,
+    holdForReview: false,
+    hideExistingWhenOff: false
+});
+
+function normalizeCommentsSettings(raw) {
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const parsedSlow = Number(src.slowModeSeconds);
+    const slowModeSeconds = Number.isFinite(parsedSlow) && parsedSlow >= 0
+        ? Math.min(86400, Math.floor(parsedSlow))
+        : DEFAULT_COMMENTS_SETTINGS.slowModeSeconds;
+    const parsedMax = Number(src.maxPerUserPerAssignmentPerDay);
+    const maxPerUserPerAssignmentPerDay = Number.isFinite(parsedMax) && parsedMax >= 0
+        ? Math.min(500, Math.floor(parsedMax))
+        : DEFAULT_COMMENTS_SETTINGS.maxPerUserPerAssignmentPerDay;
+
+    return {
+        enabled: src.enabled !== false && src.enabled !== 'false' && src.enabled !== 0 && src.enabled !== '0',
+        slowModeSeconds,
+        maxPerUserPerAssignmentPerDay,
+        holdForReview: Boolean(src.holdForReview),
+        hideExistingWhenOff: Boolean(src.hideExistingWhenOff)
+    };
+}
+
+function normalizeCatalogSettings(raw) {
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const commentsSrc = (src.comments && typeof src.comments === 'object') ? src.comments : src;
+    return {
+        comments: normalizeCommentsSettings(commentsSrc)
+    };
+}
+
 const BASELINE_BRANCHES = [
     { code: 'CE', name: 'CE', order: 1, active: true },
     { code: 'CSE', name: 'CSE', order: 2, active: true },
@@ -424,7 +460,8 @@ function migrateLegacyAppDataToCatalogV2(legacyData = {}, options = {}) {
         subjects: Array.from(subjectMap.values()).sort((a, b) => a.order - b.order),
         assignments,
         docs: allDocs,
-        deleted_keys_global: Array.from(deletedKeysGlobal)
+        deleted_keys_global: Array.from(deletedKeysGlobal),
+        settings: normalizeCatalogSettings(raw.settings)
     };
 }
 
@@ -514,7 +551,8 @@ function normalizeCatalogV2(input) {
             subjects,
             assignments: cleanAssignments,
             docs,
-            deleted_keys_global: Array.isArray(input.deleted_keys_global) ? input.deleted_keys_global : []
+            deleted_keys_global: Array.isArray(input.deleted_keys_global) ? input.deleted_keys_global : [],
+            settings: normalizeCatalogSettings(input.settings)
         };
     }
     return migrateLegacyAppDataToCatalogV2(input);
@@ -561,5 +599,8 @@ module.exports = {
     normalizeSubject,
     normalizeCatalogV2,
     migrateLegacyAppDataToCatalogV2,
-    extractCatalogCounts
+    extractCatalogCounts,
+    DEFAULT_COMMENTS_SETTINGS,
+    normalizeCommentsSettings,
+    normalizeCatalogSettings
 };

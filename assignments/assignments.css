@@ -2666,6 +2666,121 @@ body {
     background: #1d4ed8;
 }
 
+.action-btn.is-comments-off {
+    opacity: 0.62;
+    cursor: not-allowed;
+}
+
+.comment-pending-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 9999px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    background: rgba(245, 158, 11, 0.18);
+    color: #b45309;
+}
+
+[data-theme="dark"] .comment-pending-pill {
+    background: rgba(245, 158, 11, 0.25);
+    color: #fbbf24;
+}
+
+.comment-drawer-notice {
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    font-weight: 600;
+    background: rgba(0, 113, 227, 0.1);
+    color: #0369a1;
+    border: 1px solid rgba(0, 113, 227, 0.25);
+}
+
+.comment-drawer-notice.is-disabled {
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    border-color: rgba(245, 158, 11, 0.35);
+}
+
+[data-theme="dark"] .comment-drawer-notice {
+    background: rgba(10, 132, 255, 0.16);
+    color: #93c5fd;
+    border-color: rgba(10, 132, 255, 0.32);
+}
+
+[data-theme="dark"] .comment-drawer-notice.is-disabled {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fcd34d;
+    border-color: rgba(245, 158, 11, 0.36);
+}
+
+.comment-item.is-pending {
+    border: 1px dashed rgba(245, 158, 11, 0.55);
+    border-radius: 10px;
+    padding: 10px;
+    background: rgba(245, 158, 11, 0.06);
+}
+
+.comment-status-badge.pending {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 2px 7px;
+    border-radius: 9999px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    background: rgba(245, 158, 11, 0.18);
+    color: #b45309;
+}
+
+[data-theme="dark"] .comment-status-badge.pending {
+    color: #fbbf24;
+}
+
+.comment-mod-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.comment-mod-btn {
+    padding: 4px 10px;
+    border-radius: 9999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    border: 1px solid var(--border-color);
+    background: var(--element-bg);
+    color: var(--element-text);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.comment-mod-btn.approve {
+    background: rgba(22, 163, 74, 0.14);
+    border-color: rgba(22, 163, 74, 0.35);
+    color: #15803d;
+}
+
+[data-theme="dark"] .comment-mod-btn.approve {
+    color: #4ade80;
+}
+
+.comment-mod-btn.delete {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.32);
+    color: #dc2626;
+}
+
+[data-theme="dark"] .comment-mod-btn.delete {
+    color: #f87171;
+}
+
 @media (max-width: 900px) {
     .form-grid-3,
     .form-grid-2 {

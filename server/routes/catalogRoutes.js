@@ -259,6 +259,56 @@ router.post('/files', protect, requireAdmin, async (req, res, next) => {
     } catch (err) { next(err); }
 });
 
+/**
+ * @desc    Read global catalog & comments moderation settings
+ * @route   GET /api/catalog/settings
+ * @access  Public
+ */
+router.get('/settings', async (req, res, next) => {
+    try {
+        const result = await catalogStore.getSettings();
+        setNoStoreHeaders(res, result.catalog_version);
+        return res.status(200).json({
+            success: true,
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at,
+            updated_by: result.updated_by,
+            settings: result.settings
+        });
+    } catch (err) {
+        next(err);
+    }
+});
+
+async function handleSaveSettings(req, res, next) {
+    try {
+        const result = await catalogStore.saveSettings(req.body || {}, metaOpts(req));
+        if (result && result.validationError) {
+            return res.status(400).json({ success: false, message: result.validationError });
+        }
+        if (result && result.conflict) {
+            return handleMutationResult(res, result);
+        }
+        if (result && result.error) {
+            return handleMutationResult(res, result);
+        }
+        setNoStoreHeaders(res, result.catalog_version);
+        return res.status(200).json({
+            success: true,
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at,
+            updated_by: result.updated_by,
+            settings: result.settings,
+            catalog: result.catalog
+        });
+    } catch (err) {
+        next(err);
+    }
+}
+
+router.put('/settings', protect, requireAdmin, handleSaveSettings);
+router.post('/settings', protect, requireAdmin, handleSaveSettings);
+
 // --- Publish Full Catalog (Admin only) ---
 router.post('/publish', protect, requireAdmin, async (req, res, next) => {
     try {

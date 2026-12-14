@@ -4,6 +4,27 @@
 (function () {
     const CATALOG_CACHE_KEY = 'enh_catalog_v2_cache';
 
+    function normalizeCommentsSettingsClient(raw) {
+        const src = (raw && typeof raw === 'object') ? raw : {};
+        const slow = Number(src.slowModeSeconds);
+        const maxDay = Number(src.maxPerUserPerAssignmentPerDay);
+        return {
+            enabled: src.enabled !== false && src.enabled !== 'false' && src.enabled !== 0 && src.enabled !== '0',
+            slowModeSeconds: Number.isFinite(slow) && slow >= 0 ? Math.min(86400, Math.floor(slow)) : 0,
+            maxPerUserPerAssignmentPerDay: Number.isFinite(maxDay) && maxDay >= 0 ? Math.min(500, Math.floor(maxDay)) : 5,
+            holdForReview: Boolean(src.holdForReview),
+            hideExistingWhenOff: Boolean(src.hideExistingWhenOff)
+        };
+    }
+
+    function normalizeCatalogSettingsClient(raw) {
+        const src = (raw && typeof raw === 'object') ? raw : {};
+        const cSrc = (src.comments && typeof src.comments === 'object') ? src.comments : src;
+        return {
+            comments: normalizeCommentsSettingsClient(cSrc)
+        };
+    }
+
     let catalogState = {
         schema_version: 2,
         catalog_version: 0,
@@ -14,7 +35,8 @@
         subjects: [],
         assignments: [],
         docs: {},
-        deleted_keys_global: []
+        deleted_keys_global: [],
+        settings: normalizeCatalogSettingsClient({})
     };
 
     const subjectsData = {};
@@ -154,7 +176,8 @@
             subjects,
             assignments,
             docs,
-            deleted_keys_global: Array.isArray(rawCat.deleted_keys_global) ? rawCat.deleted_keys_global : []
+            deleted_keys_global: Array.isArray(rawCat.deleted_keys_global) ? rawCat.deleted_keys_global : [],
+            settings: normalizeCatalogSettingsClient(rawCat.settings)
         };
     }
 
@@ -188,6 +211,10 @@
 
     function getCatalogState() {
         return catalogState;
+    }
+
+    function getCatalogSettings() {
+        return normalizeCatalogSettingsClient(catalogState && catalogState.settings);
     }
 
     function getAvailableBranches() {
@@ -788,6 +815,7 @@
     window.canonicalBranchCode = canonicalBranchCodeClient;
 
     window.getCatalogState = getCatalogState;
+    window.getCatalogSettings = getCatalogSettings;
     window.setCatalogState = setCatalogState;
     window.loadCatalogCache = loadCatalogCache;
     window.catalogDraft = catalogDraft;

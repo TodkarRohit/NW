@@ -136,6 +136,9 @@
         <div class="subjects-header">
             <h2 class="subjects-heading">Available Subjects</h2>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="openAdminSettingsBtn" class="btn add-subject-btn" style="display: none; background: var(--element-bg, rgba(148,163,184,0.12)); color: var(--text-dark); border: 1px solid var(--border-color);" title="Comments &amp; Moderation Settings">
+                    <i class="fa-solid fa-gear"></i> Settings
+                </button>
                 <button type="button" id="manageSemestersBtn" class="btn add-subject-btn" style="display: none; background: rgba(14,165,233,0.12); color: #0ea5e9; border: 1px solid rgba(14,165,233,0.35);">
                     <i class="fa-solid fa-layer-group"></i> Semesters
                 </button>
@@ -345,6 +348,72 @@
         </div>
     </div>
 
+    <!-- Admin Settings Modal (Comments Spam Protection & Moderation) -->
+    <div class="admin-upload-backdrop" id="adminSettingsModalBackdrop" style="display: none;">
+        <div class="admin-upload-card modal-card-md">
+            <div class="upload-modal-header">
+                <h3><i class="fa-solid fa-gear"></i> Admin Settings — Comments &amp; Moderation</h3>
+                <button type="button" class="close-modal-btn" id="closeAdminSettingsModalBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form id="adminSettingsForm" style="display:flex; flex-direction:column; gap:14px; padding:1rem 1.25rem 1.25rem;">
+                <p style="margin:0; font-size:0.84rem; color:var(--text-muted);">
+                    Server-enforced spam protection for assignment comments. Changes apply immediately across all devices without redeploying.
+                </p>
+
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border-color); border-radius:10px; cursor:pointer;">
+                    <span>
+                        <strong style="display:block; font-size:0.9rem;">Comments Enabled Globally</strong>
+                        <span style="font-size:0.78rem; color:var(--text-muted);">Turn OFF to disable posting new student comments site-wide.</span>
+                    </span>
+                    <input type="checkbox" id="settingCommentsEnabled" checked style="width:18px; height:18px; accent-color:var(--primary-color);">
+                </label>
+
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border-color); border-radius:10px; cursor:pointer;">
+                    <span>
+                        <strong style="display:block; font-size:0.9rem;">Hide Existing Comments When OFF</strong>
+                        <span style="font-size:0.78rem; color:var(--text-muted);">Unchecked keeps existing comments readable when Comments are OFF.</span>
+                    </span>
+                    <input type="checkbox" id="settingHideExistingWhenOff" style="width:18px; height:18px; accent-color:var(--primary-color);">
+                </label>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                    <div class="form-group" style="display:flex; flex-direction:column; gap:6px;">
+                        <label for="settingSlowModeSelect" style="font-size:0.84rem; font-weight:600;">Slow Mode Cooldown</label>
+                        <select id="settingSlowModeSelect" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border-color); background:var(--card-bg); color:var(--text-dark);">
+                            <option value="0">Off (0s)</option>
+                            <option value="10">10 seconds</option>
+                            <option value="30">30 seconds</option>
+                            <option value="60">60 seconds (1 min)</option>
+                            <option value="300">300 seconds (5 min)</option>
+                            <option value="custom">Custom seconds...</option>
+                        </select>
+                        <input type="number" id="settingSlowModeCustom" min="0" max="86400" placeholder="Seconds" style="display:none; padding:8px 10px; border-radius:8px; border:1px solid var(--border-color); background:var(--card-bg); color:var(--text-dark);">
+                    </div>
+
+                    <div class="form-group" style="display:flex; flex-direction:column; gap:6px;">
+                        <label for="settingMaxCommentsPerDay" style="font-size:0.84rem; font-weight:600;">Max Comments / Assignment / Day</label>
+                        <input type="number" id="settingMaxCommentsPerDay" min="0" max="500" value="5" placeholder="0 = unlimited" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border-color); background:var(--card-bg); color:var(--text-dark);">
+                    </div>
+                </div>
+
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border-color); border-radius:10px; cursor:pointer;">
+                    <span>
+                        <strong style="display:block; font-size:0.9rem;">Hold New Comments for Review</strong>
+                        <span style="font-size:0.78rem; color:var(--text-muted);">When ON, new comments stay pending until an admin approves them.</span>
+                    </span>
+                    <input type="checkbox" id="settingHoldForReview" style="width:18px; height:18px; accent-color:var(--primary-color);">
+                </label>
+
+                <div class="modal-actions" style="display:flex; justify-content:flex-end; gap:10px; margin-top:4px;">
+                    <button type="button" id="cancelAdminSettingsBtn" class="cancel-btn btn-modal-cancel">Cancel</button>
+                    <button type="submit" id="saveAdminSettingsBtn" class="btn btn-primary-row" style="padding:9px 18px; border-radius:9999px; border:none; cursor:pointer; font-weight:600;">
+                        <i class="fa-solid fa-floppy-disk"></i> Save Settings
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Toast Notification -->
     <div class="toast-notification" id="toast">
         <i class="fa-solid fa-circle-check"></i>
@@ -370,10 +439,10 @@
         integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5"
         crossorigin="anonymous"></script>
     <script defer src="../assets/config.js?v=4.1"></script>
-    <script defer src="../assets/data.js?v=4.6"></script>
+    <script defer src="../assets/data.js?v=4.7"></script>
     <script defer src="../assets/auth.js?v=4.6"></script>
     <script defer src="../assets/loading-content.js?v=4.1"></script>
-    <script defer src="script.js?v=4.9"></script>
+    <script defer src="script.js?v=4.10"></script>
     <script defer src="../assets/auth-modal.js?v=4.1"></script>
     <script defer src="../assets/ai-launcher.js?v=4.7"></script>
 </body>

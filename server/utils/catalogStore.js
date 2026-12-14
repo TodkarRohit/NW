@@ -9,7 +9,9 @@ const {
     normalizeFileObj,
     normalizeSubject,
     normalizeCatalogV2,
-    migrateLegacyAppDataToCatalogV2
+    migrateLegacyAppDataToCatalogV2,
+    normalizeCommentsSettings,
+    normalizeCatalogSettings
 } = require('./catalogSchema');
 
 const BUCKET = 'academic-files';
@@ -26,6 +28,21 @@ let cache = {
 };
 
 let writeQueue = Promise.resolve();
+const metricLocks = new Map();
+const metricOverlay = new Map();
+const commentSlowModeMap = new Map();
+const commentDailyCountMap = new Map();
+const commentBurstDedupeMap = new Map();
+
+function runWithMetricLock(assId, taskFn) {
+    const prev = metricLocks.get(assId) || Promise.resolve();
+    const next = prev.then(taskFn, taskFn);
+    const cleaned = next.finally(() => {
+        if (metricLocks.get(assId) === cleaned) metricLocks.delete(assId);
+    });
+    metricLocks.set(assId, cleaned);
+    return next;
+}
 
 function parsePositiveInt(val) {
     const num = Number(val);
@@ -87,13 +104,14 @@ async function readMetaTable() {
 async function readDbAssignmentMetricsMap() {
     const metricMap = new Map();
     try {
-        const { data } = await supabaseAdmin.from('assignments').select('id, views, downloads');
+        const { data } = await supabaseAdmin.from('assignments').select('id, views, downloads, comments');
         if (Array.isArray(data)) {
             data.forEach((row) => {
                 if (!row || !row.id) return;
                 metricMap.set(String(row.id), {
                     views: Math.max(0, Number(row.views) || 0),
-                    downloads: Math.max(0, Number(row.downloads) || 0)
+                    downloads: Math.max(0, Number(row.downloads) || 0),
+                    comments: Array.isArray(row.comments) ? row.comments : []
                 });
             });
         }
@@ -108,13 +126,14 @@ async function getExistingDbAssignmentMetric(assId, dbMetricsMap) {
     try {
         const res = await supabaseAdmin
             .from('assignments')
-            .select('id, views, downloads')
+            .select('id, views, downloads, comments')
             .eq('id', assId)
             .maybeSingle();
         if (res && res.data && res.data.id) {
             return {
                 views: Math.max(0, Number(res.data.views) || 0),
-                downloads: Math.max(0, Number(res.data.downloads) || 0)
+                downloads: Math.max(0, Number(res.data.downloads) || 0),
+                comments: Array.isArray(res.data.comments) ? res.data.comments : []
             };
         }
     } catch {
@@ -126,12 +145,13 @@ async function getExistingDbAssignmentMetric(assId, dbMetricsMap) {
 async function mergeMonotonicAssignmentMetrics(assignmentsList, extraCatalogAssignments = []) {
     if (!Array.isArray(assignmentsList) || assignmentsList.length === 0) return;
     const dbMetricsMap = await readDbAssignmentMetricsMap();
-    const catMetricsMap = new Map();
+    const catMap = new Map();
     (Array.isArray(extraCatalogAssignments) ? extraCatalogAssignments : []).forEach((item) => {
         if (!item || !item.id) return;
-        catMetricsMap.set(String(item.id), {
+        catMap.set(String(item.id), {
             views: Math.max(0, Number(item.views) || 0),
-            downloads: Math.max(0, Number(item.downloads) || 0)
+            downloads: Math.max(0, Number(item.downloads) || 0),
+            comments: Array.isArray(item.comments) ? item.comments : []
         });
     });
 
@@ -139,9 +159,20 @@ async function mergeMonotonicAssignmentMetrics(assignmentsList, extraCatalogAssi
         if (!a || !a.id) continue;
         const id = String(a.id);
         const dbMetric = await getExistingDbAssignmentMetric(id, dbMetricsMap);
-        const catMetric = catMetricsMap.get(id);
-        a.views = Math.max(0, Number(a.views) || 0, dbMetric ? dbMetric.views : 0, catMetric ? catMetric.views : 0);
-        a.downloads = Math.max(0, Number(a.downloads) || 0, dbMetric ? dbMetric.downloads : 0, catMetric ? catMetric.downloads : 0);
+        const catMetric = catMap.get(id);
+        const overlayMetric = metricOverlay.get(id);
+        a.views = Math.max(0, Number(a.views) || 0, dbMetric ? dbMetric.views : 0, catMetric ? catMetric.views : 0, overlayMetric ? overlayMetric.views : 0);
+        a.downloads = Math.max(0, Number(a.downloads) || 0, dbMetric ? dbMetric.downloads : 0, catMetric ? catMetric.downloads : 0, overlayMetric ? overlayMetric.downloads : 0);
+
+        // Preserve server comments (merge by id, server wins on matching id)
+        const serverComments = mergeCommentArrays(
+            catMetric ? catMetric.comments : [],
+            dbMetric ? dbMetric.comments : []
+        );
+        const mergedComments = new Map();
+        normalizeCommentList(a.comments).forEach((c) => mergedComments.set(c.id, c));
+        serverComments.forEach((c) => mergedComments.set(c.id, c));
+        a.comments = Array.from(mergedComments.values());
     }
 }
 
@@ -229,10 +260,16 @@ async function syncPostgresTables(catalogV2) {
                 const assId = String(a.id);
                 validIds.add(assId);
                 const existingRowMetric = await getExistingDbAssignmentMetric(assId, existingMetricMap);
-                const nextViews = Math.max(0, Number(a.views) || 0, existingRowMetric ? existingRowMetric.views : 0);
-                const nextDownloads = Math.max(0, Number(a.downloads) || 0, existingRowMetric ? existingRowMetric.downloads : 0);
+                const overlayMetric = metricOverlay.get(assId);
+                const nextViews = Math.max(0, Number(a.views) || 0, existingRowMetric ? existingRowMetric.views : 0, overlayMetric ? overlayMetric.views : 0);
+                const nextDownloads = Math.max(0, Number(a.downloads) || 0, existingRowMetric ? existingRowMetric.downloads : 0, overlayMetric ? overlayMetric.downloads : 0);
                 a.views = nextViews;
                 a.downloads = nextDownloads;
+                const serverComments = existingRowMetric && Array.isArray(existingRowMetric.comments) ? existingRowMetric.comments : [];
+                const mergedComments = new Map();
+                normalizeCommentList(a.comments).forEach((c) => mergedComments.set(c.id, c));
+                normalizeCommentList(serverComments).forEach((c) => mergedComments.set(c.id, c));
+                a.comments = Array.from(mergedComments.values());
                 const row = {
                     id: assId,
                     subject_key: String(a.subject_key || a.subjectKey || ''),
@@ -250,7 +287,7 @@ async function syncPostgresTables(catalogV2) {
                     views: nextViews,
                     downloads: nextDownloads,
                     is_custom: a.is_custom !== undefined ? Boolean(a.is_custom) : (a.isCustom !== undefined ? Boolean(a.isCustom) : true),
-                    comments: Array.isArray(a.comments) ? a.comments : []
+                    comments: a.comments
                 };
                 if (row.subject_key && row.chapter_id && row.question_file && row.question_data_url) {
                     await supabaseAdmin.from('assignments').upsert(row);
@@ -452,7 +489,7 @@ async function hydrateFromBackend(force = false) {
     return cache;
 }
 
-async function persistCatalog(nextCatalog, expectedVersion, forceOverwrite, updatedBy) {
+async function persistCatalog(nextCatalog, expectedVersion, forceOverwrite, updatedBy, opts = {}) {
     const current = await hydrateFromBackend(false);
     const currentVersion = current.version || 0;
     const parsedExpected = parsePositiveInt(expectedVersion);
@@ -471,12 +508,18 @@ async function persistCatalog(nextCatalog, expectedVersion, forceOverwrite, upda
     const updatedAt = new Date().toISOString();
     const actor = String(updatedBy || 'admin');
 
+    const preserveSettings = opts.preserveSettings !== false;
+    const resolvedSettings = (preserveSettings && current && current.version > 0 && current.catalog && current.catalog.settings)
+        ? current.catalog.settings
+        : nextCatalog.settings;
+
     const normalized = normalizeCatalogV2({
         ...nextCatalog,
         schema_version: 2,
         catalog_version: nextVersion,
         updated_at: updatedAt,
-        updated_by: actor
+        updated_by: actor,
+        settings: resolvedSettings
     });
 
     await mergeMonotonicAssignmentMetrics(
@@ -551,7 +594,7 @@ async function saveCatalogState({ data, expectedVersion, forceOverwrite = false,
     });
 }
 
-async function mutateCatalog(mutatorFn, { expectedVersion, forceOverwrite = false, updatedBy = 'admin' } = {}) {
+async function mutateCatalog(mutatorFn, { expectedVersion, forceOverwrite = false, updatedBy = 'admin', preserveSettings = true } = {}) {
     return enqueueWrite(async () => {
         const current = await hydrateFromBackend(false);
         const cloned = JSON.parse(JSON.stringify(current.catalog || normalizeCatalogV2({})));
@@ -559,7 +602,7 @@ async function mutateCatalog(mutatorFn, { expectedVersion, forceOverwrite = fals
         if (errorOrResult && errorOrResult.validationError) {
             return { validationError: errorOrResult.validationError };
         }
-        return persistCatalog(cloned, expectedVersion, forceOverwrite, updatedBy);
+        return persistCatalog(cloned, expectedVersion, forceOverwrite, updatedBy, { preserveSettings });
     });
 }
 
@@ -920,8 +963,6 @@ async function deleteAssignmentFromCatalog(assId, opts = {}) {
 }
 
 async function getAssignmentMetrics(subjectKeys = []) {
-    const current = await hydrateFromBackend(false);
-    const catalog = current && current.catalog ? current.catalog : null;
     const keySet = new Set(
         (Array.isArray(subjectKeys) ? subjectKeys : [])
             .map(k => String(k || '').trim().toLowerCase())
@@ -929,29 +970,32 @@ async function getAssignmentMetrics(subjectKeys = []) {
     );
 
     const metrics = {};
+    const catalog = cache.hydrated && cache.catalog ? cache.catalog : (await hydrateFromBackend(false)).catalog;
     const assignments = catalog && Array.isArray(catalog.assignments) ? catalog.assignments : [];
     assignments.forEach((a) => {
         if (!a || !a.id) return;
         const sk = String(a.subject_key || a.subjectKey || '').trim().toLowerCase();
         if (keySet.size > 0 && !keySet.has(sk)) return;
+        const ov = metricOverlay.get(String(a.id));
         metrics[String(a.id)] = {
-            views: Math.max(0, Number(a.views) || 0),
-            downloads: Math.max(0, Number(a.downloads) || 0)
+            views: Math.max(0, Number(a.views) || 0, ov ? ov.views : 0),
+            downloads: Math.max(0, Number(a.downloads) || 0, ov ? ov.downloads : 0)
         };
     });
 
     try {
-        let query = supabaseAdmin.from('assignments').select('id, subject_key, views, downloads');
-        const { data } = await query;
+        const { data } = await supabaseAdmin.from('assignments').select('id, subject_key, views, downloads');
         if (Array.isArray(data)) {
             data.forEach((row) => {
                 if (!row || !row.id) return;
                 const sk = String(row.subject_key || '').trim().toLowerCase();
                 if (keySet.size > 0 && !keySet.has(sk)) return;
-                const existing = metrics[String(row.id)] || { views: 0, downloads: 0 };
-                metrics[String(row.id)] = {
-                    views: Math.max(existing.views, Number(row.views) || 0),
-                    downloads: Math.max(existing.downloads, Number(row.downloads) || 0)
+                const id = String(row.id);
+                const existing = metrics[id] || { views: 0, downloads: 0 };
+                const ov = metricOverlay.get(id);
+                metrics[id] = {
+                    views: Math.max(existing.views, Number(row.views) || 0, ov ? ov.views : 0),
+                    downloads: Math.max(existing.downloads, Number(row.downloads) || 0, ov ? ov.downloads : 0)
                 };
             });
         }
@@ -962,6 +1006,9 @@ async function getAssignmentMetrics(subjectKeys = []) {
     return metrics;
 }
 
+/**
+ * DB-only atomic counter increment (zero full catalog.json Storage rewrites per view/download).
+ */
 async function incrementAssignmentMetric({ id, metric } = {}) {
     const assId = String(id || '').trim();
     const metricType = String(metric || '').trim().toLowerCase();
@@ -974,31 +1021,7 @@ async function incrementAssignmentMetric({ id, metric } = {}) {
 
     const column = metricType === 'download' ? 'downloads' : 'views';
 
-    return enqueueWrite(async () => {
-        const current = await hydrateFromBackend(false);
-        const cat = current.catalog ? JSON.parse(JSON.stringify(current.catalog)) : null;
-
-        let foundInCatalog = false;
-        let nextViews = 0;
-        let nextDownloads = 0;
-
-        if (cat && Array.isArray(cat.assignments)) {
-            const idx = cat.assignments.findIndex(a => a && String(a.id) === assId);
-            if (idx >= 0) {
-                foundInCatalog = true;
-                const item = cat.assignments[idx];
-                const curViews = Math.max(0, Number(item.views) || 0);
-                const curDownloads = Math.max(0, Number(item.downloads) || 0);
-                nextViews = column === 'views' ? curViews + 1 : curViews;
-                nextDownloads = column === 'downloads' ? curDownloads + 1 : curDownloads;
-                cat.assignments[idx] = {
-                    ...item,
-                    views: nextViews,
-                    downloads: nextDownloads
-                };
-            }
-        }
-
+    return runWithMetricLock(assId, async () => {
         let dbRow = null;
         try {
             const { data } = await supabaseAdmin
@@ -1008,45 +1031,111 @@ async function incrementAssignmentMetric({ id, metric } = {}) {
                 .maybeSingle();
             if (data && data.id) dbRow = data;
         } catch {
-            // Ignore optional DB failure when storage catalog holds assignment
+            // Optional DB read fallback
         }
 
-        if (!foundInCatalog && !dbRow) {
+        if (!cache.hydrated && !dbRow) {
+            await hydrateFromBackend(false);
+        }
+
+        const catAssignments = cache.catalog && Array.isArray(cache.catalog.assignments) ? cache.catalog.assignments : [];
+        const catIdx = catAssignments.findIndex(a => a && String(a.id) === assId);
+        const catItem = catIdx >= 0 ? catAssignments[catIdx] : null;
+
+        if (!dbRow && !catItem) {
             return { notFound: true };
         }
 
+        const prevOverlay = metricOverlay.get(assId);
+        const curViews = Math.max(
+            0,
+            dbRow ? (Number(dbRow.views) || 0) : 0,
+            catItem ? (Number(catItem.views) || 0) : 0,
+            prevOverlay ? prevOverlay.views : 0
+        );
+        const curDownloads = Math.max(
+            0,
+            dbRow ? (Number(dbRow.downloads) || 0) : 0,
+            catItem ? (Number(catItem.downloads) || 0) : 0,
+            prevOverlay ? prevOverlay.downloads : 0
+        );
+
+        const nextViews = column === 'views' ? curViews + 1 : curViews;
+        const nextDownloads = column === 'downloads' ? curDownloads + 1 : curDownloads;
+
         if (dbRow) {
-            const dbViews = Math.max(0, Number(dbRow.views) || 0);
-            const dbDownloads = Math.max(0, Number(dbRow.downloads) || 0);
-            nextViews = column === 'views' ? Math.max(nextViews, dbViews + 1) : Math.max(nextViews, dbViews);
-            nextDownloads = column === 'downloads' ? Math.max(nextDownloads, dbDownloads + 1) : Math.max(nextDownloads, dbDownloads);
-            if (foundInCatalog && cat && Array.isArray(cat.assignments)) {
-                const idx = cat.assignments.findIndex(a => a && String(a.id) === assId);
-                if (idx >= 0) {
+            const { error: updateErr } = await supabaseAdmin
+                .from('assignments')
+                .update({ [column]: column === 'views' ? nextViews : nextDownloads })
+                .eq('id', assId);
+            if (updateErr) {
+                return { error: updateErr };
+            }
+        } else if (catItem) {
+            // Assignment has no DB row yet: try creating a DB row first, else persist metric to Storage catalog so it survives restarts
+            let seededDbRow = false;
+            const row = {
+                id: assId,
+                subject_key: String(catItem.subject_key || catItem.subjectKey || ''),
+                chapter_id: String(catItem.chapter_id || catItem.chapterId || ''),
+                unit: catItem.unit || null,
+                chapter_title: catItem.chapter_title || catItem.chapterTitle || null,
+                num: Number.isFinite(Number(catItem.num)) ? Number(catItem.num) : null,
+                title: String(catItem.title || assId),
+                question_file: String(catItem.question_file || catItem.questionFile || ''),
+                answer_file: String(catItem.answer_file || catItem.answerFile || ''),
+                question_data_url: String(catItem.question_data_url || catItem.questionDataUrl || ''),
+                answer_data_url: String(catItem.answer_data_url || catItem.answerDataUrl || ''),
+                views: nextViews,
+                downloads: nextDownloads,
+                is_custom: catItem.is_custom !== undefined ? Boolean(catItem.is_custom) : (catItem.isCustom !== undefined ? Boolean(catItem.isCustom) : true),
+                comments: normalizeCommentList(catItem.comments)
+            };
+            if (row.subject_key && row.chapter_id && row.question_file && row.question_data_url) {
+                try {
+                    const upsertRes = await supabaseAdmin.from('assignments').upsert(row);
+                    if (!upsertRes || !upsertRes.error) {
+                        seededDbRow = true;
+                    }
+                } catch {
+                    seededDbRow = false;
+                }
+            }
+
+            if (!seededDbRow) {
+                const storageResult = await enqueueWrite(async () => {
+                    const fresh = await hydrateFromBackend(false);
+                    const cat = fresh.catalog ? JSON.parse(JSON.stringify(fresh.catalog)) : null;
+                    if (!cat || !Array.isArray(cat.assignments)) return { error: { message: 'Catalog unavailable' } };
+                    const idx = cat.assignments.findIndex(a => a && String(a.id) === assId);
+                    if (idx < 0) return { notFound: true };
                     cat.assignments[idx] = {
                         ...cat.assignments[idx],
                         views: nextViews,
                         downloads: nextDownloads
                     };
+                    const nextCatalog = normalizeCatalogV2(cat);
+                    const upRes = await uploadJsonToStorage(CATALOG_PATH, nextCatalog);
+                    if (upRes && upRes.error) return { error: upRes.error };
+                    cache = {
+                        ...cache,
+                        catalog: nextCatalog,
+                        hydrated: true
+                    };
+                    return { ok: true };
+                });
+                if (storageResult && storageResult.error) {
+                    return { error: storageResult.error };
                 }
-            }
-            try {
-                await supabaseAdmin
-                    .from('assignments')
-                    .update({ views: nextViews, downloads: nextDownloads })
-                    .eq('id', assId);
-            } catch {
-                // Keep non-fatal if table update unavailable
             }
         }
 
-        if (foundInCatalog && cat) {
-            const nextCatalog = normalizeCatalogV2(cat);
-            await uploadJsonToStorage(CATALOG_PATH, nextCatalog);
-            cache = {
-                ...cache,
-                catalog: nextCatalog,
-                hydrated: true
+        metricOverlay.set(assId, { views: nextViews, downloads: nextDownloads });
+        if (catItem && cache.catalog && Array.isArray(cache.catalog.assignments)) {
+            cache.catalog.assignments[catIdx] = {
+                ...catItem,
+                views: nextViews,
+                downloads: nextDownloads
             };
         }
 
@@ -1054,6 +1143,471 @@ async function incrementAssignmentMetric({ id, metric } = {}) {
             id: assId,
             views: nextViews,
             downloads: nextDownloads
+        };
+    });
+}
+
+function normalizeCommentList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const seenIds = new Set();
+    const out = [];
+    rawList.forEach((raw, idx) => {
+        if (!raw || typeof raw !== 'object') return;
+        const text = String(raw.text || '').trim();
+        if (!text) return;
+        const id = String(raw.id || `cmt_legacy_${idx}_${String(raw.createdAt || raw.date || '').slice(0, 20)}`).trim();
+        if (seenIds.has(id)) return;
+        seenIds.add(id);
+        const status = raw.status === 'pending' ? 'pending' : 'approved';
+        out.push({
+            id,
+            name: String(raw.name || 'Anonymous Student').trim().slice(0, 60) || 'Anonymous Student',
+            text: text.slice(0, 500),
+            date: String(raw.date || 'Just now'),
+            createdAt: raw.createdAt || null,
+            status
+        });
+    });
+    return out;
+}
+
+function mergeCommentArrays(listA, listB) {
+    const combined = new Map();
+    [...normalizeCommentList(listA), ...normalizeCommentList(listB)].forEach((c) => {
+        const sig = c.id || `${c.name}|${c.text}|${c.createdAt || c.date}`;
+        const prev = combined.get(sig);
+        if (!prev) {
+            combined.set(sig, c);
+        } else {
+            combined.set(sig, {
+                ...prev,
+                ...c,
+                status: (prev.status === 'approved' || c.status === 'approved') ? 'approved' : 'pending'
+            });
+        }
+    });
+    return Array.from(combined.values());
+}
+
+async function getSettings() {
+    const state = await hydrateFromBackend(false);
+    const normalized = normalizeCatalogSettings(state.catalog && state.catalog.settings);
+    return {
+        catalog_version: state.version || 0,
+        updated_at: state.updatedAt || new Date().toISOString(),
+        updated_by: state.updatedBy || 'system',
+        settings: normalized
+    };
+}
+
+async function saveSettings(rawPayload, opts = {}) {
+    const incoming = (rawPayload && typeof rawPayload === 'object')
+        ? ((rawPayload.comments && typeof rawPayload.comments === 'object') ? rawPayload.comments : rawPayload)
+        : null;
+    if (!incoming) {
+        return { validationError: 'Valid settings object is required.' };
+    }
+    if (incoming.slowModeSeconds !== undefined) {
+        const s = Number(incoming.slowModeSeconds);
+        if (!Number.isFinite(s) || s < 0 || s > 86400) {
+            return { validationError: 'slowModeSeconds must be between 0 and 86400.' };
+        }
+    }
+    if (incoming.maxPerUserPerAssignmentPerDay !== undefined) {
+        const m = Number(incoming.maxPerUserPerAssignmentPerDay);
+        if (!Number.isFinite(m) || m < 0 || m > 500) {
+            return { validationError: 'maxPerUserPerAssignmentPerDay must be between 0 and 500.' };
+        }
+    }
+
+    const res = await mutateCatalog((cat) => {
+        const currentComments = normalizeCommentsSettings(cat.settings && cat.settings.comments);
+        cat.settings = normalizeCatalogSettings({
+            comments: {
+                ...currentComments,
+                ...incoming
+            }
+        });
+    }, { ...opts, preserveSettings: false });
+
+    if (res && (res.validationError || res.conflict || res.error)) {
+        return res;
+    }
+
+    return {
+        ...res,
+        settings: res.catalog ? res.catalog.settings : normalizeCatalogSettings({ comments: incoming })
+    };
+}
+
+function filterVisibleComments(list, commentsSettings, includePending) {
+    const all = normalizeCommentList(list);
+    if (includePending) return all;
+    if (commentsSettings && commentsSettings.enabled === false && commentsSettings.hideExistingWhenOff) {
+        return [];
+    }
+    return all.filter(c => c.status !== 'pending');
+}
+
+async function getAssignmentComments({ id, subjectKeys = [], includePending = false } = {}) {
+    const state = await hydrateFromBackend(false);
+    const catalog = state && state.catalog ? state.catalog : null;
+    const settings = normalizeCatalogSettings(catalog && catalog.settings);
+    const targetId = String(id || '').trim();
+    const keySet = new Set(
+        (Array.isArray(subjectKeys) ? subjectKeys : [])
+            .map(k => String(k || '').trim().toLowerCase())
+            .filter(Boolean)
+    );
+
+    const rawById = new Map();
+    const assignments = catalog && Array.isArray(catalog.assignments) ? catalog.assignments : [];
+    assignments.forEach((a) => {
+        if (!a || !a.id) return;
+        const aid = String(a.id);
+        if (targetId && aid !== targetId) return;
+        const sk = String(a.subject_key || a.subjectKey || '').trim().toLowerCase();
+        if (!targetId && keySet.size > 0 && !keySet.has(sk)) return;
+        rawById.set(aid, normalizeCommentList(a.comments));
+    });
+
+    try {
+        const { data } = await supabaseAdmin.from('assignments').select('id, subject_key, comments');
+        if (Array.isArray(data)) {
+            data.forEach((row) => {
+                if (!row || !row.id) return;
+                const aid = String(row.id);
+                if (targetId && aid !== targetId) return;
+                const sk = String(row.subject_key || '').trim().toLowerCase();
+                if (!targetId && keySet.size > 0 && !keySet.has(sk)) return;
+                rawById.set(aid, mergeCommentArrays(rawById.get(aid) || [], row.comments));
+            });
+        }
+    } catch {
+        // Optional assignments table read
+    }
+
+    const commentsByAssignment = {};
+    rawById.forEach((list, aid) => {
+        commentsByAssignment[aid] = filterVisibleComments(list, settings.comments, includePending);
+    });
+
+    return {
+        commentsByAssignment,
+        settings: settings.comments
+    };
+}
+
+async function persistAssignmentComments(assId, updatedComments, { hasDbRow = false, updatedBy = 'system' } = {}) {
+    const cleanList = normalizeCommentList(updatedComments);
+    if (hasDbRow) {
+        const dbRes = await supabaseAdmin
+            .from('assignments')
+            .update({ comments: cleanList })
+            .eq('id', assId);
+        if (dbRes && dbRes.error) {
+            return { error: dbRes.error };
+        }
+    }
+
+    const current = await hydrateFromBackend(false);
+    const nextVersion = (current.version || 0) + 1;
+    const updatedAt = new Date().toISOString();
+    const actor = String(updatedBy || 'system');
+
+    if (current.catalog) {
+        const cat = JSON.parse(JSON.stringify(current.catalog));
+        if (Array.isArray(cat.assignments)) {
+            const idx = cat.assignments.findIndex(a => a && String(a.id) === assId);
+            if (idx >= 0) {
+                cat.assignments[idx] = {
+                    ...cat.assignments[idx],
+                    comments: cleanList
+                };
+            }
+            await mergeMonotonicAssignmentMetrics(cat.assignments);
+        }
+        cat.catalog_version = nextVersion;
+        cat.updated_at = updatedAt;
+        cat.updated_by = actor;
+
+        const nextCatalog = normalizeCatalogV2(cat);
+        const catUploadRes = await uploadJsonToStorage(CATALOG_PATH, nextCatalog);
+        if (catUploadRes && catUploadRes.error) {
+            return { error: catUploadRes.error };
+        }
+        const metaUploadRes = await uploadJsonToStorage(META_PATH, {
+            catalog_version: nextVersion,
+            updated_at: updatedAt,
+            updated_by: actor
+        });
+        if (metaUploadRes && metaUploadRes.error) {
+            return { error: metaUploadRes.error };
+        }
+
+        try {
+            await supabaseAdmin.from('catalog_meta').upsert({
+                id: 'global',
+                catalog_version: nextVersion,
+                catalog_json: nextCatalog,
+                updated_at: updatedAt,
+                updated_by: actor
+            });
+        } catch {
+            // Optional catalog_meta table mirror
+        }
+
+        cache = {
+            version: nextVersion,
+            updatedAt,
+            updatedBy: actor,
+            catalog: nextCatalog,
+            hydrated: true
+        };
+    }
+
+    return {
+        comments: cleanList,
+        catalog_version: nextVersion,
+        updated_at: updatedAt,
+        updated_by: actor
+    };
+}
+
+function buildCommentRateKeys({ ip, sessionId, sessionKey } = {}) {
+    const keys = [];
+    const normIp = String(ip || '').trim();
+    const normSess = String(sessionId || '').trim();
+    if (normIp) keys.push(`ip:${normIp}`);
+    if (normSess) keys.push(`sess:${normSess}`);
+    if (keys.length === 0) {
+        keys.push(String(sessionKey || 'anon').trim() || 'anon');
+    }
+    return keys;
+}
+
+async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', sessionKey = 'anon', includePending = false, isAdmin = false } = {}) {
+    const assId = String(id || '').trim();
+    if (!assId || !/^[a-zA-Z0-9._-]{1,120}$/.test(assId)) {
+        return { validationError: 'Valid assignment ID is required.' };
+    }
+    const cleanText = String(text || '').replace(/\u0000/g, '').trim();
+    if (!cleanText || cleanText.length > 500) {
+        return { validationError: 'Comment text must be between 1 and 500 characters.' };
+    }
+    const rawName = String(name || '').replace(/\u0000/g, '').trim();
+    if (rawName.length > 60) {
+        return { validationError: 'Author name must be 60 characters or fewer.' };
+    }
+    const cleanName = rawName || 'Anonymous Student';
+
+    return enqueueWrite(async () => {
+        const current = await hydrateFromBackend(false);
+        const settings = normalizeCatalogSettings(current.catalog && current.catalog.settings);
+        const cfg = settings.comments;
+
+        if (!cfg.enabled && !isAdmin) {
+            return {
+                disabled: true,
+                statusCode: 403,
+                message: 'Comments are currently turned off by the admin.'
+            };
+        }
+
+        let dbRow = null;
+        try {
+            const { data } = await supabaseAdmin
+                .from('assignments')
+                .select('id, comments')
+                .eq('id', assId)
+                .maybeSingle();
+            if (data && data.id) dbRow = data;
+        } catch {
+            // Optional DB lookup fallback
+        }
+
+        const catAssignments = current.catalog && Array.isArray(current.catalog.assignments)
+            ? current.catalog.assignments
+            : [];
+        const catItem = catAssignments.find(a => a && String(a.id) === assId);
+        if (!dbRow && !catItem) {
+            return { notFound: true };
+        }
+
+        const rateKeys = buildCommentRateKeys({ ip, sessionId, sessionKey });
+        const now = Date.now();
+
+        // Identical duplicate burst guard (5s) across IP and sessionId (skipped for admins)
+        const normalizedText = cleanText.toLowerCase();
+        if (!isAdmin) {
+            for (const rk of rateKeys) {
+                const burstExp = commentBurstDedupeMap.get(`${rk}:${assId}:${normalizedText}`) || 0;
+                if (burstExp > now) {
+                    const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
+                    return {
+                        deduped: true,
+                        comments: filterVisibleComments(existingList, cfg, includePending),
+                        settings: cfg,
+                        catalog_version: current.version || 0,
+                        updated_at: current.updatedAt || null
+                    };
+                }
+            }
+
+            // Slow mode check across BOTH IP and sessionId
+            if (cfg.slowModeSeconds > 0) {
+                const windowMs = cfg.slowModeSeconds * 1000;
+                let maxRemainingSec = 0;
+                for (const rk of rateKeys) {
+                    const lastPosted = commentSlowModeMap.get(rk) || 0;
+                    const elapsedMs = now - lastPosted;
+                    if (lastPosted > 0 && elapsedMs < windowMs) {
+                        const rem = Math.max(1, Math.ceil((windowMs - elapsedMs) / 1000));
+                        if (rem > maxRemainingSec) maxRemainingSec = rem;
+                    }
+                }
+                if (maxRemainingSec > 0) {
+                    return {
+                        rateLimited: true,
+                        code: 'SLOW_MODE',
+                        statusCode: 429,
+                        retryAfterSeconds: maxRemainingSec,
+                        message: `Slow mode is active. Please wait ${maxRemainingSec}s before posting another comment.`
+                    };
+                }
+            }
+
+            // Daily limit per assignment per day across BOTH IP and sessionId
+            const dayKey = new Date(now).toISOString().slice(0, 10);
+            if (cfg.maxPerUserPerAssignmentPerDay > 0) {
+                for (const rk of rateKeys) {
+                    const curDaily = commentDailyCountMap.get(`${dayKey}:${rk}:${assId}`) || 0;
+                    if (curDaily >= cfg.maxPerUserPerAssignmentPerDay) {
+                        return {
+                            rateLimited: true,
+                            code: 'DAILY_LIMIT',
+                            statusCode: 429,
+                            message: `Daily limit reached (${cfg.maxPerUserPerAssignmentPerDay} comments per assignment per day).`
+                        };
+                    }
+                }
+            }
+        }
+
+        const dayKey = new Date(now).toISOString().slice(0, 10);
+        const nowDate = new Date(now);
+        const formattedDate = nowDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const newComment = {
+            id: `cmt_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+            name: cleanName,
+            text: cleanText,
+            date: formattedDate,
+            createdAt: nowDate.toISOString(),
+            status: (cfg.holdForReview && !isAdmin) ? 'pending' : 'approved'
+        };
+
+        const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
+        const nextList = [...existingList, newComment];
+
+        const persistRes = await persistAssignmentComments(assId, nextList, {
+            hasDbRow: Boolean(dbRow),
+            updatedBy: cleanName
+        });
+        if (persistRes && persistRes.error) {
+            return { error: persistRes.error };
+        }
+
+        if (!isAdmin) {
+            rateKeys.forEach((rk) => {
+                commentBurstDedupeMap.set(`${rk}:${assId}:${normalizedText}`, now + 5000);
+                commentSlowModeMap.set(rk, now);
+                const dk = `${dayKey}:${rk}:${assId}`;
+                commentDailyCountMap.set(dk, (commentDailyCountMap.get(dk) || 0) + 1);
+            });
+        }
+
+        return {
+            id: assId,
+            comment: newComment,
+            pending: newComment.status === 'pending',
+            comments: filterVisibleComments(persistRes.comments, cfg, includePending || isAdmin),
+            settings: cfg,
+            catalog_version: persistRes.catalog_version,
+            updated_at: persistRes.updated_at
+        };
+    });
+}
+
+async function moderateAssignmentComment({ id, commentId, action, updatedBy = 'admin' } = {}) {
+    const assId = String(id || '').trim();
+    const targetCmtId = String(commentId || '').trim();
+    const op = String(action || '').trim().toLowerCase();
+    if (!assId || !targetCmtId || (op !== 'approve' && op !== 'delete')) {
+        return { validationError: 'Valid assignment ID, commentId, and action ("approve" | "delete") are required.' };
+    }
+
+    return enqueueWrite(async () => {
+        const current = await hydrateFromBackend(false);
+        let dbRow = null;
+        try {
+            const { data } = await supabaseAdmin
+                .from('assignments')
+                .select('id, comments')
+                .eq('id', assId)
+                .maybeSingle();
+            if (data && data.id) dbRow = data;
+        } catch {
+            // Optional DB read
+        }
+
+        const catAssignments = current.catalog && Array.isArray(current.catalog.assignments)
+            ? current.catalog.assignments
+            : [];
+        const catItem = catAssignments.find(a => a && String(a.id) === assId);
+        if (!dbRow && !catItem) {
+            return { notFound: true };
+        }
+
+        const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
+        let found = false;
+        let nextList;
+        if (op === 'delete') {
+            nextList = existingList.filter((c) => {
+                if (c.id === targetCmtId) {
+                    found = true;
+                    return false;
+                }
+                return true;
+            });
+        } else {
+            nextList = existingList.map((c) => {
+                if (c.id === targetCmtId) {
+                    found = true;
+                    return { ...c, status: 'approved' };
+                }
+                return c;
+            });
+        }
+
+        if (!found) {
+            return { notFound: true };
+        }
+
+        const persistRes = await persistAssignmentComments(assId, nextList, {
+            hasDbRow: Boolean(dbRow),
+            updatedBy
+        });
+        if (persistRes && persistRes.error) {
+            return { error: persistRes.error };
+        }
+
+        return {
+            id: assId,
+            commentId: targetCmtId,
+            action: op,
+            comments: persistRes.comments,
+            catalog_version: persistRes.catalog_version,
+            updated_at: persistRes.updated_at
         };
     });
 }
@@ -1100,11 +1654,18 @@ function resetForTests() {
         hydrated: false
     };
     writeQueue = Promise.resolve();
+    metricLocks.clear();
+    metricOverlay.clear();
+    commentSlowModeMap.clear();
+    commentDailyCountMap.clear();
+    commentBurstDedupeMap.clear();
 }
 
 module.exports = {
     getVersionMeta,
     getCatalog,
+    getSettings,
+    saveSettings,
     saveCatalogState,
     saveBranch,
     deleteBranch,
@@ -1125,6 +1686,9 @@ module.exports = {
     deleteAssignmentFromCatalog,
     getAssignmentMetrics,
     incrementAssignmentMetric,
+    getAssignmentComments,
+    addAssignmentComment,
+    moderateAssignmentComment,
     bumpMetaVersion,
     resetForTests
 };

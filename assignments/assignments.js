@@ -413,7 +413,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             this.dbAssignments = Array.from(combinedMap.values());
-            await syncServerAssignmentMetrics(this.dbAssignments);
+            await Promise.all([
+                syncServerAssignmentMetrics(this.dbAssignments),
+                syncServerAssignmentComments(this.dbAssignments)
+            ]);
             return this.dbAssignments;
         }
 
@@ -1006,8 +1009,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 9. Persistent Server Counters & Comments Helper
     // ---------------------------------------------------------
     const serverMetricsCache = {};
+    const serverCommentsCache = {};
     const metricInFlightMap = new Map();
     const downloadDebounceMap = new Map();
+    let commentsSettingsState = (typeof window.getCatalogSettings === 'function' && window.getCatalogSettings().comments)
+        ? { ...window.getCatalogSettings().comments }
+        : {
+            enabled: true,
+            slowModeSeconds: 0,
+            maxPerUserPerAssignmentPerDay: 5,
+            holdForReview: false,
+            hideExistingWhenOff: false
+        };
+
+    function syncSettingsFromCatalogState() {
+        if (typeof window.getCatalogSettings === 'function') {
+            const c = window.getCatalogSettings().comments;
+            if (c && typeof c === 'object') {
+                commentsSettingsState = { ...commentsSettingsState, ...c };
+            }
+        }
+    }
 
     function normalizeCounterPair(viewsVal, downloadsVal) {
         const v = Number(viewsVal);
@@ -1071,42 +1093,64 @@ document.addEventListener('DOMContentLoaded', async () => {
         const flightKey = `${assId}:${metricType}:${slot}`;
         if (metricInFlightMap.has(flightKey)) return metricInFlightMap.get(flightKey);
 
+        const apiUrl = typeof window.getApiUrl === 'function'
+            ? window.getApiUrl('/api/assignments/metric')
+            : '/api/assignments/metric';
+
+        const postMetricAttempt = async () => {
+            const res = await fetch(apiUrl, {
+                method: 'POST',
+                cache: 'no-store',
+                keepalive: true,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Client-Session': getAssClientSessionId()
+                },
+                body: JSON.stringify({
+                    id: assId,
+                    metric: metricType,
+                    slot,
+                    sessionId: getAssClientSessionId()
+                })
+            });
+            if (!res || !res.ok) {
+                const status = res ? res.status : 0;
+                const err = new Error(`Metric HTTP ${status}`);
+                err.status = status;
+                throw err;
+            }
+            return res.json().catch(() => null);
+        };
+
         const promise = (async () => {
             try {
-                const apiUrl = typeof window.getApiUrl === 'function'
-                    ? window.getApiUrl('/api/assignments/metric')
-                    : '/api/assignments/metric';
-                const res = await fetch(apiUrl, {
-                    method: 'POST',
-                    cache: 'no-store',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Client-Session': getAssClientSessionId()
-                    },
-                    body: JSON.stringify({
-                        id: assId,
-                        metric: metricType,
-                        slot,
-                        sessionId: getAssClientSessionId()
-                    })
-                });
-                if (res && res.ok) {
-                    const data = await res.json().catch(() => null);
-                    if (data && data.success) {
-                        const updated = normalizeCounterPair(data.views, data.downloads);
-                        serverMetricsCache[assId] = updated;
-                        saveStoredCounts(assId, updated);
-                        const match = (assignmentService.getCombinedAssignments() || []).find(a => a && a.id === assId);
-                        if (match) {
-                            match.views = updated.views;
-                            match.downloads = updated.downloads;
-                        }
-                        applyMetricCountsToDom(assId, updated);
-                        return updated;
+                let data = null;
+                try {
+                    data = await postMetricAttempt();
+                } catch (firstErr) {
+                    if (!firstErr || firstErr.status === 0 || firstErr.status >= 500) {
+                        await new Promise(r => setTimeout(r, 400));
+                        data = await postMetricAttempt();
+                    } else {
+                        throw firstErr;
                     }
                 }
+                if (data && data.success) {
+                    const updated = normalizeCounterPair(data.views, data.downloads);
+                    serverMetricsCache[assId] = updated;
+                    saveStoredCounts(assId, updated);
+                    const match = (assignmentService.getCombinedAssignments() || []).find(a => a && a.id === assId);
+                    if (match) {
+                        match.views = updated.views;
+                        match.downloads = updated.downloads;
+                    }
+                    applyMetricCountsToDom(assId, updated);
+                    return updated;
+                }
             } catch (err) {
-                // Non-fatal fallback
+                if (metricType === 'view') {
+                    try { sessionStorage.removeItem(`ass_metric_viewed_${assId}`); } catch {}
+                }
             } finally {
                 metricInFlightMap.delete(flightKey);
             }
@@ -1115,6 +1159,50 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         metricInFlightMap.set(flightKey, promise);
         return promise;
+    }
+
+    async function syncServerAssignmentComments(assignmentsList = [], singleAssId = '') {
+        syncSettingsFromCatalogState();
+        const keys = assignmentService ? assignmentService.getSubjectKeys() : [subjectKey, rawSubjectParam].filter(Boolean);
+        const queryParts = [];
+        if (singleAssId) {
+            queryParts.push(`id=${encodeURIComponent(singleAssId)}`);
+        } else if (keys.length > 0) {
+            queryParts.push(`subject=${encodeURIComponent(keys.join(','))}`);
+        }
+        queryParts.push(`t=${Date.now()}`);
+        const apiUrl = typeof window.getApiUrl === 'function'
+            ? window.getApiUrl(`/api/assignments/comments?${queryParts.join('&')}`)
+            : `/api/assignments/comments?${queryParts.join('&')}`;
+        try {
+            const headers = {};
+            const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
+            if (token) headers['Authorization'] = 'Bearer ' + token;
+            const res = await fetch(apiUrl, { method: 'GET', cache: 'no-store', headers });
+            if (res && res.ok) {
+                const json = await res.json().catch(() => null);
+                if (json && json.settings && typeof json.settings === 'object') {
+                    commentsSettingsState = { ...commentsSettingsState, ...json.settings };
+                }
+                if (json && json.commentsByAssignment && typeof json.commentsByAssignment === 'object') {
+                    Object.entries(json.commentsByAssignment).forEach(([id, list]) => {
+                        if (!Array.isArray(list)) return;
+                        serverCommentsCache[id] = list;
+                        saveStoredComments(id, list);
+                    });
+                }
+            }
+        } catch {
+            // Fall back smoothly to catalog/localStorage when offline
+        }
+        (Array.isArray(assignmentsList) ? assignmentsList : []).forEach((item) => {
+            if (!item || !item.id) return;
+            if (Array.isArray(serverCommentsCache[item.id])) {
+                item.comments = serverCommentsCache[item.id];
+            } else if (Array.isArray(item.comments)) {
+                serverCommentsCache[item.id] = item.comments;
+            }
+        });
     }
 
     function getStoredCounts(assId, defaultViews, defaultDownloads) {
@@ -1141,11 +1229,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function getStoredComments(assId, defaultComments) {
-        const stored = localStorage.getItem(`comments_${assId}`);
-        if (stored) {
-            return JSON.parse(stored);
+        if (Array.isArray(serverCommentsCache[assId])) {
+            return serverCommentsCache[assId];
         }
-        return defaultComments || [];
+        if (Array.isArray(defaultComments)) {
+            return defaultComments;
+        }
+        try {
+            const stored = localStorage.getItem(`comments_${assId}`);
+            if (stored) {
+                const parsed = JSON.parse(stored);
+                return Array.isArray(parsed) ? parsed : [];
+            }
+        } catch {}
+        return [];
     }
 
     function saveStoredComments(assId, comments) {
@@ -1293,7 +1390,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         ` : '';
 
         const primaryDownloadBtnHtml = hasMedia ? `
-            <button type="button" class="action-btn download-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-file="${escapeHtml(displayName)}" data-type="${escapeHtml(slot)}">
+            <button type="button" class="action-btn download-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-file="${escapeHtml(displayName)}" data-type="${escapeHtml(slot)}" title="Download PDF (tracked in assignment download stats)">
                 <i class="fa-solid fa-download"></i> Download
             </button>
         ` : (isAdmin && isPendingSolution ? `
@@ -1311,6 +1408,33 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <i class="fa-solid fa-pen-to-square"></i> Update
             </button>
         ` : '';
+
+        const commentsEnabled = commentsSettingsState.enabled !== false;
+        const hideExistingWhenOff = Boolean(commentsSettingsState.hideExistingWhenOff);
+        const pendingCountVal = Number(counts && counts.pendingComments) || 0;
+        const pendingBadgeHtml = (isAdmin && pendingCountVal > 0)
+            ? ` <span class="comment-pending-pill" title="${pendingCountVal} pending approval">${pendingCountVal} pending</span>`
+            : '';
+
+        let commentControlsHtml = '';
+        if (!commentsEnabled && !isAdmin) {
+            commentControlsHtml = `
+                <button type="button" class="action-btn comment-btn is-comments-off" disabled aria-disabled="true" title="Comments are currently turned off by admin">
+                    <i class="fa-regular fa-comment-slash"></i> Comments Off
+                </button>
+                ${!hideExistingWhenOff && commentsCount > 0 ? `
+                    <button type="button" class="action-btn comment-read-btn" data-id="${escapeHtml(assId)}" data-title="${escapeHtml(assTitle)}" title="Read existing comments (posting disabled)">
+                        <i class="fa-regular fa-comments"></i> View (${commentsCount})
+                    </button>
+                ` : ''}
+            `;
+        } else {
+            commentControlsHtml = `
+                <button type="button" class="action-btn comment-btn" data-id="${escapeHtml(assId)}" data-title="${escapeHtml(assTitle)}">
+                    <i class="fa-regular fa-comment"></i> Comment (${commentsCount})${pendingBadgeHtml}
+                </button>
+            `;
+        }
 
         const prefix = isAnswer ? 'a' : 'q';
         const bodyHtml = buildPanelMediaHtml({
@@ -1352,9 +1476,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <button type="button" class="action-btn share-btn" data-id="${escapeHtml(assId)}">
                             <i class="fa-solid fa-share-nodes"></i> Share
                         </button>
-                        <button type="button" class="action-btn comment-btn" data-id="${escapeHtml(assId)}" data-title="${escapeHtml(assTitle)}">
-                            <i class="fa-regular fa-comment"></i> Comment (${commentsCount})
-                        </button>
+                        ${commentControlsHtml}
                         ${adminUpdateBtnHtml}
                     </div>
                     <div class="ass-meta-counters" aria-label="Views and downloads">
@@ -1501,9 +1623,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
+        syncSettingsFromCatalogState();
         filteredList.forEach((ass, assIdx) => {
             const counts = getStoredCounts(ass.id, ass.views, ass.downloads);
-            const comments = getStoredComments(ass.id, ass.comments);
+            const allAssComments = getStoredComments(ass.id, ass.comments);
+            const approvedComments = allAssComments.filter(c => !c || c.status !== 'pending');
+            const pendingComments = allAssComments.filter(c => c && c.status === 'pending');
+            const visibleCount = (!isAdminMode && commentsSettingsState.enabled === false && commentsSettingsState.hideExistingWhenOff)
+                ? 0
+                : approvedComments.length;
+            const panelCounts = { ...counts, pendingComments: pendingComments.length };
 
             const viewSessionKey = `ass_metric_viewed_${ass.id}`;
             if (allowMetricViewTracking && !sessionStorage.getItem(viewSessionKey)) {
@@ -1556,8 +1685,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 slot: 'question',
                 rawFile: ass.questionFile,
                 rawUrl: ass.questionDataUrl,
-                counts,
-                commentsCount: comments.length,
+                counts: panelCounts,
+                commentsCount: visibleCount,
                 isAdmin: isAdminMode
             });
 
@@ -1570,8 +1699,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 slot: 'answer',
                 rawFile: ass.answerFile,
                 rawUrl: ass.answerDataUrl,
-                counts,
-                commentsCount: comments.length,
+                counts: panelCounts,
+                commentsCount: visibleCount,
                 isAdmin: isAdminMode
             });
 
@@ -1710,9 +1839,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const type = btn.getAttribute('data-type') || 'question';
 
                 const allAss = getCombinedAssignments(subjectKey);
-                const assObj = allAss.find(a => a.id === assId);
+                let assObj = allAss.find(a => a && a.id === assId);
+                if (!assObj && typeof window.getCatalogAssignments === 'function') {
+                    assObj = (window.getCatalogAssignments(subjectKey || rawSubjectParam) || []).find(a => a && a.id === assId);
+                }
 
-                const safeUrl = safeMediaUrl(type === 'question' ? assObj?.questionDataUrl : assObj?.answerDataUrl);
+                const rawMedia = type === 'question'
+                    ? (assObj?.questionDataUrl || assObj?.question_data_url)
+                    : (assObj?.answerDataUrl || assObj?.answer_data_url);
+                const safeUrl = safeMediaUrl(rawMedia);
                 if (assObj && safeUrl) {
                     const debounceKey = `${assId}:${type}`;
                     const now = Date.now();
@@ -1824,8 +1959,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
         });
 
-        // Comment Buttons
-        document.querySelectorAll('.comment-btn').forEach(btn => {
+        // Comment Buttons (including read-only viewer button when comments OFF + existing readable)
+        document.querySelectorAll('.comment-btn:not([disabled]), .comment-read-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const assId = btn.getAttribute('data-id');
                 const assTitle = btn.getAttribute('data-title');
@@ -1970,13 +2105,61 @@ document.addEventListener('DOMContentLoaded', async () => {
     const commentsList = document.getElementById('commentsList');
     const commentForm = document.getElementById('commentForm');
 
-    function openCommentDrawer(assId, title) {
+    async function openCommentDrawer(assId, title) {
         if (!commentModalBackdrop) return;
         if (commentModalTitle) commentModalTitle.textContent = `Discussion: ${title}`;
+        syncDrawerSettingsUI();
         renderDrawerComments(assId);
         commentModalBackdrop.removeAttribute('inert');
         commentModalBackdrop.setAttribute('aria-hidden', 'false');
         commentModalBackdrop.classList.add('active');
+        await syncServerAssignmentComments([], assId);
+        if (activeCommentAssId === assId) {
+            syncDrawerSettingsUI();
+            renderDrawerComments(assId);
+            renderAssignments(searchInput ? searchInput.value : '');
+        }
+    }
+
+    function syncDrawerSettingsUI() {
+        syncSettingsFromCatalogState();
+        const noticeId = 'commentDrawerStatusNotice';
+        let noticeEl = document.getElementById(noticeId);
+        const drawerBody = commentModalBackdrop ? commentModalBackdrop.querySelector('.drawer-body') : null;
+        if (!noticeEl && drawerBody) {
+            noticeEl = document.createElement('div');
+            noticeEl.id = noticeId;
+            noticeEl.className = 'comment-drawer-notice';
+            drawerBody.insertBefore(noticeEl, drawerBody.firstChild);
+        }
+
+        const enabled = commentsSettingsState.enabled !== false;
+        const slow = Number(commentsSettingsState.slowModeSeconds) || 0;
+        const hold = Boolean(commentsSettingsState.holdForReview);
+
+        if (noticeEl) {
+            const notes = [];
+            if (!enabled) {
+                notes.push('<i class="fa-regular fa-comment-slash"></i> Comments are currently turned off by the admin.');
+            } else {
+                if (hold) notes.push('<i class="fa-solid fa-shield-halved"></i> Hold for review is ON: new comments appear after admin approval.');
+                if (slow > 0) notes.push(`<i class="fa-regular fa-clock"></i> Slow mode active: ${slow}s wait between comments.`);
+            }
+            if (notes.length > 0) {
+                noticeEl.innerHTML = notes.join('<br>');
+                noticeEl.classList.toggle('is-disabled', !enabled);
+                noticeEl.style.display = 'block';
+            } else {
+                noticeEl.style.display = 'none';
+            }
+        }
+
+        if (commentForm) {
+            const showForm = enabled || isAdminMode;
+            commentForm.style.display = showForm ? 'block' : 'none';
+            const drawerFooter = commentForm.closest('.drawer-footer');
+            if (drawerFooter) drawerFooter.style.display = showForm ? 'block' : 'none';
+        }
     }
 
     function closeCommentDrawerHandler() {
@@ -1994,14 +2177,61 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    async function handleCommentModeration(assId, commentId, action) {
+        if (!requireAdmin(`${action} comment`)) return;
+        try {
+            const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
+            const endpoint = action === 'approve' ? '/api/assignments/comment/approve' : '/api/assignments/comment/delete';
+            const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl(endpoint) : endpoint;
+            const res = await fetch(apiUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + (token || '')
+                },
+                body: JSON.stringify({ id: assId, commentId })
+            });
+            const json = await res.json().catch(() => null);
+            if (!res.ok || !json || !json.success) {
+                throw new Error((json && json.message) || `Moderation failed (HTTP ${res.status})`);
+            }
+            serverCommentsCache[assId] = Array.isArray(json.comments) ? json.comments : [];
+            saveStoredComments(assId, serverCommentsCache[assId]);
+            const assObj = getCombinedAssignments(subjectKey).find(a => a && a.id === assId);
+            if (assObj) assObj.comments = serverCommentsCache[assId];
+            renderDrawerComments(assId);
+            renderAssignments(searchInput ? searchInput.value : '');
+            showToast(action === 'approve' ? 'Comment approved and published.' : 'Comment deleted.');
+        } catch (err) {
+            showToast(err.message || 'Failed to update comment.', true);
+        }
+    }
+
     function renderDrawerComments(assId) {
         if (!commentsList) return;
         commentsList.innerHTML = '';
 
+        syncSettingsFromCatalogState();
         const allAss = getCombinedAssignments(subjectKey);
-        const assObj = allAss.find(a => a.id === assId);
+        const assObj = allAss.find(a => a && a.id === assId);
         const defaultComments = assObj ? assObj.comments : [];
-        const comments = getStoredComments(assId, defaultComments);
+        const rawComments = getStoredComments(assId, defaultComments);
+
+        const comments = rawComments.filter((c) => {
+            if (!c) return false;
+            if (!isAdminMode && c.status === 'pending') return false;
+            return true;
+        });
+
+        if (!isAdminMode && commentsSettingsState.enabled === false && commentsSettingsState.hideExistingWhenOff) {
+            commentsList.innerHTML = `
+                <div style="text-align:center; padding:2.5rem 1rem; color:#94a3b8;">
+                    <i class="fa-regular fa-comment-slash" style="font-size:2.3rem; margin-bottom:0.75rem;"></i>
+                    <p>Comments are currently hidden by admin settings.</p>
+                </div>
+            `;
+            return;
+        }
 
         if (comments.length === 0) {
             commentsList.innerHTML = `
@@ -2015,16 +2245,44 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         comments.forEach(c => {
             const item = document.createElement('div');
-            item.className = 'comment-item';
+            const isPending = c.status === 'pending';
+            item.className = `comment-item${isPending ? ' is-pending' : ''}`;
+            const modHtml = isAdminMode ? `
+                <div class="comment-mod-actions">
+                    ${isPending ? `
+                        <button type="button" class="comment-mod-btn approve" data-ass-id="${escapeHtml(assId)}" data-comment-id="${escapeHtml(c.id || '')}" data-action="approve">
+                            <i class="fa-solid fa-check"></i> Approve
+                        </button>
+                    ` : ''}
+                    <button type="button" class="comment-mod-btn delete" data-ass-id="${escapeHtml(assId)}" data-comment-id="${escapeHtml(c.id || '')}" data-action="delete">
+                        <i class="fa-solid fa-trash-can"></i> Delete
+                    </button>
+                </div>
+            ` : '';
             item.innerHTML = `
                 <div class="comment-author">
-                    <span><i class="fa-solid fa-user-circle"></i> ${escapeHtml(c.name)}</span>
+                    <span>
+                        <i class="fa-solid fa-user-circle"></i> ${escapeHtml(c.name)}
+                        ${isPending ? '<span class="comment-status-badge pending">Pending Review</span>' : ''}
+                    </span>
                     <span class="comment-date">${escapeHtml(c.date)}</span>
                 </div>
                 <div class="comment-text">${escapeHtml(c.text)}</div>
+                ${modHtml}
             `;
             commentsList.appendChild(item);
         });
+
+        if (isAdminMode) {
+            commentsList.querySelectorAll('.comment-mod-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const targetAssId = btn.getAttribute('data-ass-id');
+                    const targetCmtId = btn.getAttribute('data-comment-id');
+                    const action = btn.getAttribute('data-action');
+                    handleCommentModeration(targetAssId, targetCmtId, action);
+                });
+            });
+        }
     }
 
     if (commentForm) {
@@ -2035,8 +2293,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             const nameInput = document.getElementById('authorNameInput');
             const textInput = document.getElementById('commentTextInput');
 
-            const name = nameInput.value.trim() || 'Anonymous Student';
-            const text = textInput.value.trim();
+            const name = nameInput ? nameInput.value.trim() : '';
+            const text = textInput ? textInput.value.trim() : '';
 
             if (!text) return;
 
@@ -2044,52 +2302,58 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (submitBtn) submitBtn.disabled = true;
 
             try {
-                const allAss = getCombinedAssignments(subjectKey);
-                const assObj = allAss.find(a => a.id === activeCommentAssId);
-                const defaultComments = assObj ? (assObj.comments || []) : [];
-                const comments = getStoredComments(activeCommentAssId, defaultComments);
+                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
+                const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/comment') : '/api/assignments/comment';
+                const headers = {
+                    'Content-Type': 'application/json',
+                    'X-Client-Session': getAssClientSessionId()
+                };
+                if (token) headers['Authorization'] = 'Bearer ' + token;
 
-                comments.push({
-                    name: name,
-                    text: text,
-                    date: 'Just now'
+                const res = await fetch(apiUrl, {
+                    method: 'POST',
+                    cache: 'no-store',
+                    headers,
+                    body: JSON.stringify({
+                        id: activeCommentAssId,
+                        name,
+                        text,
+                        sessionId: getAssClientSessionId()
+                    })
                 });
 
-                if (assObj && assObj.isCustom) {
-                    assObj.comments = comments;
-                    try {
-                        const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-                        const apiUrl = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/assignments/upsert') : '/api/assignments/upsert';
-                        const res = await fetch(apiUrl, {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'Authorization': 'Bearer ' + (token || '')
-                            },
-                            body: JSON.stringify({
-                                id: activeCommentAssId,
-                                comments: comments
-                            })
-                        });
-                        if (!res.ok) {
-                            const errJson = await res.json().catch(() => ({ message: 'Comment sync failed' }));
-                            const errMsg = errJson.message || `Comment sync failed with status ${res.status}`;
-                            console.warn('[Comment Sync] Backend returned HTTP ' + res.status + ':', errMsg);
-                            showToast(errMsg, true);
-                        }
-                    } catch (err) {
-                        console.error('Error updating comments in Supabase:', err);
-                        showToast(err.message || 'Error syncing comment with backend', true);
+                const json = await res.json().catch(() => null);
+                if (!res.ok || !json || !json.success) {
+                    const errMsg = (json && json.message) || `Comment post failed (HTTP ${res.status})`;
+                    showToast(errMsg, true);
+                    if (res.status === 403 && json && json.code === 'COMMENTS_DISABLED') {
+                        commentsSettingsState.enabled = false;
+                        syncDrawerSettingsUI();
+                        renderAssignments(searchInput ? searchInput.value : '');
                     }
-                } else {
-                    saveStoredComments(activeCommentAssId, comments);
+                    return;
                 }
+
+                if (json.settings && typeof json.settings === 'object') {
+                    commentsSettingsState = { ...commentsSettingsState, ...json.settings };
+                }
+
+                const updatedComments = Array.isArray(json.comments) ? json.comments : [];
+                serverCommentsCache[activeCommentAssId] = updatedComments;
+                saveStoredComments(activeCommentAssId, updatedComments);
+
+                const allAss = getCombinedAssignments(subjectKey);
+                const assObj = allAss.find(a => a && a.id === activeCommentAssId);
+                if (assObj) assObj.comments = updatedComments;
 
                 renderDrawerComments(activeCommentAssId);
                 renderAssignments(searchInput ? searchInput.value : '');
 
-                textInput.value = '';
-                showToast('Comment posted successfully!');
+                if (textInput) textInput.value = '';
+                showToast(json.message || 'Comment posted successfully!');
+            } catch (err) {
+                console.error('Error posting comment:', err);
+                showToast(err.message || 'Network error while posting comment.', true);
             } finally {
                 if (submitBtn) submitBtn.disabled = false;
             }
@@ -2540,6 +2804,15 @@ function safeMediaUrl(url) {
     const val = String(url || '').trim();
     if (!val) return '';
     if (/^https?:\/\//i.test(val) || /^blob:/i.test(val)) return val;
+    if (/^\/(?!\/)[^\s]+/.test(val)) return val;
+    if (/^(assignments|notes|question_bank|uploads)\/[^\s]+/i.test(val)) {
+        const supaBase = typeof window !== 'undefined' && window.APP_CONFIG && window.APP_CONFIG.SUPABASE_URL
+            ? String(window.APP_CONFIG.SUPABASE_URL).replace(/\/+$/, '')
+            : '';
+        if (supaBase) {
+            return `${supaBase}/storage/v1/object/public/academic-files/${val.replace(/^\/+/, '')}`;
+        }
+    }
     if (/^data:(application\/pdf|image\/(png|jpeg|jpg|webp));base64,/i.test(val)) return val;
     return '';
 }
@@ -2663,6 +2936,13 @@ initAssignmentsPage();
 window.addEventListener('auth_state_changed', () => {
     isAdminMode = checkIsAdmin();
     updateAdminUI();
+    fetchAssignments().then(() => {
+        renderAssignments(searchInput ? searchInput.value : '');
+        if (activeCommentAssId) {
+            syncDrawerSettingsUI();
+            renderDrawerComments(activeCommentAssId);
+        }
+    }).catch(() => {});
 });
 
 async function refreshAssignmentsFromCatalog() {
@@ -2689,8 +2969,13 @@ async function refreshAssignmentsFromCatalog() {
     populateUploadSubjectSelect(subjectKey);
     updateUploadChapterDropdown(subjectKey);
     await fetchAssignments();
+    syncSettingsFromCatalogState();
     renderChapterNav();
     renderAssignments(searchInput ? searchInput.value : '');
+    if (activeCommentAssId) {
+        syncDrawerSettingsUI();
+        renderDrawerComments(activeCommentAssId);
+    }
 }
 
 window.addEventListener('academicStateRefreshed', () => {

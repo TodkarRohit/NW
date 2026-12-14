@@ -5,7 +5,28 @@ const router = express.Router();
 const multer = require('multer');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { protect, requireAdmin } = require('../middleware/authMiddleware');
+const { verifyToken } = require('../utils/tokenUtils');
 const catalogStore = require('../utils/catalogStore');
+
+async function resolveOptionalAdmin(req) {
+    try {
+        const authHeader = req.headers.authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+        const token = authHeader.split(' ')[1];
+        if (!token) return false;
+        const decoded = verifyToken(token);
+        const username = decoded ? (decoded.username || decoded.id) : null;
+        if (!username) return false;
+        const { data: users, error } = await supabaseAdmin
+            .from('users')
+            .select('username, is_admin')
+            .eq('username', username);
+        if (error || !Array.isArray(users) || users.length === 0) return false;
+        return Boolean(users[0].is_admin);
+    } catch {
+        return false;
+    }
+}
 
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp']);
 const ALLOWED_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
@@ -455,6 +476,9 @@ router.post('/metric', async (req, res, next) => {
         if (result && result.notFound) {
             return res.status(404).json({ success: false, message: 'Assignment not found.' });
         }
+        if (result && result.error) {
+            return res.status(500).json({ success: false, message: result.error.message || 'Failed to update metric.' });
+        }
 
         return res.status(200).json({
             success: true,
@@ -467,5 +491,155 @@ router.post('/metric', async (req, res, next) => {
         next(err);
     }
 });
+
+/**
+ * @desc    Read assignment comments + current comment settings (pending included for admins)
+ * @route   GET /api/assignments/comments
+ * @access  Public (Admin token enables pending review items)
+ */
+router.get('/comments', async (req, res, next) => {
+    try {
+        const id = String(req.query.id || '').trim();
+        const rawSubjects = String(req.query.subject || req.query.subjects || '').trim();
+        const subjectKeys = rawSubjects
+            ? rawSubjects.split(',').map(s => s.trim()).filter(Boolean)
+            : [];
+        const includePending = await resolveOptionalAdmin(req);
+        const result = await catalogStore.getAssignmentComments({ id, subjectKeys, includePending });
+        res.set({
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+        });
+        return res.status(200).json({
+            success: true,
+            commentsByAssignment: result.commentsByAssignment,
+            settings: result.settings
+        });
+    } catch (err) {
+        next(err);
+    }
+});
+
+/**
+ * @desc    Post a student/public assignment comment (strict whitelist + server spam protection)
+ * @route   POST /api/assignments/comment
+ * @access  Public
+ */
+router.post('/comment', async (req, res, next) => {
+    try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const allowedKeys = new Set(['id', 'name', 'text', 'sessionId']);
+        const hasUnexpectedFields = Object.keys(body).some(k => !allowedKeys.has(k));
+        if (hasUnexpectedFields) {
+            return res.status(400).json({
+                success: false,
+                message: 'Only id, name, text, and sessionId fields are allowed on comment posts.'
+            });
+        }
+
+        const isAdminCaller = await resolveOptionalAdmin(req);
+        const clientSession = String(body.sessionId || req.headers['x-client-session'] || '').trim().slice(0, 64);
+        const ip = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+
+        const result = await catalogStore.addAssignmentComment({
+            id: body.id,
+            name: body.name,
+            text: body.text,
+            ip,
+            sessionId: clientSession,
+            sessionKey: `${ip}:${clientSession || 'anon'}`,
+            includePending: isAdminCaller,
+            isAdmin: isAdminCaller
+        });
+
+        res.set({
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+        });
+
+        if (result && result.validationError) {
+            return res.status(400).json({ success: false, message: result.validationError });
+        }
+        if (result && result.disabled) {
+            return res.status(403).json({ success: false, code: 'COMMENTS_DISABLED', message: result.message });
+        }
+        if (result && result.rateLimited) {
+            if (result.retryAfterSeconds) {
+                res.set('Retry-After', String(result.retryAfterSeconds));
+            }
+            return res.status(429).json({
+                success: false,
+                code: result.code || 'RATE_LIMITED',
+                retryAfterSeconds: result.retryAfterSeconds || 0,
+                message: result.message
+            });
+        }
+        if (result && result.notFound) {
+            return res.status(404).json({ success: false, message: 'Assignment not found.' });
+        }
+        if (result && result.error) {
+            return res.status(500).json({ success: false, message: result.error.message || 'Failed to save comment.' });
+        }
+
+        return res.status(result.deduped ? 200 : 201).json({
+            success: true,
+            deduped: Boolean(result.deduped),
+            id: result.id || String(body.id || '').trim(),
+            comment: result.comment || null,
+            pending: Boolean(result.pending),
+            comments: result.comments || [],
+            settings: result.settings || null,
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at,
+            message: result.pending
+                ? 'Comment submitted and held for admin review.'
+                : 'Comment posted successfully!'
+        });
+    } catch (err) {
+        next(err);
+    }
+});
+
+/**
+ * @desc    Approve or delete an assignment comment (Admin moderation)
+ * @route   POST /api/assignments/comment/approve | /api/assignments/comment/delete
+ * @access  Protected (Admin only)
+ */
+async function handleModerateComment(action, req, res, next) {
+    try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const result = await catalogStore.moderateAssignmentComment({
+            id: body.id,
+            commentId: body.commentId,
+            action,
+            updatedBy: (req.user && req.user.username) || 'admin'
+        });
+        if (result && result.validationError) {
+            return res.status(400).json({ success: false, message: result.validationError });
+        }
+        if (result && result.notFound) {
+            return res.status(404).json({ success: false, message: 'Assignment or comment not found.' });
+        }
+        if (result && result.error) {
+            return res.status(500).json({ success: false, message: result.error.message || 'Failed to update comment.' });
+        }
+        return res.status(200).json({
+            success: true,
+            id: result.id,
+            commentId: result.commentId,
+            action: result.action,
+            comments: result.comments,
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at
+        });
+    } catch (err) {
+        next(err);
+    }
+}
+
+router.post('/comment/approve', protect, requireAdmin, (req, res, next) => handleModerateComment('approve', req, res, next));
+router.post('/comment/delete', protect, requireAdmin, (req, res, next) => handleModerateComment('delete', req, res, next));
 
 module.exports = router;
