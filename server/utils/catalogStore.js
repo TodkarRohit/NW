@@ -104,13 +104,14 @@ async function readMetaTable() {
 async function readDbAssignmentMetricsMap() {
     const metricMap = new Map();
     try {
-        const { data } = await supabaseAdmin.from('assignments').select('id, views, downloads');
+        const { data } = await supabaseAdmin.from('assignments').select('id, views, downloads, comments');
         if (Array.isArray(data)) {
             data.forEach((row) => {
                 if (!row || !row.id) return;
                 metricMap.set(String(row.id), {
                     views: Math.max(0, Number(row.views) || 0),
-                    downloads: Math.max(0, Number(row.downloads) || 0)
+                    downloads: Math.max(0, Number(row.downloads) || 0),
+                    comments: Array.isArray(row.comments) ? row.comments : []
                 });
             });
         }
@@ -125,13 +126,14 @@ async function getExistingDbAssignmentMetric(assId, dbMetricsMap) {
     try {
         const res = await supabaseAdmin
             .from('assignments')
-            .select('id, views, downloads')
+            .select('id, views, downloads, comments')
             .eq('id', assId)
             .maybeSingle();
         if (res && res.data && res.data.id) {
             return {
                 views: Math.max(0, Number(res.data.views) || 0),
-                downloads: Math.max(0, Number(res.data.downloads) || 0)
+                downloads: Math.max(0, Number(res.data.downloads) || 0),
+                comments: Array.isArray(res.data.comments) ? res.data.comments : []
             };
         }
     } catch {
@@ -143,12 +145,13 @@ async function getExistingDbAssignmentMetric(assId, dbMetricsMap) {
 async function mergeMonotonicAssignmentMetrics(assignmentsList, extraCatalogAssignments = []) {
     if (!Array.isArray(assignmentsList) || assignmentsList.length === 0) return;
     const dbMetricsMap = await readDbAssignmentMetricsMap();
-    const catMetricsMap = new Map();
+    const catMap = new Map();
     (Array.isArray(extraCatalogAssignments) ? extraCatalogAssignments : []).forEach((item) => {
         if (!item || !item.id) return;
-        catMetricsMap.set(String(item.id), {
+        catMap.set(String(item.id), {
             views: Math.max(0, Number(item.views) || 0),
-            downloads: Math.max(0, Number(item.downloads) || 0)
+            downloads: Math.max(0, Number(item.downloads) || 0),
+            comments: Array.isArray(item.comments) ? item.comments : []
         });
     });
 
@@ -156,10 +159,20 @@ async function mergeMonotonicAssignmentMetrics(assignmentsList, extraCatalogAssi
         if (!a || !a.id) continue;
         const id = String(a.id);
         const dbMetric = await getExistingDbAssignmentMetric(id, dbMetricsMap);
-        const catMetric = catMetricsMap.get(id);
+        const catMetric = catMap.get(id);
         const overlayMetric = metricOverlay.get(id);
         a.views = Math.max(0, Number(a.views) || 0, dbMetric ? dbMetric.views : 0, catMetric ? catMetric.views : 0, overlayMetric ? overlayMetric.views : 0);
         a.downloads = Math.max(0, Number(a.downloads) || 0, dbMetric ? dbMetric.downloads : 0, catMetric ? catMetric.downloads : 0, overlayMetric ? overlayMetric.downloads : 0);
+
+        // Preserve server comments (merge by id, server wins on matching id)
+        const serverComments = mergeCommentArrays(
+            catMetric ? catMetric.comments : [],
+            dbMetric ? dbMetric.comments : []
+        );
+        const mergedComments = new Map();
+        normalizeCommentList(a.comments).forEach((c) => mergedComments.set(c.id, c));
+        serverComments.forEach((c) => mergedComments.set(c.id, c));
+        a.comments = Array.from(mergedComments.values());
     }
 }
 
@@ -252,6 +265,11 @@ async function syncPostgresTables(catalogV2) {
                 const nextDownloads = Math.max(0, Number(a.downloads) || 0, existingRowMetric ? existingRowMetric.downloads : 0, overlayMetric ? overlayMetric.downloads : 0);
                 a.views = nextViews;
                 a.downloads = nextDownloads;
+                const serverComments = existingRowMetric && Array.isArray(existingRowMetric.comments) ? existingRowMetric.comments : [];
+                const mergedComments = new Map();
+                normalizeCommentList(a.comments).forEach((c) => mergedComments.set(c.id, c));
+                normalizeCommentList(serverComments).forEach((c) => mergedComments.set(c.id, c));
+                a.comments = Array.from(mergedComments.values());
                 const row = {
                     id: assId,
                     subject_key: String(a.subject_key || a.subjectKey || ''),
@@ -269,7 +287,7 @@ async function syncPostgresTables(catalogV2) {
                     views: nextViews,
                     downloads: nextDownloads,
                     is_custom: a.is_custom !== undefined ? Boolean(a.is_custom) : (a.isCustom !== undefined ? Boolean(a.isCustom) : true),
-                    comments: Array.isArray(a.comments) ? a.comments : []
+                    comments: a.comments
                 };
                 if (row.subject_key && row.chapter_id && row.question_file && row.question_data_url) {
                     await supabaseAdmin.from('assignments').upsert(row);
@@ -471,7 +489,7 @@ async function hydrateFromBackend(force = false) {
     return cache;
 }
 
-async function persistCatalog(nextCatalog, expectedVersion, forceOverwrite, updatedBy) {
+async function persistCatalog(nextCatalog, expectedVersion, forceOverwrite, updatedBy, opts = {}) {
     const current = await hydrateFromBackend(false);
     const currentVersion = current.version || 0;
     const parsedExpected = parsePositiveInt(expectedVersion);
@@ -490,12 +508,18 @@ async function persistCatalog(nextCatalog, expectedVersion, forceOverwrite, upda
     const updatedAt = new Date().toISOString();
     const actor = String(updatedBy || 'admin');
 
+    const preserveSettings = opts.preserveSettings !== false;
+    const resolvedSettings = (preserveSettings && current && current.version > 0 && current.catalog && current.catalog.settings)
+        ? current.catalog.settings
+        : nextCatalog.settings;
+
     const normalized = normalizeCatalogV2({
         ...nextCatalog,
         schema_version: 2,
         catalog_version: nextVersion,
         updated_at: updatedAt,
-        updated_by: actor
+        updated_by: actor,
+        settings: resolvedSettings
     });
 
     await mergeMonotonicAssignmentMetrics(
@@ -570,7 +594,7 @@ async function saveCatalogState({ data, expectedVersion, forceOverwrite = false,
     });
 }
 
-async function mutateCatalog(mutatorFn, { expectedVersion, forceOverwrite = false, updatedBy = 'admin' } = {}) {
+async function mutateCatalog(mutatorFn, { expectedVersion, forceOverwrite = false, updatedBy = 'admin', preserveSettings = true } = {}) {
     return enqueueWrite(async () => {
         const current = await hydrateFromBackend(false);
         const cloned = JSON.parse(JSON.stringify(current.catalog || normalizeCatalogV2({})));
@@ -578,7 +602,7 @@ async function mutateCatalog(mutatorFn, { expectedVersion, forceOverwrite = fals
         if (errorOrResult && errorOrResult.validationError) {
             return { validationError: errorOrResult.validationError };
         }
-        return persistCatalog(cloned, expectedVersion, forceOverwrite, updatedBy);
+        return persistCatalog(cloned, expectedVersion, forceOverwrite, updatedBy, { preserveSettings });
     });
 }
 
@@ -1040,13 +1064,69 @@ async function incrementAssignmentMetric({ id, metric } = {}) {
         const nextDownloads = column === 'downloads' ? curDownloads + 1 : curDownloads;
 
         if (dbRow) {
-            try {
-                await supabaseAdmin
-                    .from('assignments')
-                    .update({ [column]: column === 'views' ? nextViews : nextDownloads })
-                    .eq('id', assId);
-            } catch {
-                // Non-fatal DB update fallback
+            const { error: updateErr } = await supabaseAdmin
+                .from('assignments')
+                .update({ [column]: column === 'views' ? nextViews : nextDownloads })
+                .eq('id', assId);
+            if (updateErr) {
+                return { error: updateErr };
+            }
+        } else if (catItem) {
+            // Assignment has no DB row yet: try creating a DB row first, else persist metric to Storage catalog so it survives restarts
+            let seededDbRow = false;
+            const row = {
+                id: assId,
+                subject_key: String(catItem.subject_key || catItem.subjectKey || ''),
+                chapter_id: String(catItem.chapter_id || catItem.chapterId || ''),
+                unit: catItem.unit || null,
+                chapter_title: catItem.chapter_title || catItem.chapterTitle || null,
+                num: Number.isFinite(Number(catItem.num)) ? Number(catItem.num) : null,
+                title: String(catItem.title || assId),
+                question_file: String(catItem.question_file || catItem.questionFile || ''),
+                answer_file: String(catItem.answer_file || catItem.answerFile || ''),
+                question_data_url: String(catItem.question_data_url || catItem.questionDataUrl || ''),
+                answer_data_url: String(catItem.answer_data_url || catItem.answerDataUrl || ''),
+                views: nextViews,
+                downloads: nextDownloads,
+                is_custom: catItem.is_custom !== undefined ? Boolean(catItem.is_custom) : (catItem.isCustom !== undefined ? Boolean(catItem.isCustom) : true),
+                comments: normalizeCommentList(catItem.comments)
+            };
+            if (row.subject_key && row.chapter_id && row.question_file && row.question_data_url) {
+                try {
+                    const upsertRes = await supabaseAdmin.from('assignments').upsert(row);
+                    if (!upsertRes || !upsertRes.error) {
+                        seededDbRow = true;
+                    }
+                } catch {
+                    seededDbRow = false;
+                }
+            }
+
+            if (!seededDbRow) {
+                const storageResult = await enqueueWrite(async () => {
+                    const fresh = await hydrateFromBackend(false);
+                    const cat = fresh.catalog ? JSON.parse(JSON.stringify(fresh.catalog)) : null;
+                    if (!cat || !Array.isArray(cat.assignments)) return { error: { message: 'Catalog unavailable' } };
+                    const idx = cat.assignments.findIndex(a => a && String(a.id) === assId);
+                    if (idx < 0) return { notFound: true };
+                    cat.assignments[idx] = {
+                        ...cat.assignments[idx],
+                        views: nextViews,
+                        downloads: nextDownloads
+                    };
+                    const nextCatalog = normalizeCatalogV2(cat);
+                    const upRes = await uploadJsonToStorage(CATALOG_PATH, nextCatalog);
+                    if (upRes && upRes.error) return { error: upRes.error };
+                    cache = {
+                        ...cache,
+                        catalog: nextCatalog,
+                        hydrated: true
+                    };
+                    return { ok: true };
+                });
+                if (storageResult && storageResult.error) {
+                    return { error: storageResult.error };
+                }
             }
         }
 
@@ -1148,7 +1228,7 @@ async function saveSettings(rawPayload, opts = {}) {
                 ...incoming
             }
         });
-    }, opts);
+    }, { ...opts, preserveSettings: false });
 
     if (res && (res.validationError || res.conflict || res.error)) {
         return res;
@@ -1218,40 +1298,95 @@ async function getAssignmentComments({ id, subjectKeys = [], includePending = fa
     };
 }
 
-async function persistAssignmentComments(assId, updatedComments) {
+async function persistAssignmentComments(assId, updatedComments, { hasDbRow = false, updatedBy = 'system' } = {}) {
     const cleanList = normalizeCommentList(updatedComments);
-    try {
-        await supabaseAdmin
+    if (hasDbRow) {
+        const dbRes = await supabaseAdmin
             .from('assignments')
             .update({ comments: cleanList })
             .eq('id', assId);
-    } catch {
-        // Optional DB update fallback
+        if (dbRes && dbRes.error) {
+            return { error: dbRes.error };
+        }
     }
 
     const current = await hydrateFromBackend(false);
-    if (current.catalog && Array.isArray(current.catalog.assignments)) {
-        const idx = current.catalog.assignments.findIndex(a => a && String(a.id) === assId);
-        if (idx >= 0) {
-            const cat = JSON.parse(JSON.stringify(current.catalog));
-            cat.assignments[idx] = {
-                ...cat.assignments[idx],
-                comments: cleanList
-            };
+    const nextVersion = (current.version || 0) + 1;
+    const updatedAt = new Date().toISOString();
+    const actor = String(updatedBy || 'system');
+
+    if (current.catalog) {
+        const cat = JSON.parse(JSON.stringify(current.catalog));
+        if (Array.isArray(cat.assignments)) {
+            const idx = cat.assignments.findIndex(a => a && String(a.id) === assId);
+            if (idx >= 0) {
+                cat.assignments[idx] = {
+                    ...cat.assignments[idx],
+                    comments: cleanList
+                };
+            }
             await mergeMonotonicAssignmentMetrics(cat.assignments);
-            const nextCatalog = normalizeCatalogV2(cat);
-            await uploadJsonToStorage(CATALOG_PATH, nextCatalog);
-            cache = {
-                ...cache,
-                catalog: nextCatalog,
-                hydrated: true
-            };
         }
+        cat.catalog_version = nextVersion;
+        cat.updated_at = updatedAt;
+        cat.updated_by = actor;
+
+        const nextCatalog = normalizeCatalogV2(cat);
+        const catUploadRes = await uploadJsonToStorage(CATALOG_PATH, nextCatalog);
+        if (catUploadRes && catUploadRes.error) {
+            return { error: catUploadRes.error };
+        }
+        const metaUploadRes = await uploadJsonToStorage(META_PATH, {
+            catalog_version: nextVersion,
+            updated_at: updatedAt,
+            updated_by: actor
+        });
+        if (metaUploadRes && metaUploadRes.error) {
+            return { error: metaUploadRes.error };
+        }
+
+        try {
+            await supabaseAdmin.from('catalog_meta').upsert({
+                id: 'global',
+                catalog_version: nextVersion,
+                catalog_json: nextCatalog,
+                updated_at: updatedAt,
+                updated_by: actor
+            });
+        } catch {
+            // Optional catalog_meta table mirror
+        }
+
+        cache = {
+            version: nextVersion,
+            updatedAt,
+            updatedBy: actor,
+            catalog: nextCatalog,
+            hydrated: true
+        };
     }
-    return cleanList;
+
+    return {
+        comments: cleanList,
+        catalog_version: nextVersion,
+        updated_at: updatedAt,
+        updated_by: actor
+    };
 }
 
-async function addAssignmentComment({ id, name, text, sessionKey = 'anon', includePending = false } = {}) {
+function buildCommentRateKeys({ ip, sessionId, sessionKey } = {}) {
+    const keys = [];
+    const normIp = String(ip || '').trim();
+    const normSess = String(sessionId || '').trim();
+    if (normIp) keys.push(`ip:${normIp}`);
+    if (normSess) keys.push(`sess:${normSess}`);
+    if (keys.length === 0) {
+        keys.push(String(sessionKey || 'anon').trim() || 'anon');
+    }
+    return keys;
+}
+
+async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', sessionKey = 'anon', includePending = false } = {}) {
     const assId = String(id || '').trim();
     if (!assId || !/^[a-zA-Z0-9._-]{1,120}$/.test(assId)) {
         return { validationError: 'Valid assignment ID is required.' };
@@ -1299,50 +1434,61 @@ async function addAssignmentComment({ id, name, text, sessionKey = 'anon', inclu
             return { notFound: true };
         }
 
-        const userKey = String(sessionKey || 'anon').trim() || 'anon';
+        const rateKeys = buildCommentRateKeys({ ip, sessionId, sessionKey });
         const now = Date.now();
 
-        // Identical duplicate burst guard (5s)
-        const burstKey = `${userKey}:${assId}:${cleanText.toLowerCase()}`;
-        const burstExp = commentBurstDedupeMap.get(burstKey) || 0;
-        if (burstExp > now) {
-            const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
-            return {
-                deduped: true,
-                comments: filterVisibleComments(existingList, cfg, includePending),
-                settings: cfg
-            };
-        }
-
-        // Slow mode check per user/session/IP
-        if (cfg.slowModeSeconds > 0) {
-            const lastPosted = commentSlowModeMap.get(userKey) || 0;
-            const elapsedMs = now - lastPosted;
-            const windowMs = cfg.slowModeSeconds * 1000;
-            if (lastPosted > 0 && elapsedMs < windowMs) {
-                const retryAfterSeconds = Math.max(1, Math.ceil((windowMs - elapsedMs) / 1000));
+        // Identical duplicate burst guard (5s) across IP and sessionId
+        const normalizedText = cleanText.toLowerCase();
+        for (const rk of rateKeys) {
+            const burstExp = commentBurstDedupeMap.get(`${rk}:${assId}:${normalizedText}`) || 0;
+            if (burstExp > now) {
+                const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
                 return {
-                    rateLimited: true,
-                    code: 'SLOW_MODE',
-                    statusCode: 429,
-                    retryAfterSeconds,
-                    message: `Slow mode is active. Please wait ${retryAfterSeconds}s before posting another comment.`
+                    deduped: true,
+                    comments: filterVisibleComments(existingList, cfg, includePending),
+                    settings: cfg,
+                    catalog_version: current.version || 0,
+                    updated_at: current.updatedAt || null
                 };
             }
         }
 
-        // Daily limit per user per assignment per day
-        const dayKey = new Date(now).toISOString().slice(0, 10);
-        const dailyKey = `${dayKey}:${userKey}:${assId}`;
-        if (cfg.maxPerUserPerAssignmentPerDay > 0) {
-            const curDaily = commentDailyCountMap.get(dailyKey) || 0;
-            if (curDaily >= cfg.maxPerUserPerAssignmentPerDay) {
+        // Slow mode check across BOTH IP and sessionId
+        if (cfg.slowModeSeconds > 0) {
+            const windowMs = cfg.slowModeSeconds * 1000;
+            let maxRemainingSec = 0;
+            for (const rk of rateKeys) {
+                const lastPosted = commentSlowModeMap.get(rk) || 0;
+                const elapsedMs = now - lastPosted;
+                if (lastPosted > 0 && elapsedMs < windowMs) {
+                    const rem = Math.max(1, Math.ceil((windowMs - elapsedMs) / 1000));
+                    if (rem > maxRemainingSec) maxRemainingSec = rem;
+                }
+            }
+            if (maxRemainingSec > 0) {
                 return {
                     rateLimited: true,
-                    code: 'DAILY_LIMIT',
+                    code: 'SLOW_MODE',
                     statusCode: 429,
-                    message: `Daily limit reached (${cfg.maxPerUserPerAssignmentPerDay} comments per assignment per day).`
+                    retryAfterSeconds: maxRemainingSec,
+                    message: `Slow mode is active. Please wait ${maxRemainingSec}s before posting another comment.`
                 };
+            }
+        }
+
+        // Daily limit per assignment per day across BOTH IP and sessionId
+        const dayKey = new Date(now).toISOString().slice(0, 10);
+        if (cfg.maxPerUserPerAssignmentPerDay > 0) {
+            for (const rk of rateKeys) {
+                const curDaily = commentDailyCountMap.get(`${dayKey}:${rk}:${assId}`) || 0;
+                if (curDaily >= cfg.maxPerUserPerAssignmentPerDay) {
+                    return {
+                        rateLimited: true,
+                        code: 'DAILY_LIMIT',
+                        statusCode: 429,
+                        message: `Daily limit reached (${cfg.maxPerUserPerAssignmentPerDay} comments per assignment per day).`
+                    };
+                }
             }
         }
 
@@ -1360,23 +1506,34 @@ async function addAssignmentComment({ id, name, text, sessionKey = 'anon', inclu
         const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
         const nextList = [...existingList, newComment];
 
-        await persistAssignmentComments(assId, nextList);
+        const persistRes = await persistAssignmentComments(assId, nextList, {
+            hasDbRow: Boolean(dbRow),
+            updatedBy: cleanName
+        });
+        if (persistRes && persistRes.error) {
+            return { error: persistRes.error };
+        }
 
-        commentBurstDedupeMap.set(burstKey, now + 5000);
-        commentSlowModeMap.set(userKey, now);
-        commentDailyCountMap.set(dailyKey, (commentDailyCountMap.get(dailyKey) || 0) + 1);
+        rateKeys.forEach((rk) => {
+            commentBurstDedupeMap.set(`${rk}:${assId}:${normalizedText}`, now + 5000);
+            commentSlowModeMap.set(rk, now);
+            const dk = `${dayKey}:${rk}:${assId}`;
+            commentDailyCountMap.set(dk, (commentDailyCountMap.get(dk) || 0) + 1);
+        });
 
         return {
             id: assId,
             comment: newComment,
             pending: newComment.status === 'pending',
-            comments: filterVisibleComments(nextList, cfg, includePending),
-            settings: cfg
+            comments: filterVisibleComments(persistRes.comments, cfg, includePending),
+            settings: cfg,
+            catalog_version: persistRes.catalog_version,
+            updated_at: persistRes.updated_at
         };
     });
 }
 
-async function moderateAssignmentComment({ id, commentId, action } = {}) {
+async function moderateAssignmentComment({ id, commentId, action, updatedBy = 'admin' } = {}) {
     const assId = String(id || '').trim();
     const targetCmtId = String(commentId || '').trim();
     const op = String(action || '').trim().toLowerCase();
@@ -1431,12 +1588,21 @@ async function moderateAssignmentComment({ id, commentId, action } = {}) {
             return { notFound: true };
         }
 
-        const persisted = await persistAssignmentComments(assId, nextList);
+        const persistRes = await persistAssignmentComments(assId, nextList, {
+            hasDbRow: Boolean(dbRow),
+            updatedBy
+        });
+        if (persistRes && persistRes.error) {
+            return { error: persistRes.error };
+        }
+
         return {
             id: assId,
             commentId: targetCmtId,
             action: op,
-            comments: persisted
+            comments: persistRes.comments,
+            catalog_version: persistRes.catalog_version,
+            updated_at: persistRes.updated_at
         };
     });
 }

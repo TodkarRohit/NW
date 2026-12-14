@@ -476,6 +476,9 @@ router.post('/metric', async (req, res, next) => {
         if (result && result.notFound) {
             return res.status(404).json({ success: false, message: 'Assignment not found.' });
         }
+        if (result && result.error) {
+            return res.status(500).json({ success: false, message: result.error.message || 'Failed to update metric.' });
+        }
 
         return res.status(200).json({
             success: true,
@@ -538,13 +541,14 @@ router.post('/comment', async (req, res, next) => {
         const includePending = await resolveOptionalAdmin(req);
         const clientSession = String(body.sessionId || req.headers['x-client-session'] || '').trim().slice(0, 64);
         const ip = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
-        const sessionKey = `${ip}:${clientSession || 'anon'}`;
 
         const result = await catalogStore.addAssignmentComment({
             id: body.id,
             name: body.name,
             text: body.text,
-            sessionKey,
+            ip,
+            sessionId: clientSession,
+            sessionKey: `${ip}:${clientSession || 'anon'}`,
             includePending
         });
 
@@ -574,6 +578,9 @@ router.post('/comment', async (req, res, next) => {
         if (result && result.notFound) {
             return res.status(404).json({ success: false, message: 'Assignment not found.' });
         }
+        if (result && result.error) {
+            return res.status(500).json({ success: false, message: result.error.message || 'Failed to save comment.' });
+        }
 
         return res.status(result.deduped ? 200 : 201).json({
             success: true,
@@ -583,6 +590,8 @@ router.post('/comment', async (req, res, next) => {
             pending: Boolean(result.pending),
             comments: result.comments || [],
             settings: result.settings || null,
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at,
             message: result.pending
                 ? 'Comment submitted and held for admin review.'
                 : 'Comment posted successfully!'
@@ -603,7 +612,8 @@ async function handleModerateComment(action, req, res, next) {
         const result = await catalogStore.moderateAssignmentComment({
             id: body.id,
             commentId: body.commentId,
-            action
+            action,
+            updatedBy: (req.user && req.user.username) || 'admin'
         });
         if (result && result.validationError) {
             return res.status(400).json({ success: false, message: result.validationError });
@@ -611,12 +621,17 @@ async function handleModerateComment(action, req, res, next) {
         if (result && result.notFound) {
             return res.status(404).json({ success: false, message: 'Assignment or comment not found.' });
         }
+        if (result && result.error) {
+            return res.status(500).json({ success: false, message: result.error.message || 'Failed to update comment.' });
+        }
         return res.status(200).json({
             success: true,
             id: result.id,
             commentId: result.commentId,
             action: result.action,
-            comments: result.comments
+            comments: result.comments,
+            catalog_version: result.catalog_version,
+            updated_at: result.updated_at
         });
     } catch (err) {
         next(err);

@@ -1196,3 +1196,382 @@ test('Public comments, admin moderation, whitelist, burst metric dedupe & spam-p
     assert.equal(freshSettings.statusCode, 200);
     assert.equal(freshSettings.jsonBody.settings.comments.holdForReview, true);
 });
+
+test('Review #34 fixes: 500 on comment/metric errors, catalog_version bump, draft publish preserves comments+settings, IP rate-limit across sessionId rotation & restart survival without DB row', async () => {
+    const adminPath = path.join(__dirname, '../config/supabaseAdmin.js');
+    const storePath = path.join(__dirname, '../utils/catalogStore.js');
+    const authMwPath = path.join(__dirname, '../middleware/authMiddleware.js');
+    const tokenUtilsPath = path.join(__dirname, '../utils/tokenUtils.js');
+    const assRoutesPath = path.join(__dirname, '../routes/assignmentRoutes.js');
+    const catRoutesPath = path.join(__dirname, '../routes/catalogRoutes.js');
+    const Module = require('module');
+
+    let storedCatalog = {
+        schema_version: 2,
+        catalog_version: 10,
+        updated_at: '2026-12-14T10:00:00.000Z',
+        updated_by: 'admin',
+        branches: [{ code: 'CE', name: 'CE', order: 1 }],
+        semesters: [{ id: 'Semester 2', name: 'Semester 2', order: 1 }],
+        subjects: [{ id: 'dsa', code: 'CE25PCC-202', title: 'Data Structure [DS]', branches: ['CE'], semester: 'Semester 2', chapters: [] }],
+        assignments: [
+            {
+                id: 'ass-db-1',
+                subject_key: 'dsa',
+                chapter_id: 'dsa-u1',
+                num: 1,
+                title: 'With DB Row',
+                question_file: 'Q1.pdf',
+                question_data_url: 'https://example.supabase.co/storage/v1/object/public/academic-files/q1.pdf',
+                views: 5,
+                downloads: 1,
+                comments: []
+            },
+            {
+                id: 'ass-cat-only',
+                subject_key: 'dsa',
+                chapter_id: 'dsa-u2',
+                num: 2,
+                title: 'Catalog Only No DB Row',
+                question_file: '',
+                question_data_url: '',
+                views: 10,
+                downloads: 3,
+                comments: []
+            }
+        ],
+        docs: {},
+        deleted_keys_global: [],
+        settings: {
+            comments: {
+                enabled: true,
+                slowModeSeconds: 0,
+                maxPerUserPerAssignmentPerDay: 2,
+                holdForReview: false,
+                hideExistingWhenOff: false
+            }
+        }
+    };
+
+    const dbRow = {
+        id: 'ass-db-1',
+        subject_key: 'dsa',
+        chapter_id: 'dsa-u1',
+        title: 'With DB Row',
+        question_file: 'Q1.pdf',
+        question_data_url: 'https://example.supabase.co/storage/v1/object/public/academic-files/q1.pdf',
+        views: 5,
+        downloads: 1,
+        comments: []
+    };
+
+    let failDbUpdate = false;
+    let failStorageUpload = false;
+
+    require.cache[adminPath] = {
+        id: adminPath,
+        filename: adminPath,
+        loaded: true,
+        exports: {
+            storage: {
+                from: () => ({
+                    download: async (filePath) => {
+                        if (filePath.includes('catalog_meta.json')) {
+                            return { data: Buffer.from(JSON.stringify({ catalog_version: storedCatalog.catalog_version, updated_at: storedCatalog.updated_at, updated_by: storedCatalog.updated_by })), error: null };
+                        }
+                        if (filePath.includes('catalog.json')) {
+                            return { data: Buffer.from(JSON.stringify(storedCatalog)), error: null };
+                        }
+                        return { data: null, error: { message: 'not found' } };
+                    },
+                    upload: async (filePath, buf) => {
+                        if (failStorageUpload) {
+                            return { error: { message: 'Mock storage upload failure' } };
+                        }
+                        if (filePath.includes('catalog.json')) {
+                            storedCatalog = JSON.parse(buf.toString('utf8'));
+                        } else if (filePath.includes('catalog_meta.json')) {
+                            const meta = JSON.parse(buf.toString('utf8'));
+                            storedCatalog.catalog_version = meta.catalog_version;
+                            storedCatalog.updated_at = meta.updated_at;
+                        }
+                        return { error: null };
+                    }
+                })
+            },
+            from: (table) => ({
+                select: () => ({
+                    eq: (col, val) => ({
+                        maybeSingle: async () => ({
+                            data: table === 'assignments' && val === dbRow.id ? { ...dbRow, comments: [...dbRow.comments] } : null,
+                            error: null
+                        }),
+                        then: (resolve) => resolve({
+                            data: table === 'users' && val === 'admin' ? [{ username: 'admin', is_admin: true }] : [],
+                            error: null
+                        })
+                    }),
+                    then: (resolve) => resolve({
+                        data: table === 'assignments' ? [{ ...dbRow, comments: [...dbRow.comments] }] : [],
+                        error: null
+                    })
+                }),
+                update: (patch) => ({
+                    eq: async (col, val) => {
+                        if (failDbUpdate) {
+                            return { error: { message: 'Mock DB update failed' } };
+                        }
+                        if (table === 'assignments' && val === dbRow.id) {
+                            if (typeof patch.views === 'number') dbRow.views = patch.views;
+                            if (typeof patch.downloads === 'number') dbRow.downloads = patch.downloads;
+                            if (Array.isArray(patch.comments)) dbRow.comments = patch.comments;
+                        }
+                        return { error: null };
+                    }
+                }),
+                upsert: async () => ({ error: null }),
+                delete: () => ({ in: async () => ({ error: null }) })
+            })
+        }
+    };
+
+    require.cache[tokenUtilsPath] = {
+        id: tokenUtilsPath,
+        filename: tokenUtilsPath,
+        loaded: true,
+        exports: {
+            verifyToken: (tok) => (tok === 'admin-jwt' ? { username: 'admin', is_admin: true } : null)
+        }
+    };
+
+    require.cache[authMwPath] = {
+        id: authMwPath,
+        filename: authMwPath,
+        loaded: true,
+        exports: {
+            protect: (req, res, next) => {
+                if (req.headers.authorization === 'Bearer admin-jwt') {
+                    req.user = { username: 'admin', is_admin: true };
+                    return next();
+                }
+                return res.status(401).json({ success: false, message: 'Unauthorized' });
+            },
+            requireAdmin: (req, res, next) => {
+                if (req.user && req.user.is_admin) return next();
+                return res.status(403).json({ success: false, message: 'Admin required' });
+            }
+        }
+    };
+
+    function createMiniRouter() {
+        const routes = [];
+        const add = (method, routePath, handlers) => routes.push({ method, path: routePath, handlers });
+        return { routes, get: (p, ...h) => add('GET', p, h), post: (p, ...h) => add('POST', p, h), put: (p, ...h) => add('PUT', p, h) };
+    }
+
+    const origLoad = Module._load;
+    Module._load = function (request) {
+        if (request === 'express') return { Router: createMiniRouter };
+        if (request === 'multer') {
+            const fn = () => ({ single: () => (req, res, next) => next() });
+            fn.memoryStorage = () => ({});
+            return fn;
+        }
+        return origLoad.apply(this, arguments);
+    };
+
+    let assRouter, catRouter, catalogStore;
+    try {
+        delete require.cache[storePath];
+        delete require.cache[assRoutesPath];
+        delete require.cache[catRoutesPath];
+        catalogStore = require(storePath);
+        catalogStore.resetForTests();
+        assRouter = require(assRoutesPath);
+        catRouter = require(catRoutesPath);
+    } finally {
+        Module._load = origLoad;
+    }
+
+    async function invokeRoute(router, method, routePath, { body = {}, query = {}, headers = {}, ip = '10.0.0.50' } = {}) {
+        const route = router.routes.find(r => r.method === method && r.path === routePath);
+        assert.ok(route);
+        const req = { method, path: routePath, body, query, headers, ip };
+        let resolved = false;
+        const result = { statusCode: 200, headers: {}, jsonBody: null };
+        const res = {
+            set(k, v) { if (typeof k === 'object') Object.assign(result.headers, k); else result.headers[k] = v; return res; },
+            status(code) { result.statusCode = code; return res; },
+            json(payload) { result.jsonBody = payload; resolved = true; return res; },
+            end() { resolved = true; return res; }
+        };
+        for (const fn of route.handlers) {
+            if (resolved) break;
+            let nextCalled = false;
+            await fn(req, res, (err) => { if (err) throw err; nextCalled = true; });
+            if (!nextCalled && !resolved) break;
+        }
+        return result;
+    }
+
+    // (A) DB/Storage error on comment persist fails with 500; success bumps catalog_version on add/approve/delete
+    failDbUpdate = true;
+    const dbErrComment = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.0.1.1',
+        body: { id: 'ass-db-1', name: 'S1', text: 'Should fail on DB error', sessionId: 's-err-1' }
+    });
+    assert.equal(dbErrComment.statusCode, 500);
+    failDbUpdate = false;
+
+    failStorageUpload = true;
+    const storageErrComment = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.0.1.2',
+        body: { id: 'ass-db-1', name: 'S2', text: 'Should fail on Storage error', sessionId: 's-err-2' }
+    });
+    assert.equal(storageErrComment.statusCode, 500);
+    failStorageUpload = false;
+
+    // Comment add bumps catalog_version (10 -> 11)
+    await invokeRoute(catRouter, 'POST', '/settings', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { comments: { enabled: true, slowModeSeconds: 0, maxPerUserPerAssignmentPerDay: 2, holdForReview: true } }
+    });
+    const verBeforeAdd = storedCatalog.catalog_version;
+    const okAdd = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.0.1.3',
+        body: { id: 'ass-db-1', name: 'Maya', text: 'Bumps catalog_version!', sessionId: 's-maya' }
+    });
+    assert.equal(okAdd.statusCode, 201);
+    assert.equal(okAdd.jsonBody.catalog_version, verBeforeAdd + 1);
+    const addedId = okAdd.jsonBody.comment.id;
+
+    // Approve bumps catalog_version (+1)
+    const okApprove = await invokeRoute(assRouter, 'POST', '/comment/approve', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { id: 'ass-db-1', commentId: addedId }
+    });
+    assert.equal(okApprove.statusCode, 200);
+    assert.equal(okApprove.jsonBody.catalog_version, verBeforeAdd + 2);
+
+    // (B) Publishing an older draft AFTER student comment & settings update keeps server comments (server wins) + settings
+    const studentKeep = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.0.1.4',
+        body: { id: 'ass-db-1', name: 'Dev', text: 'Must survive draft publish', sessionId: 's-dev' }
+    });
+    assert.equal(studentKeep.statusCode, 201);
+    const devCommentId = studentKeep.jsonBody.comment.id;
+
+    const staleDraftPayload = {
+        ...JSON.parse(JSON.stringify(storedCatalog)),
+        settings: {
+            comments: {
+                enabled: false,
+                slowModeSeconds: 99,
+                maxPerUserPerAssignmentPerDay: 99,
+                holdForReview: false,
+                hideExistingWhenOff: true
+            }
+        },
+        assignments: [
+            {
+                ...storedCatalog.assignments[0],
+                title: 'Updated By Admin Draft',
+                // Older draft has stale status 'pending' for addedId and is completely missing studentKeep!
+                comments: [
+                    { id: addedId, name: 'Maya', text: 'Bumps catalog_version!', date: 'Today', status: 'pending' }
+                ]
+            },
+            storedCatalog.assignments[1]
+        ]
+    };
+
+    const pubRes = await catalogStore.saveCatalogState({
+        data: staleDraftPayload,
+        forceOverwrite: true,
+        updatedBy: 'admin'
+    });
+    assert.equal(pubRes.conflict, false);
+    const pubAss = pubRes.catalog.assignments.find(a => a.id === 'ass-db-1');
+    assert.equal(pubAss.title, 'Updated By Admin Draft');
+    // Server approved status wins & student's newer comment is preserved!
+    assert.equal(pubAss.comments.find(c => c.id === addedId).status, 'approved');
+    assert.ok(pubAss.comments.some(c => c.id === devCommentId && c.text === 'Must survive draft publish'));
+    // Server settings preserved (NOT overwritten by stale draft!)
+    assert.equal(pubRes.catalog.settings.comments.enabled, true);
+    assert.equal(pubRes.catalog.settings.comments.maxPerUserPerAssignmentPerDay, 2);
+    assert.equal(pubRes.catalog.settings.comments.holdForReview, true);
+
+    // Delete bumps catalog_version (+1)
+    const verBeforeDelete = storedCatalog.catalog_version;
+    const okDelete = await invokeRoute(assRouter, 'POST', '/comment/delete', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { id: 'ass-db-1', commentId: devCommentId }
+    });
+    assert.equal(okDelete.statusCode, 200);
+    assert.equal(okDelete.jsonBody.catalog_version, verBeforeDelete + 1);
+
+    // (C) Rotating sessionId from one IP still hits slow-mode 429 & daily-limit 429
+    await invokeRoute(catRouter, 'POST', '/settings', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { comments: { enabled: true, slowModeSeconds: 30, maxPerUserPerAssignmentPerDay: 2, holdForReview: false } }
+    });
+    const origNow = Date.now;
+    let fakeTime = 1850000000000;
+    Date.now = () => fakeTime;
+    try {
+        const r1 = await invokeRoute(assRouter, 'POST', '/comment', {
+            ip: '10.0.9.9',
+            body: { id: 'ass-db-1', name: 'Spammer', text: 'Msg 1', sessionId: 'rot-sess-1' }
+        });
+        assert.equal(r1.statusCode, 201);
+
+        // Rotate sessionId from SAME IP within 30s -> blocked by slow mode (429)
+        fakeTime += 2000;
+        const r2 = await invokeRoute(assRouter, 'POST', '/comment', {
+            ip: '10.0.9.9',
+            body: { id: 'ass-db-1', name: 'Spammer', text: 'Msg 2 rotated', sessionId: 'rot-sess-2' }
+        });
+        assert.equal(r2.statusCode, 429);
+        assert.equal(r2.jsonBody.code, 'SLOW_MODE');
+
+        // Wait past 30s -> Msg 2 succeeds (2/2 daily limit for IP 10.0.9.9)
+        fakeTime += 31000;
+        const r3 = await invokeRoute(assRouter, 'POST', '/comment', {
+            ip: '10.0.9.9',
+            body: { id: 'ass-db-1', name: 'Spammer', text: 'Msg 2 after wait', sessionId: 'rot-sess-2' }
+        });
+        assert.equal(r3.statusCode, 201);
+
+        // Wait past 30s again and rotate sessionId -> hits daily limit (429 DAILY_LIMIT)
+        fakeTime += 31000;
+        const r4 = await invokeRoute(assRouter, 'POST', '/comment', {
+            ip: '10.0.9.9',
+            body: { id: 'ass-db-1', name: 'Spammer', text: 'Msg 3 over daily limit', sessionId: 'rot-sess-3' }
+        });
+        assert.equal(r4.statusCode, 429);
+        assert.equal(r4.jsonBody.code, 'DAILY_LIMIT');
+    } finally {
+        Date.now = origNow;
+    }
+
+    // (D) incrementAssignmentMetric checks DB update errors (500) AND survives restart for assignment with NO DB row
+    failDbUpdate = true;
+    const metricErrRes = await invokeRoute(assRouter, 'POST', '/metric', {
+        ip: '10.0.2.1',
+        body: { id: 'ass-db-1', metric: 'view', slot: 'default', sessionId: 'm-err-1' }
+    });
+    assert.equal(metricErrRes.statusCode, 500);
+    failDbUpdate = false;
+
+    const catOnlyMetric = await invokeRoute(assRouter, 'POST', '/metric', {
+        ip: '10.0.2.2',
+        body: { id: 'ass-cat-only', metric: 'view', slot: 'default', sessionId: 'm-cat-1' }
+    });
+    assert.equal(catOnlyMetric.statusCode, 200);
+    assert.equal(catOnlyMetric.jsonBody.views, 11);
+
+    // Simulate process restart: wipe in-memory cache + overlay and confirm count survives
+    catalogStore.resetForTests();
+    const afterRestartMetrics = await catalogStore.getAssignmentMetrics(['dsa']);
+    assert.equal(afterRestartMetrics['ass-cat-only'].views, 11);
+});
