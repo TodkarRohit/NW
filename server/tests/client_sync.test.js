@@ -1614,3 +1614,163 @@ test('Review #34 fixes: 500 on comment/metric errors, catalog_version bump, draf
         assert.equal(rapidAdm.jsonBody.pending, false);
     }
 });
+
+test('CORS preflight OPTIONS allows X-Client-Session and all frontend custom request headers', async () => {
+    const http = require('node:http');
+    const Module = require('module');
+    const serverPath = path.join(__dirname, '../server.js');
+    const dotenvStub = { config: () => ({ parsed: {} }) };
+    const helmetStub = () => (_req, _res, next) => next && next();
+    const routerNoop = (_req, _res, next) => next && next();
+
+    let capturedCorsOptions = null;
+    const middlewares = [];
+    const expressStub = () => ({
+        set() {},
+        use(fn) {
+            if (typeof fn === 'function') middlewares.push(fn);
+        },
+        get() {}
+    });
+    expressStub.json = () => (_req, _res, next) => next && next();
+    expressStub.urlencoded = () => (_req, _res, next) => next && next();
+
+    const corsStub = (opts) => {
+        capturedCorsOptions = opts;
+        const allowedList = Array.isArray(opts.allowedHeaders) ? opts.allowedHeaders : [];
+        const allowedLower = new Set(allowedList.map(h => String(h).toLowerCase()));
+        return (req, res, next) => {
+            const origin = req.headers.origin;
+            opts.origin(origin, (err, allowed) => {
+                if (err || !allowed) {
+                    res.statusCode = 403;
+                    res.end();
+                    return;
+                }
+                if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
+                if (opts.credentials) res.setHeader('Access-Control-Allow-Credentials', 'true');
+                if (req.method === 'OPTIONS') {
+                    const reqHeaders = String(req.headers['access-control-request-headers'] || '')
+                        .split(',')
+                        .map(h => h.trim().toLowerCase())
+                        .filter(Boolean);
+                    const missing = reqHeaders.filter(h => !allowedLower.has(h));
+                    if (opts.methods) res.setHeader('Access-Control-Allow-Methods', opts.methods.join(','));
+                    if (missing.length > 0) {
+                        res.statusCode = 403;
+                        res.end(`Disallowed CORS headers: ${missing.join(',')}`);
+                        return;
+                    }
+                    res.setHeader('Access-Control-Allow-Headers', allowedList.join(','));
+                    res.statusCode = 204;
+                    res.end();
+                    return;
+                }
+                if (next) next();
+            });
+        };
+    };
+
+    const origLoad = Module._load;
+    const origJwtSecret = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-cors-jwt-secret';
+
+    const cachedKeysToClear = [
+        serverPath,
+        path.join(__dirname, '../routes/authRoutes.js'),
+        path.join(__dirname, '../routes/assignmentRoutes.js'),
+        path.join(__dirname, '../routes/subjectRoutes.js'),
+        path.join(__dirname, '../routes/catalogRoutes.js'),
+        path.join(__dirname, '../middleware/errorMiddleware.js')
+    ];
+    for (const k of cachedKeysToClear) delete require.cache[k];
+
+    Module._load = function (request, parent, isMain) {
+        if (request === 'dotenv') return dotenvStub;
+        if (request === 'express') return expressStub;
+        if (request === 'cors') return corsStub;
+        if (request === 'helmet') return helmetStub;
+        if (parent && parent.filename === serverPath) {
+            if (request.startsWith('./routes/')) return routerNoop;
+            if (request === './middleware/errorMiddleware') {
+                return { notFoundHandler: routerNoop, errorHandler: routerNoop };
+            }
+        }
+        return origLoad.apply(this, arguments);
+    };
+
+    try {
+        require(serverPath);
+    } finally {
+        Module._load = origLoad;
+        if (origJwtSecret === undefined) delete process.env.JWT_SECRET;
+        else process.env.JWT_SECRET = origJwtSecret;
+        for (const k of cachedKeysToClear) delete require.cache[k];
+    }
+
+    assert.ok(capturedCorsOptions, 'server.js should pass corsOptions to cors()');
+    const configuredLower = capturedCorsOptions.allowedHeaders.map(h => h.toLowerCase());
+    assert.ok(configuredLower.includes('x-client-session'), 'corsOptions.allowedHeaders must include X-Client-Session');
+    assert.ok(configuredLower.includes('authorization'), 'corsOptions.allowedHeaders must include Authorization');
+    assert.ok(configuredLower.includes('content-type'), 'corsOptions.allowedHeaders must include Content-Type');
+
+    // Also audit every custom header sent via fetch() across frontend JS files
+    const frontendDirs = ['assets', 'login', 'assignments'];
+    const sentHeaderNames = new Set();
+    for (const dir of frontendDirs) {
+        const absDir = path.join(__dirname, '../..', dir);
+        for (const entry of fs.readdirSync(absDir)) {
+            if (!entry.endsWith('.js')) continue;
+            const src = fs.readFileSync(path.join(absDir, entry), 'utf8');
+            for (const m of src.matchAll(/headers\s*:\s*\{([\s\S]*?)\}/g)) {
+                for (const keyMatch of m[1].matchAll(/['"]([A-Za-z0-9-]+)['"]\s*:/g)) {
+                    sentHeaderNames.add(keyMatch[1].toLowerCase());
+                }
+            }
+            for (const m of src.matchAll(/headers\[['"]([A-Za-z0-9-]+)['"]\]\s*=/g)) {
+                sentHeaderNames.add(m[1].toLowerCase());
+            }
+        }
+    }
+    for (const hdr of sentHeaderNames) {
+        assert.ok(configuredLower.includes(hdr), `Frontend header "${hdr}" must be present in server.js CORS allowedHeaders`);
+    }
+
+    // Exercise actual OPTIONS preflight HTTP request through captured CORS middleware
+    const srv = http.createServer((req, res) => {
+        let i = 0;
+        const step = () => {
+            if (i < middlewares.length) {
+                middlewares[i++](req, res, step);
+            } else {
+                res.statusCode = 200;
+                res.end('ok');
+            }
+        };
+        step();
+    });
+
+    await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    try {
+        const { port } = srv.address();
+        for (const endpoint of ['/api/assignments/comment', '/api/assignments/metric']) {
+            const preflightRes = await fetch(`http://127.0.0.1:${port}${endpoint}`, {
+                method: 'OPTIONS',
+                headers: {
+                    Origin: 'https://notes.nmietworks.workers.dev',
+                    'Access-Control-Request-Method': 'POST',
+                    'Access-Control-Request-Headers': 'content-type,x-client-session'
+                }
+            });
+            assert.equal(preflightRes.status, 204);
+            assert.equal(preflightRes.headers.get('access-control-allow-origin'), 'https://notes.nmietworks.workers.dev');
+            const allowHeaders = String(preflightRes.headers.get('access-control-allow-headers') || '').toLowerCase();
+            assert.ok(allowHeaders.split(',').map(s => s.trim()).includes('x-client-session'),
+                `Expected Access-Control-Allow-Headers on ${endpoint} preflight to contain x-client-session, got "${allowHeaders}"`);
+            assert.ok(allowHeaders.split(',').map(s => s.trim()).includes('content-type'),
+                `Expected Access-Control-Allow-Headers on ${endpoint} preflight to contain content-type, got "${allowHeaders}"`);
+        }
+    } finally {
+        await new Promise((resolve) => srv.close(resolve));
+    }
+});
