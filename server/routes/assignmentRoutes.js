@@ -538,7 +538,7 @@ router.post('/comment', async (req, res, next) => {
             });
         }
 
-        const includePending = await resolveOptionalAdmin(req);
+        const isAdminCaller = await resolveOptionalAdmin(req);
         const clientSession = String(body.sessionId || req.headers['x-client-session'] || '').trim().slice(0, 64);
         const ip = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
 
@@ -549,7 +549,8 @@ router.post('/comment', async (req, res, next) => {
             ip,
             sessionId: clientSession,
             sessionKey: `${ip}:${clientSession || 'anon'}`,
-            includePending
+            includePending: isAdminCaller,
+            isAdmin: isAdminCaller
         });
 
         res.set({

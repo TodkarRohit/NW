@@ -1386,7 +1386,7 @@ function buildCommentRateKeys({ ip, sessionId, sessionKey } = {}) {
     return keys;
 }
 
-async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', sessionKey = 'anon', includePending = false } = {}) {
+async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', sessionKey = 'anon', includePending = false, isAdmin = false } = {}) {
     const assId = String(id || '').trim();
     if (!assId || !/^[a-zA-Z0-9._-]{1,120}$/.test(assId)) {
         return { validationError: 'Valid assignment ID is required.' };
@@ -1406,7 +1406,7 @@ async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', s
         const settings = normalizeCatalogSettings(current.catalog && current.catalog.settings);
         const cfg = settings.comments;
 
-        if (!cfg.enabled) {
+        if (!cfg.enabled && !isAdmin) {
             return {
                 disabled: true,
                 statusCode: 403,
@@ -1437,61 +1437,64 @@ async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', s
         const rateKeys = buildCommentRateKeys({ ip, sessionId, sessionKey });
         const now = Date.now();
 
-        // Identical duplicate burst guard (5s) across IP and sessionId
+        // Identical duplicate burst guard (5s) across IP and sessionId (skipped for admins)
         const normalizedText = cleanText.toLowerCase();
-        for (const rk of rateKeys) {
-            const burstExp = commentBurstDedupeMap.get(`${rk}:${assId}:${normalizedText}`) || 0;
-            if (burstExp > now) {
-                const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
-                return {
-                    deduped: true,
-                    comments: filterVisibleComments(existingList, cfg, includePending),
-                    settings: cfg,
-                    catalog_version: current.version || 0,
-                    updated_at: current.updatedAt || null
-                };
-            }
-        }
-
-        // Slow mode check across BOTH IP and sessionId
-        if (cfg.slowModeSeconds > 0) {
-            const windowMs = cfg.slowModeSeconds * 1000;
-            let maxRemainingSec = 0;
+        if (!isAdmin) {
             for (const rk of rateKeys) {
-                const lastPosted = commentSlowModeMap.get(rk) || 0;
-                const elapsedMs = now - lastPosted;
-                if (lastPosted > 0 && elapsedMs < windowMs) {
-                    const rem = Math.max(1, Math.ceil((windowMs - elapsedMs) / 1000));
-                    if (rem > maxRemainingSec) maxRemainingSec = rem;
-                }
-            }
-            if (maxRemainingSec > 0) {
-                return {
-                    rateLimited: true,
-                    code: 'SLOW_MODE',
-                    statusCode: 429,
-                    retryAfterSeconds: maxRemainingSec,
-                    message: `Slow mode is active. Please wait ${maxRemainingSec}s before posting another comment.`
-                };
-            }
-        }
-
-        // Daily limit per assignment per day across BOTH IP and sessionId
-        const dayKey = new Date(now).toISOString().slice(0, 10);
-        if (cfg.maxPerUserPerAssignmentPerDay > 0) {
-            for (const rk of rateKeys) {
-                const curDaily = commentDailyCountMap.get(`${dayKey}:${rk}:${assId}`) || 0;
-                if (curDaily >= cfg.maxPerUserPerAssignmentPerDay) {
+                const burstExp = commentBurstDedupeMap.get(`${rk}:${assId}:${normalizedText}`) || 0;
+                if (burstExp > now) {
+                    const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
                     return {
-                        rateLimited: true,
-                        code: 'DAILY_LIMIT',
-                        statusCode: 429,
-                        message: `Daily limit reached (${cfg.maxPerUserPerAssignmentPerDay} comments per assignment per day).`
+                        deduped: true,
+                        comments: filterVisibleComments(existingList, cfg, includePending),
+                        settings: cfg,
+                        catalog_version: current.version || 0,
+                        updated_at: current.updatedAt || null
                     };
                 }
             }
+
+            // Slow mode check across BOTH IP and sessionId
+            if (cfg.slowModeSeconds > 0) {
+                const windowMs = cfg.slowModeSeconds * 1000;
+                let maxRemainingSec = 0;
+                for (const rk of rateKeys) {
+                    const lastPosted = commentSlowModeMap.get(rk) || 0;
+                    const elapsedMs = now - lastPosted;
+                    if (lastPosted > 0 && elapsedMs < windowMs) {
+                        const rem = Math.max(1, Math.ceil((windowMs - elapsedMs) / 1000));
+                        if (rem > maxRemainingSec) maxRemainingSec = rem;
+                    }
+                }
+                if (maxRemainingSec > 0) {
+                    return {
+                        rateLimited: true,
+                        code: 'SLOW_MODE',
+                        statusCode: 429,
+                        retryAfterSeconds: maxRemainingSec,
+                        message: `Slow mode is active. Please wait ${maxRemainingSec}s before posting another comment.`
+                    };
+                }
+            }
+
+            // Daily limit per assignment per day across BOTH IP and sessionId
+            const dayKey = new Date(now).toISOString().slice(0, 10);
+            if (cfg.maxPerUserPerAssignmentPerDay > 0) {
+                for (const rk of rateKeys) {
+                    const curDaily = commentDailyCountMap.get(`${dayKey}:${rk}:${assId}`) || 0;
+                    if (curDaily >= cfg.maxPerUserPerAssignmentPerDay) {
+                        return {
+                            rateLimited: true,
+                            code: 'DAILY_LIMIT',
+                            statusCode: 429,
+                            message: `Daily limit reached (${cfg.maxPerUserPerAssignmentPerDay} comments per assignment per day).`
+                        };
+                    }
+                }
+            }
         }
 
+        const dayKey = new Date(now).toISOString().slice(0, 10);
         const nowDate = new Date(now);
         const formattedDate = nowDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
         const newComment = {
@@ -1500,7 +1503,7 @@ async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', s
             text: cleanText,
             date: formattedDate,
             createdAt: nowDate.toISOString(),
-            status: cfg.holdForReview ? 'pending' : 'approved'
+            status: (cfg.holdForReview && !isAdmin) ? 'pending' : 'approved'
         };
 
         const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
@@ -1514,18 +1517,20 @@ async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', s
             return { error: persistRes.error };
         }
 
-        rateKeys.forEach((rk) => {
-            commentBurstDedupeMap.set(`${rk}:${assId}:${normalizedText}`, now + 5000);
-            commentSlowModeMap.set(rk, now);
-            const dk = `${dayKey}:${rk}:${assId}`;
-            commentDailyCountMap.set(dk, (commentDailyCountMap.get(dk) || 0) + 1);
-        });
+        if (!isAdmin) {
+            rateKeys.forEach((rk) => {
+                commentBurstDedupeMap.set(`${rk}:${assId}:${normalizedText}`, now + 5000);
+                commentSlowModeMap.set(rk, now);
+                const dk = `${dayKey}:${rk}:${assId}`;
+                commentDailyCountMap.set(dk, (commentDailyCountMap.get(dk) || 0) + 1);
+            });
+        }
 
         return {
             id: assId,
             comment: newComment,
             pending: newComment.status === 'pending',
-            comments: filterVisibleComments(persistRes.comments, cfg, includePending),
+            comments: filterVisibleComments(persistRes.comments, cfg, includePending || isAdmin),
             settings: cfg,
             catalog_version: persistRes.catalog_version,
             updated_at: persistRes.updated_at

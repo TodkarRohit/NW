@@ -1574,4 +1574,43 @@ test('Review #34 fixes: 500 on comment/metric errors, catalog_version bump, draf
     catalogStore.resetForTests();
     const afterRestartMetrics = await catalogStore.getAssignmentMetrics(['dsa']);
     assert.equal(afterRestartMetrics['ass-cat-only'].views, 11);
+
+    // (E) Admin bypass on comments OFF + rapid admin posts not rate-limited; student remains blocked (403)
+    const offRes = await invokeRoute(catRouter, 'POST', '/settings', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { comments: { enabled: false, hideExistingWhenOff: false, slowModeSeconds: 60, maxPerUserPerAssignmentPerDay: 1, holdForReview: true } }
+    });
+    assert.equal(offRes.statusCode, 200);
+
+    const stuBlockedOff = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.0.8.8',
+        body: { id: 'ass-db-1', name: 'Student', text: 'Should get 403 when comments OFF', sessionId: 'stu-off-1' }
+    });
+    assert.equal(stuBlockedOff.statusCode, 403);
+    assert.equal(stuBlockedOff.jsonBody.code, 'COMMENTS_DISABLED');
+
+    const adminPostOff = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.0.8.1',
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { id: 'ass-db-1', name: 'Admin', text: 'Official admin note while comments OFF', sessionId: 'adm-off-1' }
+    });
+    assert.equal(adminPostOff.statusCode, 201);
+    assert.equal(adminPostOff.jsonBody.pending, false);
+    assert.ok(adminPostOff.jsonBody.comments.some(c => c.id === adminPostOff.jsonBody.comment.id && c.status === 'approved'));
+
+    // Visible on GET /comments (public when hideExistingWhenOff is false, and admin)
+    const pubCheckOff = await invokeRoute(assRouter, 'GET', '/comments', { query: { id: 'ass-db-1' } });
+    assert.equal(pubCheckOff.statusCode, 200);
+    assert.ok(pubCheckOff.jsonBody.commentsByAssignment['ass-db-1'].some(c => c.id === adminPostOff.jsonBody.comment.id));
+
+    // Rapid subsequent admin posts from same IP & sessionId bypass slowModeSeconds=60 and maxPerUserPerAssignmentPerDay=1
+    for (let k = 1; k <= 3; k++) {
+        const rapidAdm = await invokeRoute(assRouter, 'POST', '/comment', {
+            ip: '10.0.8.1',
+            headers: { authorization: 'Bearer admin-jwt' },
+            body: { id: 'ass-db-1', name: 'Admin', text: `Rapid admin announcement #${k}`, sessionId: 'adm-off-1' }
+        });
+        assert.equal(rapidAdm.statusCode, 201);
+        assert.equal(rapidAdm.jsonBody.pending, false);
+    }
 });
