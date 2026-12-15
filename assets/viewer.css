@@ -3017,3 +3017,16 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
     .viewer-header .admin-toggle-btn #adminBtnText, .assignments-header .admin-toggle-btn #adminBtnText { display: none !important; }
     .viewer-header .admin-toggle-btn, .assignments-header .admin-toggle-btn { padding: 6px 9px !important; }
 }
+
+/* Desktop: Publish + Upload buttons move to top-right empty area */
+@media (min-width: 1024px) {
+    .viewer-header { position: relative; }
+    .viewer-header #publishBtn, .viewer-header #uploadFileBtn { position: absolute; top: 62px; z-index: 60; }
+    .viewer-header #publishBtn { right: 230px; }
+    .viewer-header #uploadFileBtn { right: 24px; }
+}
+/* Mobile: resource tab pills never clip text */
+@media (max-width: 480px) {
+    .res-tab-pill { font-size: 0.72rem !important; padding: 6px 8px !important; white-space: nowrap; }
+    .res-tabs, .resource-tabs { flex-wrap: wrap !important; justify-content: center !important; }
+}
