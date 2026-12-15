@@ -3040,3 +3040,10 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
 }
 /* Search input: keep placeholder clear of Ctrl+K badges */
 .search-input, input[type="search"] { padding-right: 92px !important; }
+
+/* Fix 2: chapter sidebar never overflows horizontally */
+.chapter-list { overflow-x: hidden !important; }
+.chapter-item { min-width: 0 !important; max-width: 100% !important; box-sizing: border-box; }
+.chapter-item * { min-width: 0; }
+.chapter-item .chapter-title, .chapter-item .unit-title { overflow-wrap: anywhere; }
+.chapter-item .admin-actions, .chapter-item .unit-actions { flex-shrink: 0; flex-wrap: wrap; }
