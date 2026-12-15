@@ -2375,3 +2375,69 @@ test('Assignments Question and Solution panels both show admin Update in Downloa
     assert.ok(item.answerDataUrl.includes('/solutions/'));
     assert.equal(item.questionFile, 'New_Question.pdf', 'Solution update must not modify Question file');
 });
+
+test('Assignments mobile cleanup: compact single-row segmented control, no Chapters/Units box, inline pills only when units exist', () => {
+    const assHtml = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.html'), 'utf8');
+    const assCss = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.css'), 'utf8');
+    const assJs = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.js'), 'utf8');
+
+    // (2) Single-row segmented control (Both | Questions | Answers), no tall block or duplicate column-header-banner
+    assert.equal(assHtml.includes('Both (Side-by-Side)'), false, 'Tall "Both (Side-by-Side)" label must be replaced with "Both"');
+    assert.equal(assHtml.includes('id="columnHeaderBanner"'), false, 'Duplicate big QUESTIONS/ANSWERS columnHeaderBanner must be removed');
+    assert.equal(assHtml.includes('chevron-divider'), false, 'Chevron divider inside segmented bar must be removed');
+    assert.ok(/data-view="both"[\s\S]*?>\s*<span class="tab-label">[\s\S]*?Both<\/span>/m.test(assHtml));
+    assert.ok(/data-view="questions"[\s\S]*?Questions/.test(assHtml));
+    assert.ok(/data-view="answers"[\s\S]*?Answers/.test(assHtml));
+    assert.ok(assCss.includes('flex-direction: row !important;'), 'Mobile segmented bar must remain a single horizontal row');
+    assert.ok(assCss.includes('flex-wrap: nowrap !important;'), 'Mobile resource switcher pills must fit in a single compact row');
+
+    // (3) No 'Chapters / Units' box, no '0 Units' badge, inline unit pills hidden when subjectChapters is empty
+    assert.equal(assHtml.includes('<span>Chapters / Units</span>'), false, '"Chapters / Units" box heading must be removed');
+    assert.equal(assHtml.includes('class="chapter-nav-header"'), false, '.chapter-nav-header must be removed');
+    assert.equal(assHtml.includes('id="totalChaptersBadge"'), false, '"0 Units" badge must be removed');
+    assert.equal(assHtml.includes('class="chapter-nav-section"'), false, 'Boxed .chapter-nav-section must be replaced');
+    assert.ok(assHtml.includes('id="chapterNavSection"'), 'Lightweight inline unit bar #chapterNavSection should exist');
+
+    // Verify renderChapterNav behavior when subjectChapters is empty vs non-empty
+    const fnStart = assJs.indexOf('function renderChapterNav(');
+    const fnEnd = assJs.indexOf('// 8. Update Admin Upload Section UI');
+    assert.ok(fnStart >= 0 && fnEnd > fnStart);
+    const fnSrc = assJs.slice(fnStart, fnEnd).replace(/\n\s*\/\/ -+\s*$/, '');
+
+    const makeEl = () => ({ style: { display: '' }, innerHTML: '', className: '', children: [], appendChild(c) { this.children.push(c); }, addEventListener() {} });
+    const chapterSectionEl = makeEl();
+    const pillsContainerEl = makeEl();
+
+    const sb = {
+        chapterNavSection: chapterSectionEl,
+        chapterNavPills: pillsContainerEl,
+        subjectKey: 'dsa',
+        subjectChapters: [],
+        activeChapterId: 'all',
+        getCombinedAssignments: () => [{ id: 'a1', chapterId: 'dsa-u1' }, { id: 'a2', chapterId: 'dsa-u2' }],
+        isAssignmentsDisabledForPublic: () => false,
+        renderAssignments() {},
+        updateUploadChapterDropdown() {},
+        escapeHtml: (s) => String(s || ''),
+        document: { createElement: () => makeEl() }
+    };
+    vm.createContext(sb);
+    vm.runInContext(fnSrc, sb);
+
+    // 0 units -> hidden, 0 pills rendered (no lonely 'All Chapters' pill)
+    sb.renderChapterNav();
+    assert.equal(chapterSectionEl.style.display, 'none');
+    assert.equal(pillsContainerEl.children.length, 0);
+
+    // Real units -> visible, compact 'All' + unit pills rendered
+    sb.subjectChapters = [
+        { id: 'dsa-u1', unit: 'Unit 1', name: 'Arrays' },
+        { id: 'dsa-u2', unit: 'Unit 2', name: 'Trees' }
+    ];
+    sb.renderChapterNav();
+    assert.equal(chapterSectionEl.style.display, '');
+    assert.equal(pillsContainerEl.children.length, 3);
+    assert.ok(pillsContainerEl.children[0].innerHTML.includes('>All<'));
+    assert.ok(pillsContainerEl.children[1].innerHTML.includes('>Unit 1<'));
+    assert.ok(pillsContainerEl.children[2].innerHTML.includes('>Unit 2<'));
+});
