@@ -3019,7 +3019,7 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
 }
 
 /* Desktop: Publish + Upload buttons move to top-right empty area */
-@media (min-width: 1024px) {
+@media (min-width: 900px) {
     .viewer-header { position: relative; }
     .viewer-header #publishBtn, .viewer-header #uploadFileBtn { position: absolute; top: 62px; z-index: 60; }
     .viewer-header #publishBtn { right: 230px; }
