@@ -31,7 +31,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="../assets/styles.css?v=5.1">
+    <link rel="stylesheet" href="../assets/styles.css?v=5.2">
     <link rel="stylesheet" href="assignments.css?v=5.6">
 </head>
 
@@ -108,53 +108,27 @@
             <div id="assignmentSearchCounter" class="search-counter-badge" style="display:none; text-align:center; margin-top: 8px;"></div>
         </section>
 
-        <!-- 1. Visible Chapter / Unit Selection Navigation Bar -->
-        <section class="chapter-nav-section">
-            <div class="chapter-nav-header">
-                <div class="chapter-nav-title">
-                    <i class="fa-solid fa-folder-tree"></i>
-                    <span>Chapters / Units</span>
-                    <span class="chapter-badge-count" id="totalChaptersBadge">4 Units</span>
-                </div>
-                <span class="chapter-nav-hint"><i class="fa-solid fa-arrow-pointer"></i> Click a chapter name to view assignments</span>
-            </div>
-            <div class="chapter-nav-pills" id="chapterNavPills">
+        <!-- Inline Unit Filter Pills (shown only when subject defines real units) -->
+        <div class="inline-unit-pills-bar" id="chapterNavSection" style="display: none;">
+            <div class="chapter-nav-pills" id="chapterNavPills" aria-label="Filter assignments by unit">
                 <!-- Dynamically populated via JS -->
             </div>
-        </section>
+        </div>
 
-        <!-- 3. Top Split View Navigation / Tab Switcher -->
-        <section class="view-switcher-section">
-            <div class="split-tab-bar">
-                <button class="tab-btn active" data-view="both">
-                    <span class="tab-label"><i class="fa-solid fa-table-columns"></i> Both (Side-by-Side)</span>
+        <!-- Compact Single-Row Segmented View Switcher (Both | Questions | Answers) -->
+        <section class="view-switcher-section" aria-label="Assignment view mode">
+            <div class="split-tab-bar" role="tablist" aria-label="Assignment view">
+                <button type="button" class="tab-btn active" data-view="both" role="tab" aria-selected="true">
+                    <span class="tab-label"><i class="fa-solid fa-table-columns"></i> Both</span>
                 </button>
-                <button class="tab-btn" data-view="questions">
+                <button type="button" class="tab-btn" data-view="questions" role="tab" aria-selected="false">
                     <span class="tab-label"><i class="fa-solid fa-file-circle-question"></i> Questions</span>
                 </button>
-                <div class="chevron-divider">
-                    <i class="fa-solid fa-chevron-right"></i>
-                </div>
-                <button class="tab-btn" data-view="answers">
+                <button type="button" class="tab-btn" data-view="answers" role="tab" aria-selected="false">
                     <span class="tab-label"><i class="fa-solid fa-file-circle-check"></i> Answers</span>
                 </button>
             </div>
         </section>
-
-        <!-- 4. Column Header Banner (Questions < Chevron > Answers) -->
-        <div class="column-header-banner" id="columnHeaderBanner">
-            <div class="col-banner question-banner">
-                <i class="fa-solid fa-file-circle-question"></i>
-                <span>Questions</span>
-            </div>
-            <div class="banner-chevron">
-                <i class="fa-solid fa-angle-right"></i>
-            </div>
-            <div class="col-banner answer-banner">
-                <i class="fa-solid fa-file-circle-check"></i>
-                <span>Answers</span>
-            </div>
-        </div>
 
         <!-- 4. Admin Assignment Management Toolbar (Admin Only) -->
         <section id="adminUploadPortalSection" class="admin-ass-toolbar" style="display: none;"></section>
