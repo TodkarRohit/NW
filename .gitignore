@@ -10,8 +10,9 @@ server/.env.production
 *.env.local
 *.pem
 
-# Test coverage & reports
+# Test coverage, reports & screenshots
 coverage/
+docs/screenshots/
 
 # Logs
 logs
