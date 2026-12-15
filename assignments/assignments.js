@@ -1022,6 +1022,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             hideExistingWhenOff: false
         };
 
+    function normalizeCommentSlot(rawSlot) {
+        const s = String(rawSlot || '').trim().toLowerCase();
+        return (s === 'solution' || s === 'answer' || s === 'sol') ? 'solution' : 'question';
+    }
+
     function syncSettingsFromCatalogState() {
         if (typeof window.getCatalogSettings === 'function') {
             const c = window.getCatalogSettings().comments;
@@ -1409,6 +1414,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             </button>
         ` : '';
 
+        const commentSlot = isAnswer ? 'solution' : 'question';
+        const slotDiscussionLabel = isAnswer ? 'Solution Discussion' : 'Question Discussion';
         const commentsEnabled = commentsSettingsState.enabled !== false;
         const hideExistingWhenOff = Boolean(commentsSettingsState.hideExistingWhenOff);
         const pendingCountVal = Number(counts && counts.pendingComments) || 0;
@@ -1419,18 +1426,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         let commentControlsHtml = '';
         if (!commentsEnabled && !isAdmin) {
             commentControlsHtml = `
-                <button type="button" class="action-btn comment-btn is-comments-off" disabled aria-disabled="true" title="Comments are currently turned off by admin">
+                <button type="button" class="action-btn comment-btn is-comments-off" data-slot="${escapeHtml(commentSlot)}" disabled aria-disabled="true" title="Comments are currently turned off by admin">
                     <i class="fa-regular fa-comment-slash"></i> Comments Off
                 </button>
                 ${!hideExistingWhenOff && commentsCount > 0 ? `
-                    <button type="button" class="action-btn comment-read-btn" data-id="${escapeHtml(assId)}" data-title="${escapeHtml(assTitle)}" title="Read existing comments (posting disabled)">
+                    <button type="button" class="action-btn comment-read-btn" data-id="${escapeHtml(assId)}" data-title="${escapeHtml(assTitle)}" data-slot="${escapeHtml(commentSlot)}" title="Read ${slotDiscussionLabel.toLowerCase()} comments (posting disabled)">
                         <i class="fa-regular fa-comments"></i> View (${commentsCount})
                     </button>
                 ` : ''}
             `;
         } else {
             commentControlsHtml = `
-                <button type="button" class="action-btn comment-btn" data-id="${escapeHtml(assId)}" data-title="${escapeHtml(assTitle)}">
+                <button type="button" class="action-btn comment-btn" data-id="${escapeHtml(assId)}" data-title="${escapeHtml(assTitle)}" data-slot="${escapeHtml(commentSlot)}" title="Open ${slotDiscussionLabel}" aria-label="${slotDiscussionLabel} (${commentsCount})">
                     <i class="fa-regular fa-comment"></i> Comment (${commentsCount})${pendingBadgeHtml}
                 </button>
             `;
@@ -1627,12 +1634,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         filteredList.forEach((ass, assIdx) => {
             const counts = getStoredCounts(ass.id, ass.views, ass.downloads);
             const allAssComments = getStoredComments(ass.id, ass.comments);
-            const approvedComments = allAssComments.filter(c => !c || c.status !== 'pending');
-            const pendingComments = allAssComments.filter(c => c && c.status === 'pending');
-            const visibleCount = (!isAdminMode && commentsSettingsState.enabled === false && commentsSettingsState.hideExistingWhenOff)
-                ? 0
-                : approvedComments.length;
-            const panelCounts = { ...counts, pendingComments: pendingComments.length };
+            const isHiddenOff = (!isAdminMode && commentsSettingsState.enabled === false && commentsSettingsState.hideExistingWhenOff);
+            const questionComments = allAssComments.filter(c => c && normalizeCommentSlot(c.slot) === 'question');
+            const solutionComments = allAssComments.filter(c => c && normalizeCommentSlot(c.slot) === 'solution');
+            const qVisibleCount = isHiddenOff ? 0 : questionComments.filter(c => c.status !== 'pending').length;
+            const sVisibleCount = isHiddenOff ? 0 : solutionComments.filter(c => c.status !== 'pending').length;
+            const qPendingCount = questionComments.filter(c => c.status === 'pending').length;
+            const sPendingCount = solutionComments.filter(c => c.status === 'pending').length;
+            const qPanelCounts = { ...counts, pendingComments: qPendingCount };
+            const sPanelCounts = { ...counts, pendingComments: sPendingCount };
 
             const viewSessionKey = `ass_metric_viewed_${ass.id}`;
             if (allowMetricViewTracking && !sessionStorage.getItem(viewSessionKey)) {
@@ -1685,8 +1695,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 slot: 'question',
                 rawFile: ass.questionFile,
                 rawUrl: ass.questionDataUrl,
-                counts: panelCounts,
-                commentsCount: visibleCount,
+                counts: qPanelCounts,
+                commentsCount: qVisibleCount,
                 isAdmin: isAdminMode
             });
 
@@ -1699,8 +1709,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 slot: 'answer',
                 rawFile: ass.answerFile,
                 rawUrl: ass.answerDataUrl,
-                counts: panelCounts,
-                commentsCount: visibleCount,
+                counts: sPanelCounts,
+                commentsCount: sVisibleCount,
                 isAdmin: isAdminMode
             });
 
@@ -1829,6 +1839,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 13. Action Listeners (Download, Comment, Share, Full View)
     // ---------------------------------------------------------
     let activeCommentAssId = null;
+    let activeCommentSlot = 'question';
 
     function attachActionListeners() {
         // Download Buttons (both Question and Solution downloads persist to server counters)
@@ -1959,13 +1970,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
         });
 
-        // Comment Buttons (including read-only viewer button when comments OFF + existing readable)
+        // Comment Buttons (per Question / Solution slot; includes read-only viewer button when comments OFF + existing readable)
         document.querySelectorAll('.comment-btn:not([disabled]), .comment-read-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const assId = btn.getAttribute('data-id');
-                const assTitle = btn.getAttribute('data-title');
+                const assTitle = btn.getAttribute('data-title') || '';
+                const slot = normalizeCommentSlot(btn.getAttribute('data-slot'));
                 activeCommentAssId = assId;
-                openCommentDrawer(assId, assTitle);
+                activeCommentSlot = slot;
+                openCommentDrawer(assId, assTitle, slot);
             });
         });
 
@@ -2100,23 +2113,48 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 15. Comment Drawer Logic
     // ---------------------------------------------------------
     const commentModalBackdrop = document.getElementById('commentModalBackdrop');
+    const commentDrawerEl = document.getElementById('commentDrawer');
     const closeCommentDrawer = document.getElementById('closeCommentDrawer');
     const commentModalTitle = document.getElementById('commentModalTitle');
+    const commentModalSubtitle = document.getElementById('commentModalSubtitle');
+    const commentModalSlotIcon = document.getElementById('commentModalSlotIcon');
     const commentsList = document.getElementById('commentsList');
     const commentForm = document.getElementById('commentForm');
 
-    async function openCommentDrawer(assId, title) {
+    async function openCommentDrawer(assId, title, slot = activeCommentSlot) {
         if (!commentModalBackdrop) return;
-        if (commentModalTitle) commentModalTitle.textContent = `Discussion: ${title}`;
+        const targetSlot = normalizeCommentSlot(slot);
+        activeCommentAssId = assId;
+        activeCommentSlot = targetSlot;
+
+        const discussionHeading = targetSlot === 'solution' ? 'Solution Discussion' : 'Question Discussion';
+        if (commentDrawerEl) commentDrawerEl.setAttribute('data-slot', targetSlot);
+        if (commentModalTitle) commentModalTitle.textContent = discussionHeading;
+        if (commentModalSubtitle) {
+            commentModalSubtitle.textContent = title || '';
+            commentModalSubtitle.style.display = title ? 'block' : 'none';
+        }
+        if (commentModalSlotIcon) {
+            commentModalSlotIcon.className = targetSlot === 'solution'
+                ? 'fa-solid fa-file-circle-check'
+                : 'fa-solid fa-file-circle-question';
+        }
+        const commentTextInput = document.getElementById('commentTextInput');
+        if (commentTextInput) {
+            commentTextInput.placeholder = targetSlot === 'solution'
+                ? 'Ask a doubt or leave a note on the Solution...'
+                : 'Write a comment or ask a question about the Question sheet...';
+        }
+
         syncDrawerSettingsUI();
-        renderDrawerComments(assId);
+        renderDrawerComments(assId, targetSlot);
         commentModalBackdrop.removeAttribute('inert');
         commentModalBackdrop.setAttribute('aria-hidden', 'false');
         commentModalBackdrop.classList.add('active');
         await syncServerAssignmentComments([], assId);
-        if (activeCommentAssId === assId) {
+        if (activeCommentAssId === assId && activeCommentSlot === targetSlot) {
             syncDrawerSettingsUI();
-            renderDrawerComments(assId);
+            renderDrawerComments(assId, targetSlot);
             renderAssignments(searchInput ? searchInput.value : '');
         }
     }
@@ -2168,6 +2206,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         commentModalBackdrop.setAttribute('aria-hidden', 'true');
         commentModalBackdrop.setAttribute('inert', '');
         activeCommentAssId = null;
+        activeCommentSlot = 'question';
     }
 
     if (closeCommentDrawer) closeCommentDrawer.addEventListener('click', closeCommentDrawerHandler);
@@ -2199,7 +2238,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             saveStoredComments(assId, serverCommentsCache[assId]);
             const assObj = getCombinedAssignments(subjectKey).find(a => a && a.id === assId);
             if (assObj) assObj.comments = serverCommentsCache[assId];
-            renderDrawerComments(assId);
+            renderDrawerComments(assId, activeCommentSlot);
             renderAssignments(searchInput ? searchInput.value : '');
             showToast(action === 'approve' ? 'Comment approved and published.' : 'Comment deleted.');
         } catch (err) {
@@ -2207,10 +2246,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    function renderDrawerComments(assId) {
+    function renderDrawerComments(assId, slot = activeCommentSlot) {
         if (!commentsList) return;
         commentsList.innerHTML = '';
 
+        const targetSlot = normalizeCommentSlot(slot);
         syncSettingsFromCatalogState();
         const allAss = getCombinedAssignments(subjectKey);
         const assObj = allAss.find(a => a && a.id === assId);
@@ -2219,6 +2259,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const comments = rawComments.filter((c) => {
             if (!c) return false;
+            if (normalizeCommentSlot(c.slot) !== targetSlot) return false;
             if (!isAdminMode && c.status === 'pending') return false;
             return true;
         });
@@ -2234,10 +2275,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         if (comments.length === 0) {
+            const slotLabel = targetSlot === 'solution' ? 'Solution' : 'Question';
             commentsList.innerHTML = `
                 <div style="text-align:center; padding:2.5rem 1rem; color:#94a3b8;">
                     <i class="fa-regular fa-comments" style="font-size:2.5rem; margin-bottom:0.75rem; color:#cbd5e1;"></i>
-                    <p>No comments yet. Be the first to leave a solution query or note!</p>
+                    <p>No comments in ${slotLabel} Discussion yet. Be the first to post!</p>
                 </div>
             `;
             return;
@@ -2290,6 +2332,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             e.preventDefault();
             if (!activeCommentAssId) return;
 
+            const postAssId = activeCommentAssId;
+            const postSlot = normalizeCommentSlot(activeCommentSlot);
+
             const nameInput = document.getElementById('authorNameInput');
             const textInput = document.getElementById('commentTextInput');
 
@@ -2315,9 +2360,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                     cache: 'no-store',
                     headers,
                     body: JSON.stringify({
-                        id: activeCommentAssId,
+                        id: postAssId,
                         name,
                         text,
+                        slot: postSlot,
                         sessionId: getAssClientSessionId()
                     })
                 });
@@ -2339,14 +2385,16 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
 
                 const updatedComments = Array.isArray(json.comments) ? json.comments : [];
-                serverCommentsCache[activeCommentAssId] = updatedComments;
-                saveStoredComments(activeCommentAssId, updatedComments);
+                serverCommentsCache[postAssId] = updatedComments;
+                saveStoredComments(postAssId, updatedComments);
 
                 const allAss = getCombinedAssignments(subjectKey);
-                const assObj = allAss.find(a => a && a.id === activeCommentAssId);
+                const assObj = allAss.find(a => a && a.id === postAssId);
                 if (assObj) assObj.comments = updatedComments;
 
-                renderDrawerComments(activeCommentAssId);
+                if (activeCommentAssId === postAssId) {
+                    renderDrawerComments(postAssId, activeCommentSlot);
+                }
                 renderAssignments(searchInput ? searchInput.value : '');
 
                 if (textInput) textInput.value = '';
@@ -2940,7 +2988,7 @@ window.addEventListener('auth_state_changed', () => {
         renderAssignments(searchInput ? searchInput.value : '');
         if (activeCommentAssId) {
             syncDrawerSettingsUI();
-            renderDrawerComments(activeCommentAssId);
+            renderDrawerComments(activeCommentAssId, activeCommentSlot);
         }
     }).catch(() => {});
 });
@@ -2974,7 +3022,7 @@ async function refreshAssignmentsFromCatalog() {
     renderAssignments(searchInput ? searchInput.value : '');
     if (activeCommentAssId) {
         syncDrawerSettingsUI();
-        renderDrawerComments(activeCommentAssId);
+        renderDrawerComments(activeCommentAssId, activeCommentSlot);
     }
 }
 

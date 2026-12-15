@@ -32,7 +32,7 @@
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="stylesheet" href="../assets/styles.css?v=4.9">
-    <link rel="stylesheet" href="assignments.css?v=5.2">
+    <link rel="stylesheet" href="assignments.css?v=5.3">
 </head>
 
 <body>
@@ -296,8 +296,11 @@
         <div class="comment-drawer" id="commentDrawer">
             <div class="drawer-header">
                 <div class="drawer-title-info">
-                    <i class="fa-solid fa-comments"></i>
-                    <h3 id="commentModalTitle">Discussion & Comments</h3>
+                    <i class="fa-solid fa-comments" id="commentModalSlotIcon"></i>
+                    <div class="drawer-title-text">
+                        <h3 id="commentModalTitle">Question Discussion</h3>
+                        <p id="commentModalSubtitle" class="drawer-subtitle"></p>
+                    </div>
                 </div>
                 <button class="close-drawer-btn" id="closeCommentDrawer"><i class="fa-solid fa-xmark"></i></button>
             </div>
@@ -363,7 +366,7 @@
     <script defer src="../assets/data.js?v=4.7"></script>
     <script defer src="../assets/auth.js?v=4.6"></script>
     <script defer src="../assets/loading-content.js?v=4.1"></script>
-    <script defer src="assignments.js?v=4.9"></script>
+    <script defer src="assignments.js?v=5.0"></script>
     <script defer src="../assets/auth-modal.js?v=4.1"></script>
     <script defer src="../assets/ai-launcher.js?v=4.7"></script>
 </body>

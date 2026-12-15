@@ -1774,3 +1774,367 @@ test('CORS preflight OPTIONS allows X-Client-Session and all frontend custom req
         await new Promise((resolve) => srv.close(resolve));
     }
 });
+
+test('Slot comments (question/solution): isolated threads, legacy fallback, daily limit per assignment, admin moderation & publish preservation', async () => {
+    const adminPath = path.join(__dirname, '../config/supabaseAdmin.js');
+    const storePath = path.join(__dirname, '../utils/catalogStore.js');
+    const authMwPath = path.join(__dirname, '../middleware/authMiddleware.js');
+    const tokenUtilsPath = path.join(__dirname, '../utils/tokenUtils.js');
+    const assRoutesPath = path.join(__dirname, '../routes/assignmentRoutes.js');
+    const catRoutesPath = path.join(__dirname, '../routes/catalogRoutes.js');
+    const Module = require('module');
+
+    let storedCatalog = {
+        schema_version: 2,
+        catalog_version: 20,
+        updated_at: '2026-12-15T04:00:00.000Z',
+        updated_by: 'admin',
+        branches: [{ code: 'CE', name: 'CE', order: 1 }],
+        semesters: [{ id: 'Semester 2', name: 'Semester 2', order: 1 }],
+        subjects: [{ id: 'dsa', code: 'CE25PCC-202', title: 'Data Structure [DS]', branches: ['CE'], semester: 'Semester 2', chapters: [] }],
+        assignments: [
+            {
+                id: 'ass-slot-1',
+                subject_key: 'dsa',
+                chapter_id: 'dsa-u1',
+                num: 1,
+                title: 'Slot Comment Assignment',
+                question_file: 'Q1.pdf',
+                answer_file: 'S1.pdf',
+                question_data_url: 'https://example.supabase.co/storage/v1/object/public/academic-files/q1.pdf',
+                answer_data_url: 'https://example.supabase.co/storage/v1/object/public/academic-files/s1.pdf',
+                views: 12,
+                downloads: 4,
+                comments: [
+                    {
+                        id: 'cmt_legacy_noslot',
+                        name: 'Legacy Student',
+                        text: 'Old comment saved before slot field existed',
+                        date: 'Dec 10, 2026',
+                        createdAt: '2026-12-10T10:00:00.000Z',
+                        status: 'approved'
+                    }
+                ]
+            }
+        ],
+        docs: {},
+        deleted_keys_global: [],
+        settings: {
+            comments: {
+                enabled: true,
+                slowModeSeconds: 0,
+                maxPerUserPerAssignmentPerDay: 50,
+                holdForReview: false,
+                hideExistingWhenOff: false
+            }
+        }
+    };
+
+    const dbRow = {
+        id: 'ass-slot-1',
+        subject_key: 'dsa',
+        title: 'Slot Comment Assignment',
+        views: 12,
+        downloads: 4,
+        comments: JSON.parse(JSON.stringify(storedCatalog.assignments[0].comments))
+    };
+
+    require.cache[adminPath] = {
+        id: adminPath,
+        filename: adminPath,
+        loaded: true,
+        exports: {
+            storage: {
+                from: () => ({
+                    download: async (filePath) => {
+                        if (filePath.includes('catalog_meta.json')) {
+                            return {
+                                data: Buffer.from(JSON.stringify({
+                                    catalog_version: storedCatalog.catalog_version,
+                                    updated_at: storedCatalog.updated_at,
+                                    updated_by: storedCatalog.updated_by
+                                })),
+                                error: null
+                            };
+                        }
+                        if (filePath.includes('catalog.json')) {
+                            return { data: Buffer.from(JSON.stringify(storedCatalog)), error: null };
+                        }
+                        return { data: null, error: { message: 'not found' } };
+                    },
+                    upload: async (filePath, buf) => {
+                        if (filePath.includes('catalog.json')) {
+                            storedCatalog = JSON.parse(buf.toString('utf8'));
+                        }
+                        return { error: null };
+                    }
+                })
+            },
+            from: (table) => ({
+                select: () => ({
+                    eq: (col, val) => ({
+                        maybeSingle: async () => ({
+                            data: table === 'assignments' && val === dbRow.id
+                                ? { ...dbRow, comments: JSON.parse(JSON.stringify(dbRow.comments)) }
+                                : null,
+                            error: null
+                        })
+                    }),
+                    then: (resolve) => {
+                        if (table === 'assignments') {
+                            return resolve({ data: [{ ...dbRow, comments: JSON.parse(JSON.stringify(dbRow.comments)) }], error: null });
+                        }
+                        return resolve({ data: [], error: null });
+                    }
+                }),
+                update: (patch) => ({
+                    eq: async (col, val) => {
+                        if (table === 'assignments' && val === dbRow.id) {
+                            Object.assign(dbRow, patch);
+                        }
+                        return { error: null };
+                    }
+                }),
+                upsert: async (row) => {
+                    if (table === 'assignments' && row && row.id === dbRow.id) {
+                        Object.assign(dbRow, row);
+                    }
+                    return { error: null };
+                },
+                delete: () => ({ in: async () => ({ error: null }) })
+            })
+        }
+    };
+
+    delete require.cache[storePath];
+    delete require.cache[assRoutesPath];
+    delete require.cache[catRoutesPath];
+    delete require.cache[authMwPath];
+    delete require.cache[tokenUtilsPath];
+
+    require.cache[authMwPath] = {
+        id: authMwPath,
+        filename: authMwPath,
+        loaded: true,
+        exports: {
+            protect: (req, res, next) => {
+                if (req.headers && req.headers.authorization === 'Bearer admin-jwt') {
+                    req.user = { username: 'admin', isAdmin: true };
+                    return next();
+                }
+                return res.status(401).json({ success: false, message: 'Unauthorized' });
+            },
+            requireAdmin: (req, res, next) => {
+                if (req.user && req.user.isAdmin) return next();
+                return res.status(403).json({ success: false, message: 'Forbidden' });
+            }
+        }
+    };
+    require.cache[tokenUtilsPath] = {
+        id: tokenUtilsPath,
+        filename: tokenUtilsPath,
+        loaded: true,
+        exports: {
+            verifyToken: (tok) => tok === 'admin-jwt' ? { username: 'admin', isAdmin: true } : null
+        }
+    };
+
+    const origLoad = Module._load;
+    const makeFakeExpress = () => {
+        const exp = () => ({});
+        exp.Router = () => {
+            const r = { routes: [] };
+            ['get', 'post', 'put', 'delete'].forEach((method) => {
+                r[method] = (p, ...handlers) => r.routes.push({ method: method.toUpperCase(), path: p, handlers });
+            });
+            return r;
+        };
+        return exp;
+    };
+    let catalogStore, assRouter, catRouter;
+    Module._load = function (request, parent, isMain) {
+        if (request === 'express') return makeFakeExpress();
+        if (request === 'multer') {
+            const m = () => ({ single: () => (_req, _res, next) => next() });
+            m.memoryStorage = () => ({});
+            return m;
+        }
+        return origLoad.apply(this, arguments);
+    };
+    try {
+        catalogStore = require(storePath);
+        catalogStore.resetForTests();
+        assRouter = require(assRoutesPath);
+        catRouter = require(catRoutesPath);
+    } finally {
+        Module._load = origLoad;
+    }
+
+    async function invokeRoute(router, method, routePath, { body = {}, query = {}, headers = {}, ip = '10.20.30.40' } = {}) {
+        const route = router.routes.find(r => r.method === method && r.path === routePath);
+        assert.ok(route, `Route ${method} ${routePath} should exist`);
+        const req = { method, path: routePath, body, query, headers, ip };
+        let resolved = false;
+        const result = { statusCode: 200, headers: {}, jsonBody: null };
+        const res = {
+            set(k, v) {
+                if (typeof k === 'object') Object.assign(result.headers, k);
+                else result.headers[k] = v;
+                return res;
+            },
+            status(code) { result.statusCode = code; return res; },
+            json(payload) { result.jsonBody = payload; resolved = true; return res; },
+            end() { resolved = true; return res; }
+        };
+        for (const fn of route.handlers) {
+            if (resolved) break;
+            let nextCalled = false;
+            await fn(req, res, (err) => {
+                if (err) throw err;
+                nextCalled = true;
+            });
+            if (!nextCalled && !resolved) break;
+        }
+        return result;
+    }
+
+    // 1. Legacy comment without slot resolves to 'question'; Solution count = 0
+    const initialGet = await invokeRoute(assRouter, 'GET', '/comments', { query: { id: 'ass-slot-1' } });
+    assert.equal(initialGet.statusCode, 200);
+    assert.equal(initialGet.jsonBody.commentsByAssignment['ass-slot-1'].length, 1);
+    assert.equal(initialGet.jsonBody.commentsByAssignment['ass-slot-1'][0].slot, 'question');
+    assert.equal(initialGet.jsonBody.commentsBySlot['ass-slot-1'].question.length, 1);
+    assert.equal(initialGet.jsonBody.commentsBySlot['ass-slot-1'].solution.length, 0);
+
+    // 2. Invalid slot on POST /comment -> 400
+    const badSlotPost = await invokeRoute(assRouter, 'POST', '/comment', {
+        body: { id: 'ass-slot-1', name: 'Bad', text: 'Invalid slot', slot: 'notes', sessionId: 's-bad' }
+    });
+    assert.equal(badSlotPost.statusCode, 400);
+
+    // 3. Post Question comment -> only Q thread increases; S remains 0
+    const postQ = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.20.30.1',
+        body: { id: 'ass-slot-1', name: 'Riya', text: 'Clarify step 2 in Q1', slot: 'question', sessionId: 's-q1' }
+    });
+    assert.equal(postQ.statusCode, 201);
+    assert.equal(postQ.jsonBody.slot, 'question');
+    assert.equal(postQ.jsonBody.comment.slot, 'question');
+    assert.equal(postQ.jsonBody.commentsBySlot.question.length, 2);
+    assert.equal(postQ.jsonBody.commentsBySlot.solution.length, 0);
+
+    // 4. Post Solution comment -> only S thread increases; Q remains 2
+    const postS = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.20.30.2',
+        body: { id: 'ass-slot-1', name: 'Aman', text: 'Complexity in Solution should be O(n)', slot: 'solution', sessionId: 's-s1' }
+    });
+    assert.equal(postS.statusCode, 201);
+    assert.equal(postS.jsonBody.slot, 'solution');
+    assert.equal(postS.jsonBody.comment.slot, 'solution');
+    assert.equal(postS.jsonBody.commentsBySlot.question.length, 2);
+    assert.equal(postS.jsonBody.commentsBySlot.solution.length, 1);
+
+    // 5. Legacy client POST without slot -> defaults to 'question'
+    const postDefault = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.20.30.3',
+        body: { id: 'ass-slot-1', name: 'OldClient', text: 'Posted without slot field', sessionId: 's-old' }
+    });
+    assert.equal(postDefault.statusCode, 201);
+    assert.equal(postDefault.jsonBody.slot, 'question');
+    assert.equal(postDefault.jsonBody.commentsBySlot.question.length, 3);
+    assert.equal(postDefault.jsonBody.commentsBySlot.solution.length, 1);
+
+    // 6. Simulate reload + verify GET ?slot=question & GET ?slot=solution filtering
+    catalogStore.resetForTests();
+    const afterReloadQ = await invokeRoute(assRouter, 'GET', '/comments', { query: { id: 'ass-slot-1', slot: 'question' } });
+    assert.equal(afterReloadQ.statusCode, 200);
+    assert.equal(afterReloadQ.jsonBody.commentsByAssignment['ass-slot-1'].length, 3);
+    assert.ok(afterReloadQ.jsonBody.commentsByAssignment['ass-slot-1'].every(c => c.slot === 'question'));
+    assert.equal(afterReloadQ.jsonBody.commentsBySlot['ass-slot-1'].question.length, 3);
+    assert.equal(afterReloadQ.jsonBody.commentsBySlot['ass-slot-1'].solution.length, 1);
+
+    const afterReloadS = await invokeRoute(assRouter, 'GET', '/comments', { query: { id: 'ass-slot-1', slot: 'solution' } });
+    assert.equal(afterReloadS.statusCode, 200);
+    assert.equal(afterReloadS.jsonBody.commentsByAssignment['ass-slot-1'].length, 1);
+    assert.equal(afterReloadS.jsonBody.commentsByAssignment['ass-slot-1'][0].slot, 'solution');
+    assert.equal(afterReloadS.jsonBody.commentsByAssignment['ass-slot-1'][0].text, 'Complexity in Solution should be O(n)');
+
+    // 7. Admin settings: daily limit counts per assignment total (NOT per slot) + slow mode spans slots
+    await invokeRoute(catRouter, 'POST', '/settings', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { comments: { enabled: true, slowModeSeconds: 0, maxPerUserPerAssignmentPerDay: 2, holdForReview: false } }
+    });
+    const limQ = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.20.99.9',
+        body: { id: 'ass-slot-1', name: 'CounterUser', text: 'First Q within daily limit', slot: 'question', sessionId: 'lim-sess-1' }
+    });
+    assert.equal(limQ.statusCode, 201);
+    const limS = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.20.99.9',
+        body: { id: 'ass-slot-1', name: 'CounterUser', text: 'Second comment on S counts toward assignment total', slot: 'solution', sessionId: 'lim-sess-1' }
+    });
+    assert.equal(limS.statusCode, 201);
+    const limOver = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.20.99.9',
+        body: { id: 'ass-slot-1', name: 'CounterUser', text: 'Third attempt on S must hit DAILY_LIMIT', slot: 'solution', sessionId: 'lim-sess-2' }
+    });
+    assert.equal(limOver.statusCode, 429);
+    assert.equal(limOver.jsonBody.code, 'DAILY_LIMIT');
+
+    // 8. Admin moderation per slot (holdForReview ON -> approve S pending, delete Q pending)
+    await invokeRoute(catRouter, 'POST', '/settings', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { comments: { enabled: true, slowModeSeconds: 0, maxPerUserPerAssignmentPerDay: 20, holdForReview: true } }
+    });
+    const pendQRes = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.20.50.1',
+        body: { id: 'ass-slot-1', name: 'ModTest', text: 'Pending Q comment to delete', slot: 'question', sessionId: 'mod-q' }
+    });
+    const pendSRes = await invokeRoute(assRouter, 'POST', '/comment', {
+        ip: '10.20.50.2',
+        body: { id: 'ass-slot-1', name: 'ModTest', text: 'Pending S comment to approve', slot: 'solution', sessionId: 'mod-s' }
+    });
+    assert.equal(pendQRes.jsonBody.pending, true);
+    assert.equal(pendSRes.jsonBody.pending, true);
+    const pendQId = pendQRes.jsonBody.comment.id;
+    const pendSId = pendSRes.jsonBody.comment.id;
+
+    // Public should NOT see pending items in either slot yet (Q=4 approved, S=2 approved)
+    const pubBeforeMod = await invokeRoute(assRouter, 'GET', '/comments', { query: { id: 'ass-slot-1' } });
+    assert.equal(pubBeforeMod.jsonBody.commentsBySlot['ass-slot-1'].question.length, 4);
+    assert.equal(pubBeforeMod.jsonBody.commentsBySlot['ass-slot-1'].solution.length, 2);
+
+    // Admin approves Solution pending comment
+    const appS = await invokeRoute(assRouter, 'POST', '/comment/approve', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { id: 'ass-slot-1', commentId: pendSId }
+    });
+    assert.equal(appS.statusCode, 200);
+    // Admin deletes Question pending comment
+    const delQ = await invokeRoute(assRouter, 'POST', '/comment/delete', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { id: 'ass-slot-1', commentId: pendQId }
+    });
+    assert.equal(delQ.statusCode, 200);
+
+    const pubAfterMod = await invokeRoute(assRouter, 'GET', '/comments', { query: { id: 'ass-slot-1' } });
+    assert.equal(pubAfterMod.jsonBody.commentsBySlot['ass-slot-1'].question.length, 4);
+    assert.equal(pubAfterMod.jsonBody.commentsBySlot['ass-slot-1'].solution.length, 3);
+    assert.ok(pubAfterMod.jsonBody.commentsBySlot['ass-slot-1'].solution.some(c => c.id === pendSId && c.status === 'approved'));
+    assert.equal(pubAfterMod.jsonBody.commentsBySlot['ass-slot-1'].question.some(c => c.id === pendQId), false);
+
+    // 9. Publish older draft AFTER comments -> preserves both Question and Solution slot comments
+    const staleDraft = JSON.parse(JSON.stringify(storedCatalog));
+    staleDraft.assignments[0].title = 'Published Updated Title';
+    staleDraft.assignments[0].comments = []; // stale draft without post-open comments
+    const pubRes = await invokeRoute(catRouter, 'POST', '/publish', {
+        headers: { authorization: 'Bearer admin-jwt' },
+        body: { data: staleDraft, expectedVersion: storedCatalog.catalog_version }
+    });
+    assert.equal(pubRes.statusCode, 200);
+    const afterPublish = await invokeRoute(assRouter, 'GET', '/comments', { query: { id: 'ass-slot-1' } });
+    assert.equal(afterPublish.jsonBody.commentsBySlot['ass-slot-1'].question.length, 4);
+    assert.equal(afterPublish.jsonBody.commentsBySlot['ass-slot-1'].solution.length, 3);
+    assert.ok(afterPublish.jsonBody.commentsBySlot['ass-slot-1'].question.some(c => c.id === 'cmt_legacy_noslot' && c.slot === 'question'));
+    assert.ok(afterPublish.jsonBody.commentsBySlot['ass-slot-1'].solution.some(c => c.id === pendSId && c.slot === 'solution'));
+});
