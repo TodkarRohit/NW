@@ -162,11 +162,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     function syncPublicDisabledSections() {
         const blocked = isAssignmentsDisabledForPublic();
         const searchRow = document.querySelector('.header-search-row');
-        const chapterSection = document.getElementById('chapterNavSection');
+        const chapterSection = document.querySelector('.chapter-nav-section');
         const switcherSection = document.querySelector('.view-switcher-section');
+        const colBanner = document.getElementById('columnHeaderBanner');
         if (searchRow) searchRow.style.display = blocked ? 'none' : '';
-        if (chapterSection) chapterSection.style.display = (blocked || subjectChapters.length === 0) ? 'none' : '';
+        if (chapterSection) chapterSection.style.display = blocked ? 'none' : '';
         if (switcherSection) switcherSection.style.display = blocked ? 'none' : '';
+        if (colBanner) colBanner.style.display = blocked ? 'none' : '';
     }
 
     let subjectChapters = currentSubject.chapters || [];
@@ -183,6 +185,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const notesNavBtn = document.getElementById('notesNavBtn');
     const qbNavBtn = document.getElementById('qbNavBtn');
     const assNavBtn = document.getElementById('assNavBtn');
+    const totalChaptersBadge = document.getElementById('totalChaptersBadge');
 
     function renderAssignmentsBreadcrumb() {
         if (!assignmentsBreadcrumb) return;
@@ -210,6 +213,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (qbNavBtn) qbNavBtn.href = `../question_bank/viewer.html?subject=${encodeURIComponent(subjectKey)}&type=qb`;
         if (assNavBtn) assNavBtn.href = `assignments.html?subject=${encodeURIComponent(subjectKey)}`;
     }
+    if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
 
     document.title = `${currentSubject.title} - Assignments | Engineering Notes Hub`;
 
@@ -670,28 +674,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ---------------------------------------------------------
     // 7. Render Visible Chapter Navigation Pills
     // ---------------------------------------------------------
-    const chapterNavSection = document.getElementById('chapterNavSection');
     const chapterNavPills = document.getElementById('chapterNavPills');
 
     function renderChapterNav() {
         if (!chapterNavPills) return;
         chapterNavPills.innerHTML = '';
 
-        // Hide unit bar completely when the subject has no defined units
-        if (!Array.isArray(subjectChapters) || subjectChapters.length === 0 || isAssignmentsDisabledForPublic()) {
-            if (chapterNavSection) chapterNavSection.style.display = 'none';
-            return;
-        }
-        if (chapterNavSection) chapterNavSection.style.display = '';
-
         const allAssignments = getCombinedAssignments(subjectKey);
 
-        // 'All' Inline Unit Pill
+        // 'All Chapters' Pill
         const allPill = document.createElement('button');
         allPill.type = 'button';
         allPill.className = `chapter-pill ${activeChapterId === 'all' ? 'active' : ''}`;
         allPill.innerHTML = `
-            <span class="chapter-pill-title">All</span>
+            <i class="fa-solid fa-list-check"></i>
+            <span class="chapter-pill-title">All Chapters</span>
             <span class="chapter-pill-badge">${allAssignments.length}</span>
         `;
         allPill.addEventListener('click', () => {
@@ -702,19 +699,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
         chapterNavPills.appendChild(allPill);
 
-        // Individual Unit Pills
+        // Individual Chapter Pills
         subjectChapters.forEach((ch, idx) => {
             const count = allAssignments.filter(a => a && (a.chapterId === ch.id || a.unit === ch.unit || a.chapterTitle === ch.title)).length;
             const pill = document.createElement('button');
             pill.type = 'button';
             pill.className = `chapter-pill ${activeChapterId === ch.id ? 'active' : ''}`;
 
-            const fullTitle = ch.title || (ch.name ? `${ch.unit || `Unit ${idx + 1}`}: ${ch.name}` : `Unit ${idx + 1}`);
-            const shortLabel = ch.unit || `Unit ${idx + 1}`;
+            const displayTitle = ch.title || (ch.name ? `${ch.unit || `Unit ${idx + 1}`}: ${ch.name}` : `Unit ${idx + 1}`);
 
-            pill.title = fullTitle;
             pill.innerHTML = `
-                <span class="chapter-pill-title">${escapeHtml(shortLabel)}</span>
+                <i class="fa-solid fa-folder-open"></i>
+                <span class="chapter-pill-title" title="${escapeHtml(ch.title)}">${escapeHtml(displayTitle)}</span>
                 <span class="chapter-pill-badge">${count}</span>
             `;
 
@@ -1591,7 +1587,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <p>Assignments for this subject are currently marked Coming Soon by the admin. Check Study Notes or return to the subject directory.</p>
                     <div style="margin-top: 1.25rem; display: inline-flex; gap: 10px; flex-wrap: wrap; justify-content: center;">
                         <a href="${escapeHtml(homeHref)}" class="action-btn primary-btn" style="padding: 10px 18px; border-radius: 9999px; text-decoration: none;">
-                            <i class="fa-solid fa-arrow-left"></i> Back to Subjects
+                            <i class="fa-solid fa-house"></i> <span class="back-btn-text">Back to Subjects</span>
                         </a>
                         ${hasNotes ? `
                             <a href="${escapeHtml(notesHref)}" class="action-btn" style="padding: 10px 16px; border-radius: 9999px; text-decoration: none;">
@@ -1751,18 +1747,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ---------------------------------------------------------
-    // 11. Segmented View Switcher Handling (Both / Questions / Answers)
+    // 11. Tab Switcher Handling (Both / Questions / Answers)
     // ---------------------------------------------------------
     const tabButtons = document.querySelectorAll('.tab-btn');
+    const columnHeaderBanner = document.getElementById('columnHeaderBanner');
 
     tabButtons.forEach(btn => {
         btn.addEventListener('click', () => {
-            tabButtons.forEach(b => {
-                b.classList.remove('active');
-                b.setAttribute('aria-selected', 'false');
-            });
+            tabButtons.forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
-            btn.setAttribute('aria-selected', 'true');
 
             const viewMode = btn.getAttribute('data-view');
             const cards = document.querySelectorAll('.assignment-card');
@@ -1775,6 +1768,23 @@ document.addEventListener('DOMContentLoaded', async () => {
                     card.classList.add('view-answers');
                 }
             });
+
+            if (columnHeaderBanner) {
+                if (viewMode === 'questions') {
+                    columnHeaderBanner.style.display = 'block';
+                    columnHeaderBanner.innerHTML = '<div class="col-banner question-banner"><i class="fa-solid fa-file-circle-question"></i> Questions View</div>';
+                } else if (viewMode === 'answers') {
+                    columnHeaderBanner.style.display = 'block';
+                    columnHeaderBanner.innerHTML = '<div class="col-banner answer-banner"><i class="fa-solid fa-file-circle-check"></i> Answers View</div>';
+                } else {
+                    columnHeaderBanner.style.display = 'grid';
+                    columnHeaderBanner.innerHTML = `
+                        <div class="col-banner question-banner"><i class="fa-solid fa-file-circle-question"></i> Questions</div>
+                        <div class="banner-chevron"><i class="fa-solid fa-angle-right"></i></div>
+                        <div class="col-banner answer-banner"><i class="fa-solid fa-file-circle-check"></i> Answers</div>
+                    `;
+                }
+            }
         });
     });
 
@@ -2903,7 +2913,7 @@ function renderAssignmentSubjectNotFound() {
     const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
     if (subjectTitleEl) subjectTitleEl.textContent = 'Subject Not Found';
     if (subjectSubtitleEl) subjectSubtitleEl.textContent = 'Engineering Notes Hub';
-    if (chapterNavSection) chapterNavSection.style.display = 'none';
+    if (totalChaptersBadge) totalChaptersBadge.textContent = '0 Units';
     if (chapterNavPills) chapterNavPills.innerHTML = '';
     document.title = 'Subject Not Found | Engineering Notes Hub';
 
@@ -2972,6 +2982,7 @@ async function initAssignmentsPage() {
     subjectChapters = currentSubject.chapters || [];
     if (subjectTitleEl) subjectTitleEl.textContent = currentSubject.title;
     if (subjectSubtitleEl) subjectSubtitleEl.textContent = currentSubject.subtitle;
+    if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
     renderAssignmentsBreadcrumb();
     if (typeof NavigationManager !== 'undefined' && subjectKey) {
         NavigationManager.connectHeaderTabs(subjectKey, 'assignments');
@@ -3013,6 +3024,7 @@ async function refreshAssignmentsFromCatalog() {
         subjectChapters = currentSubject.chapters || [];
         if (subjectTitleEl) subjectTitleEl.textContent = currentSubject.title;
         if (subjectSubtitleEl) subjectSubtitleEl.textContent = currentSubject.subtitle;
+        if (totalChaptersBadge) totalChaptersBadge.textContent = `${subjectChapters.length} Units`;
         renderAssignmentsBreadcrumb();
         if (typeof NavigationManager !== 'undefined' && subjectKey) {
             NavigationManager.connectHeaderTabs(subjectKey, 'assignments');
