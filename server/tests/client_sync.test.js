@@ -2264,3 +2264,114 @@ test('Popup layering z-index hierarchy and admin-only header Settings gear acros
     sandboxWin.authService.saveSession('adm.jwt', { username: 'admin', is_admin: true });
     assert.equal(settingsBtnMock.style.display, 'inline-flex');
 });
+
+test('Assignments Question and Solution panels both show admin Update in Download/Share/Comment/Update order and update their own slot PDF', async () => {
+    const assJs = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.js'), 'utf8');
+
+    // Verify adminUpdateBtnHtml applies to both Question and Solution panels (not gated by isAnswer)
+    assert.equal(assJs.includes('isAdmin && isAnswer && hasMedia'), false,
+        'Update button must not be restricted to isAnswer only');
+    assert.ok(assJs.includes('admin-update-pdf-btn admin-upload-solution-btn'),
+        'Both Question and Solution panels should render .admin-update-pdf-btn');
+    assert.ok(assJs.includes('data-slot="${escapeHtml(commentSlot)}" title="${isAnswer ? \'Replace Solution PDF\' : \'Replace Question PDF\'}"'),
+        'Each panel Update button must carry its own slot and Replace title');
+
+    // Verify action-btn-group renders buttons in exact order: Download -> Share -> Comment -> Update
+    const groupMatch = assJs.match(/<div class="action-btn-group">([\s\S]*?)<\/div>/);
+    assert.ok(groupMatch, 'action-btn-group markup must exist in buildAssignmentPanelHtml');
+    const groupBody = groupMatch[1];
+    const dlIdx = groupBody.indexOf('${primaryDownloadBtnHtml}');
+    const shIdx = groupBody.indexOf('share-btn');
+    const cmtIdx = groupBody.indexOf('${commentControlsHtml}');
+    const updIdx = groupBody.indexOf('${adminUpdateBtnHtml}');
+    assert.ok(dlIdx >= 0 && shIdx > dlIdx && cmtIdx > shIdx && updIdx > cmtIdx,
+        'Button order in action-btn-group must be Download, Share, Comment, Update');
+
+    // Simulate DOM + updatePanelPdf behavior for public vs admin on both Question & Solution panels
+    const panelStart = assJs.indexOf('function buildAssignmentPanelHtml(');
+    const panelEnd = assJs.indexOf('function syncCardViewModeClasses(');
+    assert.ok(panelStart >= 0 && panelEnd > panelStart, 'buildAssignmentPanelHtml function should exist');
+    const panelSrc = assJs.slice(panelStart, panelEnd);
+
+    const updStart = assJs.indexOf('async updatePanelPdf(');
+    const updEnd = assJs.indexOf('async updateSolution(');
+    assert.ok(updStart >= 0 && updEnd > updStart, 'updatePanelPdf method should exist');
+    const updSrc = assJs.slice(updStart, updEnd);
+
+    const sandbox = {
+        commentsSettingsState: { enabled: true, hideExistingWhenOff: false },
+        escapeHtml: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+        escapeHTML: (s) => String(s || ''),
+        safeMediaUrl: (u) => u || '',
+        getDisplayFileName: (f, _u, d) => f || d,
+        getMediaKind: () => 'pdf',
+        isMobilePdfFallbackBrowser: () => false,
+        buildPanelMediaHtml: ({ safeUrl }) => `<iframe src="${safeUrl}"></iframe>`,
+        normalizeCommentSlot: (raw) => (String(raw || '').toLowerCase() === 'solution' || String(raw || '').toLowerCase() === 'answer') ? 'solution' : 'question',
+        formatFileSize: (b) => `${b} B`,
+        requireAdmin: () => true,
+        StorageManager: {
+            uploadWithFallback: async (_bucket, storagePath) => `https://example.supabase.co/storage/v1/object/public/academic-files/${storagePath}`
+        },
+        window: { catalogDraft: { upsertAssignment() {} } }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(panelSrc, sandbox);
+    vm.runInContext(`var MockAssMgr = class { constructor(item) { this.subjectKey = 'dsa'; this.dbAssignments = [item]; this.saved = 0; } saveLocalCache() { this.saved++; } ${updSrc} }`, sandbox);
+
+    const commonArgs = {
+        assId: 'ass-dsa-1',
+        assNum: 1,
+        unitTag: 'Unit 1',
+        assTitle: 'Linked List Assignment',
+        chapterId: 'dsa-u1',
+        counts: { views: 5, downloads: 2, pendingComments: 0 },
+        commentsCount: 1
+    };
+
+    // Public/logged-out sees NO Update button on either panel
+    const pubQ = sandbox.buildAssignmentPanelHtml({ ...commonArgs, slot: 'question', rawFile: 'Q1.pdf', rawUrl: 'https://x/q.pdf', isAdmin: false });
+    const pubS = sandbox.buildAssignmentPanelHtml({ ...commonArgs, slot: 'answer', rawFile: 'S1.pdf', rawUrl: 'https://x/s.pdf', isAdmin: false });
+    assert.equal(pubQ.includes('admin-update-pdf-btn'), false, 'Public must not see Update on Question panel');
+    assert.equal(pubS.includes('admin-update-pdf-btn'), false, 'Public must not see Update on Solution panel');
+    assert.equal(pubQ.includes('> Update') || pubQ.includes('</i> Update'), false);
+    assert.equal(pubS.includes('> Update') || pubS.includes('</i> Update'), false);
+
+    // Admin sees Update button on BOTH panels in exact order: Download, Share, Comment, Update
+    const admQ = sandbox.buildAssignmentPanelHtml({ ...commonArgs, slot: 'question', rawFile: 'Q1.pdf', rawUrl: 'https://x/q.pdf', isAdmin: true });
+    const admS = sandbox.buildAssignmentPanelHtml({ ...commonArgs, slot: 'answer', rawFile: 'S1.pdf', rawUrl: 'https://x/s.pdf', isAdmin: true });
+    for (const [label, html, expectedSlot, expectedTitle] of [
+        ['Question', admQ, 'data-slot="question"', 'Replace Question PDF'],
+        ['Solution', admS, 'data-slot="solution"', 'Replace Solution PDF']
+    ]) {
+        assert.ok(html.includes('admin-update-pdf-btn'), `Admin must see Update on ${label} panel`);
+        assert.ok(html.includes(expectedSlot), `${label} panel Update button must include ${expectedSlot}`);
+        assert.ok(html.includes(expectedTitle), `${label} panel Update button must include "${expectedTitle}"`);
+        const dPos = html.indexOf('download-btn');
+        const sPos = html.indexOf('share-btn');
+        const cPos = html.indexOf('comment-btn');
+        const uPos = html.indexOf('admin-update-pdf-btn');
+        assert.ok(dPos >= 0 && sPos > dPos && cPos > sPos && uPos > cPos,
+            `${label} panel action buttons must be ordered Download, Share, Comment, Update`);
+    }
+
+    // Slot-specific update flow updates ONLY that slot's PDF
+    const item = {
+        id: 'ass-dsa-1',
+        questionFile: 'Q1.pdf',
+        questionDataUrl: 'https://x/q1.pdf',
+        answerFile: 'S1.pdf',
+        answerDataUrl: 'https://x/s1.pdf'
+    };
+    const mgr = new sandbox.MockAssMgr(item);
+    await mgr.updatePanelPdf('ass-dsa-1', 'dsa-u1', { name: 'New_Question.pdf', size: 2048 }, 'question');
+    assert.equal(item.questionFile, 'New_Question.pdf');
+    assert.ok(item.questionDataUrl.includes('/questions/'));
+    assert.equal(item.answerFile, 'S1.pdf', 'Question update must not modify Solution file');
+    assert.equal(item.answerDataUrl, 'https://x/s1.pdf');
+
+    await mgr.updatePanelPdf('ass-dsa-1', 'dsa-u1', { name: 'New_Solution.pdf', size: 4096 }, 'solution');
+    assert.equal(item.answerFile, 'New_Solution.pdf');
+    assert.ok(item.answerDataUrl.includes('/solutions/'));
+    assert.equal(item.questionFile, 'New_Question.pdf', 'Solution update must not modify Question file');
+});

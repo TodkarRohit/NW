@@ -503,33 +503,51 @@ document.addEventListener('DOMContentLoaded', async () => {
             return newAssignment;
         }
 
-        async updateSolution(assId, targetChapterId, aFile) {
-            if (!requireAdmin('update assignment solution')) return;
+        async updatePanelPdf(assId, targetChapterId, file, slot = 'solution') {
+            const isQuestion = normalizeCommentSlot(slot) === 'question';
+            if (!requireAdmin(isQuestion ? 'update assignment question' : 'update assignment solution')) return;
             const targetItem = this.dbAssignments.find(a => a.id === assId);
             if (!targetItem) return;
 
-            const aStoragePath = `assignments/${this.subjectKey}/${targetChapterId}/solutions/${Date.now()}_${aFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
-            const newUrl = await StorageManager.uploadWithFallback('academic-files', aStoragePath, aFile);
+            const folderSlot = isQuestion ? 'questions' : 'solutions';
+            const iconColor = isQuestion ? '#0284c7' : '#16a34a';
+            const docLabel = isQuestion ? 'Question' : 'Solution';
+            const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, '_');
+            const storagePath = `assignments/${this.subjectKey}/${targetChapterId}/${folderSlot}/${Date.now()}_${safeName}`;
+            const newUrl = await StorageManager.uploadWithFallback('academic-files', storagePath, file);
 
             const newPreview = `
                 <div class="pdf-doc-view">
-                    <div class="pdf-doc-title"><i class="fa-solid fa-file-pdf" style="color:#16a34a"></i> ${escapeHtml(aFile.name)}</div>
-                    <p>Uploaded PDF Solution Document. Click Download below or Full View to inspect.</p>
-                    <div class="pdf-doc-meta" style="margin-top:8px;">File size: ${formatFileSize(aFile.size)} • PDF Document</div>
+                    <div class="pdf-doc-title"><i class="fa-solid fa-file-pdf" style="color:${iconColor}"></i> ${escapeHtml(file.name)}</div>
+                    <p>Uploaded PDF ${docLabel} Document. Click Download below or Full View to inspect.</p>
+                    <div class="pdf-doc-meta" style="margin-top:8px;">File size: ${formatFileSize(file.size)} • PDF Document</div>
                 </div>
             `;
 
-            targetItem.answerFile = aFile.name;
-            targetItem.answer_file = aFile.name;
-            targetItem.answerDataUrl = newUrl;
-            targetItem.answer_data_url = newUrl;
-            targetItem.answerPreview = newPreview;
-            targetItem.answer_preview = newPreview;
+            if (isQuestion) {
+                targetItem.questionFile = file.name;
+                targetItem.question_file = file.name;
+                targetItem.questionDataUrl = newUrl;
+                targetItem.question_data_url = newUrl;
+                targetItem.questionPreview = newPreview;
+                targetItem.question_preview = newPreview;
+            } else {
+                targetItem.answerFile = file.name;
+                targetItem.answer_file = file.name;
+                targetItem.answerDataUrl = newUrl;
+                targetItem.answer_data_url = newUrl;
+                targetItem.answerPreview = newPreview;
+                targetItem.answer_preview = newPreview;
+            }
 
             if (window.catalogDraft && typeof window.catalogDraft.upsertAssignment === 'function') {
                 window.catalogDraft.upsertAssignment({ ...targetItem, subject_key: targetItem.subject_key || this.subjectKey });
             }
             this.saveLocalCache();
+        }
+
+        async updateSolution(assId, targetChapterId, aFile) {
+            return this.updatePanelPdf(assId, targetChapterId, aFile, 'solution');
         }
 
         deleteAssignment(assId) {
@@ -1308,7 +1326,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <h4>Solution Document Coming Soon</h4>
                     <p>Question PDF is available. Faculty/Admin will upload the solution PDF for Assignment ${escapeHtml(assNum)} soon.</p>
                     ${isAdmin ? `
-                        <button type="button" class="action-btn admin-upload-solution-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-chapter="${escapeHtml(chapterId)}">
+                        <button type="button" class="action-btn admin-upload-solution-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-chapter="${escapeHtml(chapterId)}" data-slot="solution">
                             <i class="fa-solid fa-cloud-arrow-up"></i> Upload Solution PDF
                         </button>
                     ` : ''}
@@ -1394,12 +1412,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             </div>
         ` : '';
 
+        const commentSlot = isAnswer ? 'solution' : 'question';
+        const slotDiscussionLabel = isAnswer ? 'Solution Discussion' : 'Question Discussion';
+
         const primaryDownloadBtnHtml = hasMedia ? `
             <button type="button" class="action-btn download-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-file="${escapeHtml(displayName)}" data-type="${escapeHtml(slot)}" title="Download PDF (tracked in assignment download stats)">
                 <i class="fa-solid fa-download"></i> Download
             </button>
         ` : (isAdmin && isPendingSolution ? `
-            <button type="button" class="action-btn admin-upload-solution-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-chapter="${escapeHtml(chapterId)}">
+            <button type="button" class="action-btn admin-upload-solution-btn primary-action-btn" data-id="${escapeHtml(assId)}" data-chapter="${escapeHtml(chapterId)}" data-slot="solution">
                 <i class="fa-solid fa-cloud-arrow-up"></i> Upload Solution
             </button>
         ` : `
@@ -1408,14 +1429,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             </button>
         `);
 
-        const adminUpdateBtnHtml = (isAdmin && isAnswer && hasMedia) ? `
-            <button type="button" class="action-btn admin-upload-solution-btn" data-id="${escapeHtml(assId)}" data-chapter="${escapeHtml(chapterId)}" title="Replace Solution PDF">
+        const adminUpdateBtnHtml = (isAdmin && (hasMedia || !isAnswer)) ? `
+            <button type="button" class="action-btn admin-update-pdf-btn admin-upload-solution-btn" data-id="${escapeHtml(assId)}" data-chapter="${escapeHtml(chapterId)}" data-slot="${escapeHtml(commentSlot)}" title="${isAnswer ? 'Replace Solution PDF' : 'Replace Question PDF'}">
                 <i class="fa-solid fa-pen-to-square"></i> Update
             </button>
         ` : '';
-
-        const commentSlot = isAnswer ? 'solution' : 'question';
-        const slotDiscussionLabel = isAnswer ? 'Solution Discussion' : 'Question Discussion';
         const commentsEnabled = commentsSettingsState.enabled !== false;
         const hideExistingWhenOff = Boolean(commentsSettingsState.hideExistingWhenOff);
         const pendingCountVal = Number(counts && counts.pendingComments) || 0;
@@ -1942,12 +1960,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
         });
 
-        // Admin Upload / Update Solution PDF Buttons
-        document.querySelectorAll('.admin-upload-solution-btn').forEach(btn => {
+        // Admin Upload / Update Question or Solution PDF Buttons (slot-aware)
+        document.querySelectorAll('.admin-update-pdf-btn, .admin-upload-solution-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 if (!isAdminMode) return;
                 const assId = btn.getAttribute('data-id');
                 const targetChapterId = btn.getAttribute('data-chapter') || 'dsa-u1';
+                const rawSlot = btn.getAttribute('data-slot') || (btn.closest('.question-box') ? 'question' : 'solution');
+                const targetSlot = normalizeCommentSlot(rawSlot);
+                const slotLabel = targetSlot === 'question' ? 'Question' : 'Solution';
 
                 const hiddenInput = document.createElement('input');
                 hiddenInput.type = 'file';
@@ -1957,13 +1978,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (!file) return;
 
                     try {
-                        showToast('Uploading solution PDF...');
-                        await assignmentService.updateSolution(assId, targetChapterId, file);
+                        showToast(`Uploading ${slotLabel} PDF...`);
+                        await assignmentService.updatePanelPdf(assId, targetChapterId, file, targetSlot);
                         renderAssignments(searchInput ? searchInput.value : '');
-                        showToast('Solution PDF saved in Draft — click Publish Draft to go live.');
+                        showToast(`${slotLabel} PDF saved in Draft — click Publish Draft to go live.`);
                     } catch (err) {
-                        console.error('Error updating solution:', err);
-                        showToast('Failed to upload solution PDF', true);
+                        console.error(`Error updating ${slotLabel.toLowerCase()} PDF:`, err);
+                        showToast(`Failed to upload ${slotLabel.toLowerCase()} PDF`, true);
                     }
                 };
                 hiddenInput.click();
