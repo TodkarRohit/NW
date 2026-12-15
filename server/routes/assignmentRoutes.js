@@ -501,11 +501,23 @@ router.get('/comments', async (req, res, next) => {
     try {
         const id = String(req.query.id || '').trim();
         const rawSubjects = String(req.query.subject || req.query.subjects || '').trim();
+        const rawSlot = String(req.query.slot || '').trim().toLowerCase();
+        if (rawSlot && !['all', 'question', 'solution', 'answer', 'sol'].includes(rawSlot)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid slot filter. Expected "question" or "solution".'
+            });
+        }
         const subjectKeys = rawSubjects
             ? rawSubjects.split(',').map(s => s.trim()).filter(Boolean)
             : [];
         const includePending = await resolveOptionalAdmin(req);
-        const result = await catalogStore.getAssignmentComments({ id, subjectKeys, includePending });
+        const result = await catalogStore.getAssignmentComments({
+            id,
+            subjectKeys,
+            slot: rawSlot === 'all' ? '' : rawSlot,
+            includePending
+        });
         res.set({
             'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
             'Pragma': 'no-cache',
@@ -514,6 +526,7 @@ router.get('/comments', async (req, res, next) => {
         return res.status(200).json({
             success: true,
             commentsByAssignment: result.commentsByAssignment,
+            commentsBySlot: result.commentsBySlot,
             settings: result.settings
         });
     } catch (err) {
@@ -529,12 +542,12 @@ router.get('/comments', async (req, res, next) => {
 router.post('/comment', async (req, res, next) => {
     try {
         const body = req.body && typeof req.body === 'object' ? req.body : {};
-        const allowedKeys = new Set(['id', 'name', 'text', 'sessionId']);
+        const allowedKeys = new Set(['id', 'name', 'text', 'slot', 'sessionId']);
         const hasUnexpectedFields = Object.keys(body).some(k => !allowedKeys.has(k));
         if (hasUnexpectedFields) {
             return res.status(400).json({
                 success: false,
-                message: 'Only id, name, text, and sessionId fields are allowed on comment posts.'
+                message: 'Only id, name, text, slot, and sessionId fields are allowed on comment posts.'
             });
         }
 
@@ -546,6 +559,7 @@ router.post('/comment', async (req, res, next) => {
             id: body.id,
             name: body.name,
             text: body.text,
+            slot: body.slot,
             ip,
             sessionId: clientSession,
             sessionKey: `${ip}:${clientSession || 'anon'}`,
@@ -587,9 +601,11 @@ router.post('/comment', async (req, res, next) => {
             success: true,
             deduped: Boolean(result.deduped),
             id: result.id || String(body.id || '').trim(),
+            slot: result.slot || 'question',
             comment: result.comment || null,
             pending: Boolean(result.pending),
             comments: result.comments || [],
+            commentsBySlot: result.commentsBySlot || null,
             settings: result.settings || null,
             catalog_version: result.catalog_version,
             updated_at: result.updated_at,
@@ -631,6 +647,7 @@ async function handleModerateComment(action, req, res, next) {
             commentId: result.commentId,
             action: result.action,
             comments: result.comments,
+            commentsBySlot: result.commentsBySlot || null,
             catalog_version: result.catalog_version,
             updated_at: result.updated_at
         });

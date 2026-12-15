@@ -1147,6 +1147,11 @@ async function incrementAssignmentMetric({ id, metric } = {}) {
     });
 }
 
+function normalizeCommentSlot(rawSlot) {
+    const s = String(rawSlot || '').trim().toLowerCase();
+    return (s === 'solution' || s === 'answer' || s === 'sol') ? 'solution' : 'question';
+}
+
 function normalizeCommentList(rawList) {
     if (!Array.isArray(rawList)) return [];
     const seenIds = new Set();
@@ -1161,6 +1166,7 @@ function normalizeCommentList(rawList) {
         const status = raw.status === 'pending' ? 'pending' : 'approved';
         out.push({
             id,
+            slot: normalizeCommentSlot(raw.slot),
             name: String(raw.name || 'Anonymous Student').trim().slice(0, 60) || 'Anonymous Student',
             text: text.slice(0, 500),
             date: String(raw.date || 'Just now'),
@@ -1174,7 +1180,7 @@ function normalizeCommentList(rawList) {
 function mergeCommentArrays(listA, listB) {
     const combined = new Map();
     [...normalizeCommentList(listA), ...normalizeCommentList(listB)].forEach((c) => {
-        const sig = c.id || `${c.name}|${c.text}|${c.createdAt || c.date}`;
+        const sig = c.id || `${c.slot}|${c.name}|${c.text}|${c.createdAt || c.date}`;
         const prev = combined.get(sig);
         if (!prev) {
             combined.set(sig, c);
@@ -1182,11 +1188,21 @@ function mergeCommentArrays(listA, listB) {
             combined.set(sig, {
                 ...prev,
                 ...c,
+                slot: normalizeCommentSlot(c.slot || prev.slot),
                 status: (prev.status === 'approved' || c.status === 'approved') ? 'approved' : 'pending'
             });
         }
     });
     return Array.from(combined.values());
+}
+
+function groupCommentsBySlot(list) {
+    const grouped = { question: [], solution: [] };
+    normalizeCommentList(list).forEach((c) => {
+        if (c.slot === 'solution') grouped.solution.push(c);
+        else grouped.question.push(c);
+    });
+    return grouped;
 }
 
 async function getSettings() {
@@ -1249,11 +1265,14 @@ function filterVisibleComments(list, commentsSettings, includePending) {
     return all.filter(c => c.status !== 'pending');
 }
 
-async function getAssignmentComments({ id, subjectKeys = [], includePending = false } = {}) {
+async function getAssignmentComments({ id, subjectKeys = [], slot = '', includePending = false } = {}) {
     const state = await hydrateFromBackend(false);
     const catalog = state && state.catalog ? state.catalog : null;
     const settings = normalizeCatalogSettings(catalog && catalog.settings);
     const targetId = String(id || '').trim();
+    const rawSlot = String(slot || '').trim().toLowerCase();
+    const hasSlotFilter = rawSlot === 'question' || rawSlot === 'solution' || rawSlot === 'answer' || rawSlot === 'sol';
+    const targetSlot = hasSlotFilter ? normalizeCommentSlot(rawSlot) : '';
     const keySet = new Set(
         (Array.isArray(subjectKeys) ? subjectKeys : [])
             .map(k => String(k || '').trim().toLowerCase())
@@ -1288,12 +1307,17 @@ async function getAssignmentComments({ id, subjectKeys = [], includePending = fa
     }
 
     const commentsByAssignment = {};
+    const commentsBySlot = {};
     rawById.forEach((list, aid) => {
-        commentsByAssignment[aid] = filterVisibleComments(list, settings.comments, includePending);
+        const visibleAll = filterVisibleComments(list, settings.comments, includePending);
+        const grouped = groupCommentsBySlot(visibleAll);
+        commentsBySlot[aid] = grouped;
+        commentsByAssignment[aid] = targetSlot ? grouped[targetSlot] : visibleAll;
     });
 
     return {
         commentsByAssignment,
+        commentsBySlot,
         settings: settings.comments
     };
 }
@@ -1386,11 +1410,16 @@ function buildCommentRateKeys({ ip, sessionId, sessionKey } = {}) {
     return keys;
 }
 
-async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', sessionKey = 'anon', includePending = false, isAdmin = false } = {}) {
+async function addAssignmentComment({ id, name, text, slot = 'question', ip = '', sessionId = '', sessionKey = 'anon', includePending = false, isAdmin = false } = {}) {
     const assId = String(id || '').trim();
     if (!assId || !/^[a-zA-Z0-9._-]{1,120}$/.test(assId)) {
         return { validationError: 'Valid assignment ID is required.' };
     }
+    const rawSlot = slot === undefined || slot === null ? '' : String(slot).trim().toLowerCase();
+    if (rawSlot && !['question', 'solution', 'answer', 'sol'].includes(rawSlot)) {
+        return { validationError: 'Comment slot must be "question" or "solution".' };
+    }
+    const commentSlot = normalizeCommentSlot(rawSlot);
     const cleanText = String(text || '').replace(/\u0000/g, '').trim();
     if (!cleanText || cleanText.length > 500) {
         return { validationError: 'Comment text must be between 1 and 500 characters.' };
@@ -1437,16 +1466,19 @@ async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', s
         const rateKeys = buildCommentRateKeys({ ip, sessionId, sessionKey });
         const now = Date.now();
 
-        // Identical duplicate burst guard (5s) across IP and sessionId (skipped for admins)
+        // Identical duplicate burst guard (5s) per slot across IP and sessionId (skipped for admins)
         const normalizedText = cleanText.toLowerCase();
         if (!isAdmin) {
             for (const rk of rateKeys) {
-                const burstExp = commentBurstDedupeMap.get(`${rk}:${assId}:${normalizedText}`) || 0;
+                const burstExp = commentBurstDedupeMap.get(`${rk}:${assId}:${commentSlot}:${normalizedText}`) || 0;
                 if (burstExp > now) {
                     const existingList = mergeCommentArrays(catItem ? catItem.comments : [], dbRow ? dbRow.comments : []);
+                    const visibleExisting = filterVisibleComments(existingList, cfg, includePending);
                     return {
                         deduped: true,
-                        comments: filterVisibleComments(existingList, cfg, includePending),
+                        slot: commentSlot,
+                        comments: visibleExisting,
+                        commentsBySlot: groupCommentsBySlot(visibleExisting),
                         settings: cfg,
                         catalog_version: current.version || 0,
                         updated_at: current.updatedAt || null
@@ -1499,6 +1531,7 @@ async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', s
         const formattedDate = nowDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
         const newComment = {
             id: `cmt_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+            slot: commentSlot,
             name: cleanName,
             text: cleanText,
             date: formattedDate,
@@ -1519,18 +1552,21 @@ async function addAssignmentComment({ id, name, text, ip = '', sessionId = '', s
 
         if (!isAdmin) {
             rateKeys.forEach((rk) => {
-                commentBurstDedupeMap.set(`${rk}:${assId}:${normalizedText}`, now + 5000);
+                commentBurstDedupeMap.set(`${rk}:${assId}:${commentSlot}:${normalizedText}`, now + 5000);
                 commentSlowModeMap.set(rk, now);
                 const dk = `${dayKey}:${rk}:${assId}`;
                 commentDailyCountMap.set(dk, (commentDailyCountMap.get(dk) || 0) + 1);
             });
         }
 
+        const visibleAfterPost = filterVisibleComments(persistRes.comments, cfg, includePending || isAdmin);
         return {
             id: assId,
+            slot: commentSlot,
             comment: newComment,
             pending: newComment.status === 'pending',
-            comments: filterVisibleComments(persistRes.comments, cfg, includePending || isAdmin),
+            comments: visibleAfterPost,
+            commentsBySlot: groupCommentsBySlot(visibleAfterPost),
             settings: cfg,
             catalog_version: persistRes.catalog_version,
             updated_at: persistRes.updated_at
@@ -1606,6 +1642,7 @@ async function moderateAssignmentComment({ id, commentId, action, updatedBy = 'a
             commentId: targetCmtId,
             action: op,
             comments: persistRes.comments,
+            commentsBySlot: groupCommentsBySlot(persistRes.comments),
             catalog_version: persistRes.catalog_version,
             updated_at: persistRes.updated_at
         };

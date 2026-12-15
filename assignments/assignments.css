@@ -2604,6 +2604,38 @@ body {
     gap: 10px;
     font-size: 1.1rem;
     font-weight: 700;
+    min-width: 0;
+}
+
+.drawer-title-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.drawer-title-text h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.drawer-subtitle {
+    margin: 2px 0 0 0;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.comment-drawer[data-slot="question"] .drawer-title-info > i {
+    color: #60a5fa;
+}
+
+.comment-drawer[data-slot="solution"] .drawer-title-info > i {
+    color: #34d399;
 }
 
 .close-drawer-btn {
