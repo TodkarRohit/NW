@@ -2819,6 +2819,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }, 300);
         }, 3200);
     }
+    window.showToast = showToast;
 
     window.addEventListener('pageshow', () => {
         const t = document.getElementById('toast');

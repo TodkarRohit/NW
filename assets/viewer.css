@@ -101,6 +101,17 @@ body {
     z-index: 100;
 }
 
+.viewer-header .header-settings-btn {
+    background: var(--bg-page);
+    color: var(--text-heading);
+    border: 1px solid var(--border-color);
+}
+
+.viewer-header .header-settings-btn:hover {
+    color: var(--primary-color);
+    border-color: var(--primary-color);
+}
+
 .viewer-header .theme-toggle-btn,
 .viewer-header .admin-toggle-btn {
     background: var(--bg-page);
@@ -1919,7 +1930,7 @@ body[data-resource="notes"] .action-btn.upload-btn:hover {
     display: none;
     align-items: center;
     justify-content: center;
-    z-index: 1000;
+    z-index: 3000;
     padding: 1rem;
     padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
     animation: fadeIn 0.2s ease;
@@ -2243,11 +2254,16 @@ body[data-resource="notes"] .action-btn.upload-btn:hover {
     gap: 10px;
     box-shadow: 0 10px 30px rgba(15, 23, 42, 0.28);
     border: 1px solid #334155;
-    z-index: 2000;
+    z-index: 5000 !important;
     opacity: 0;
     pointer-events: none;
     transform: translateY(20px);
     transition: transform 0.28s var(--ease-spring), opacity 0.24s ease;
+}
+
+#confirmModalBackdrop,
+.confirm-backdrop-overlay {
+    z-index: 4000 !important;
 }
 
 .toast i {
@@ -2447,7 +2463,7 @@ body.full-site-mode .preview-panel {
     left: 0 !important;
     width: 100vw !important;
     height: 100vh !important;
-    z-index: 99999 !important;
+    z-index: 1550 !important;
     padding: 0 !important;
     margin: 0 !important;
     background: #0f172a !important;
@@ -2501,7 +2517,7 @@ body.full-site-mode .doc-preview-body embed {
     position: fixed;
     top: 14px;
     right: 20px;
-    z-index: 100000;
+    z-index: 1560;
     background: rgba(15, 23, 42, 0.85);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
