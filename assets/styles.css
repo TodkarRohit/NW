@@ -3336,3 +3336,11 @@ footer.footer {
 }
 /* Search input: keep placeholder clear of Ctrl+K badges */
 .search-input, input[type="search"] { padding-right: 92px !important; }
+
+/* Cards never overflow grid track (admin pills/icons wrap inside) */
+.subjects-grid, .cards-grid, .subject-grid { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)) !important; }
+.subject-card { min-width: 0 !important; max-width: 100% !important; box-sizing: border-box; overflow: hidden; }
+.subject-card .card-header, .subject-card .card-actions, .subject-card .admin-actions { flex-wrap: wrap !important; min-width: 0; }
+.subject-card h3, .subject-card .subject-title { overflow-wrap: anywhere; }
+/* Search placeholder: shorter reserve so text stays readable */
+.search-input, input[type="search"] { padding-right: 76px !important; }
