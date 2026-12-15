@@ -3323,3 +3323,6 @@ footer.footer {
 @media (max-width: 430px) {
     .hub-header .admin-toggle-btn #adminBtnText { display: none !important; }
 }
+
+/* Password field: keep placeholder clear of eye toggle */
+.custom-form-group input[type="password"] { padding-right: 44px !important; }
