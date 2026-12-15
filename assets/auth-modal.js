@@ -111,6 +111,79 @@ document.addEventListener('DOMContentLoaded', () => {
         document.body.appendChild(modalContainer.firstElementChild);
     }
 
+    if (!document.getElementById('adminSettingsModalBackdrop')) {
+        const settingsContainer = document.createElement('div');
+        settingsContainer.innerHTML = `<!-- Admin Settings Modal (Comments Spam Protection & Moderation) -->
+    <div class="admin-upload-backdrop" id="adminSettingsModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="adminSettingsModalHeading" style="display: none;">
+        <div class="admin-upload-card modal-card-md">
+            <div class="upload-modal-header">
+                <div class="modal-title-group">
+                    <i class="fa-solid fa-gear"></i>
+                    <h3 id="adminSettingsModalHeading" style="margin:0;">Admin Settings — Comments &amp; Moderation</h3>
+                </div>
+                <button type="button" class="close-modal-btn" id="closeAdminSettingsModalBtn" title="Close" aria-label="Close Admin Settings"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form id="adminSettingsForm" style="display:flex; flex-direction:column; gap:14px; padding:1rem 1.25rem 1.25rem;">
+                <p style="margin:0; font-size:0.84rem; color:var(--text-muted);">
+                    Server-enforced spam protection for assignment comments. Changes apply immediately across all devices without redeploying.
+                </p>
+
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border-color); border-radius:10px; cursor:pointer;">
+                    <span>
+                        <strong style="display:block; font-size:0.9rem;">Comments Enabled Globally</strong>
+                        <span style="font-size:0.78rem; color:var(--text-muted);">Turn OFF to disable posting new student comments site-wide.</span>
+                    </span>
+                    <input type="checkbox" id="settingCommentsEnabled" checked style="width:18px; height:18px; accent-color:var(--primary-color, #0071e3);">
+                </label>
+
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border-color); border-radius:10px; cursor:pointer;">
+                    <span>
+                        <strong style="display:block; font-size:0.9rem;">Hide Existing Comments When OFF</strong>
+                        <span style="font-size:0.78rem; color:var(--text-muted);">Unchecked keeps existing comments readable when Comments are OFF.</span>
+                    </span>
+                    <input type="checkbox" id="settingHideExistingWhenOff" style="width:18px; height:18px; accent-color:var(--primary-color, #0071e3);">
+                </label>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                    <div class="form-group" style="display:flex; flex-direction:column; gap:6px;">
+                        <label for="settingSlowModeSelect" style="font-size:0.84rem; font-weight:600;">Slow Mode Cooldown</label>
+                        <select id="settingSlowModeSelect" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border-color); background:var(--card-bg, #ffffff); color:var(--text-dark, #0f172a);">
+                            <option value="0">Off (0s)</option>
+                            <option value="10">10 seconds</option>
+                            <option value="30">30 seconds</option>
+                            <option value="60">60 seconds (1 min)</option>
+                            <option value="300">300 seconds (5 min)</option>
+                            <option value="custom">Custom seconds...</option>
+                        </select>
+                        <input type="number" id="settingSlowModeCustom" min="0" max="86400" placeholder="Seconds" style="display:none; padding:8px 10px; border-radius:8px; border:1px solid var(--border-color); background:var(--card-bg, #ffffff); color:var(--text-dark, #0f172a);">
+                    </div>
+
+                    <div class="form-group" style="display:flex; flex-direction:column; gap:6px;">
+                        <label for="settingMaxCommentsPerDay" style="font-size:0.84rem; font-weight:600;">Max Comments / Assignment / Day</label>
+                        <input type="number" id="settingMaxCommentsPerDay" min="0" max="500" value="5" placeholder="0 = unlimited" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border-color); background:var(--card-bg, #ffffff); color:var(--text-dark, #0f172a);">
+                    </div>
+                </div>
+
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border-color); border-radius:10px; cursor:pointer;">
+                    <span>
+                        <strong style="display:block; font-size:0.9rem;">Hold New Comments for Review</strong>
+                        <span style="font-size:0.78rem; color:var(--text-muted);">When ON, new comments stay pending until an admin approves them.</span>
+                    </span>
+                    <input type="checkbox" id="settingHoldForReview" style="width:18px; height:18px; accent-color:var(--primary-color, #0071e3);">
+                </label>
+
+                <div class="modal-actions" style="display:flex; justify-content:flex-end; gap:10px; margin-top:4px;">
+                    <button type="button" id="cancelAdminSettingsBtn" class="cancel-btn btn-modal-cancel">Cancel</button>
+                    <button type="submit" id="saveAdminSettingsBtn" class="btn btn-primary-row" style="padding:9px 18px; border-radius:9999px; border:none; cursor:pointer; font-weight:600; background:var(--primary-color, #0071e3); color:#ffffff;">
+                        <i class="fa-solid fa-floppy-disk"></i> Save Settings
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>`;
+        document.body.appendChild(settingsContainer.firstElementChild);
+    }
+
     // Initialize modal logic
     setTimeout(() => {
     const loginModalBackdrop = document.getElementById('adminLoginModalBackdrop');
@@ -323,6 +396,159 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    const adminSettingsBackdrop = document.getElementById('adminSettingsModalBackdrop');
+    const closeAdminSettingsBtn = document.getElementById('closeAdminSettingsModalBtn');
+    const cancelAdminSettingsBtn = document.getElementById('cancelAdminSettingsBtn');
+    const adminSettingsForm = document.getElementById('adminSettingsForm');
+    const settingCommentsEnabled = document.getElementById('settingCommentsEnabled');
+    const settingHideExistingWhenOff = document.getElementById('settingHideExistingWhenOff');
+    const settingSlowModeSelect = document.getElementById('settingSlowModeSelect');
+    const settingSlowModeCustom = document.getElementById('settingSlowModeCustom');
+    const settingMaxCommentsPerDay = document.getElementById('settingMaxCommentsPerDay');
+    const settingHoldForReview = document.getElementById('settingHoldForReview');
+    const saveAdminSettingsBtn = document.getElementById('saveAdminSettingsBtn');
+
+    function populateAdminSettingsForm(commentsCfg = {}) {
+        const cfg = commentsCfg || {};
+        if (settingCommentsEnabled) settingCommentsEnabled.checked = cfg.enabled !== false;
+        if (settingHideExistingWhenOff) settingHideExistingWhenOff.checked = Boolean(cfg.hideExistingWhenOff);
+        const slowVal = Math.max(0, Number(cfg.slowModeSeconds) || 0);
+        if (settingSlowModeSelect) {
+            const presetOptions = ['0', '10', '30', '60', '300'];
+            if (presetOptions.includes(String(slowVal))) {
+                settingSlowModeSelect.value = String(slowVal);
+                if (settingSlowModeCustom) settingSlowModeCustom.style.display = 'none';
+            } else {
+                settingSlowModeSelect.value = 'custom';
+                if (settingSlowModeCustom) {
+                    settingSlowModeCustom.style.display = 'block';
+                    settingSlowModeCustom.value = String(slowVal);
+                }
+            }
+        }
+        if (settingMaxCommentsPerDay) {
+            const m = Number(cfg.maxPerUserPerAssignmentPerDay);
+            settingMaxCommentsPerDay.value = Number.isFinite(m) && m >= 0 ? String(Math.floor(m)) : '5';
+        }
+        if (settingHoldForReview) settingHoldForReview.checked = Boolean(cfg.holdForReview);
+    }
+
+    async function openAdminSettingsModal() {
+        const isAdmin = (typeof window.checkIsAdmin === 'function' && window.checkIsAdmin())
+            || (window.authService && typeof window.authService.isAdmin === 'function' && window.authService.isAdmin());
+        if (!isAdmin) {
+            if (typeof window.requireAdmin === 'function') window.requireAdmin('manage settings');
+            return;
+        }
+        if (!adminSettingsBackdrop) return;
+        const localCfg = typeof window.getCatalogSettings === 'function' ? window.getCatalogSettings().comments : {};
+        populateAdminSettingsForm(localCfg);
+        adminSettingsBackdrop.style.display = 'flex';
+        adminSettingsBackdrop.classList.add('active');
+        try {
+            const url = typeof window.getApiUrl === 'function'
+                ? window.getApiUrl(`/api/catalog/settings?t=${Date.now()}`)
+                : `/api/catalog/settings?t=${Date.now()}`;
+            const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+            if (res && res.ok) {
+                const json = await res.json().catch(() => null);
+                if (json && json.settings && json.settings.comments && adminSettingsBackdrop.classList.contains('active')) {
+                    populateAdminSettingsForm(json.settings.comments);
+                }
+            }
+        } catch {}
+    }
+
+    function closeAdminSettingsModal() {
+        if (!adminSettingsBackdrop) return;
+        adminSettingsBackdrop.classList.remove('active');
+        adminSettingsBackdrop.style.display = 'none';
+        if (window.supabaseRealtime && typeof window.supabaseRealtime.flushDeferredSync === 'function') {
+            window.supabaseRealtime.flushDeferredSync().catch(() => {});
+        }
+    }
+
+    if (settingSlowModeSelect && settingSlowModeCustom) {
+        settingSlowModeSelect.addEventListener('change', () => {
+            settingSlowModeCustom.style.display = settingSlowModeSelect.value === 'custom' ? 'block' : 'none';
+        });
+    }
+    if (closeAdminSettingsBtn) closeAdminSettingsBtn.addEventListener('click', closeAdminSettingsModal);
+    if (cancelAdminSettingsBtn) cancelAdminSettingsBtn.addEventListener('click', closeAdminSettingsModal);
+    if (adminSettingsBackdrop) {
+        adminSettingsBackdrop.addEventListener('click', (e) => {
+            if (e.target === adminSettingsBackdrop) closeAdminSettingsModal();
+        });
+    }
+    if (adminSettingsForm) {
+        adminSettingsForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const isAdmin = (typeof window.checkIsAdmin === 'function' && window.checkIsAdmin())
+                || (window.authService && typeof window.authService.isAdmin === 'function' && window.authService.isAdmin());
+            if (!isAdmin) {
+                if (typeof window.requireAdmin === 'function') window.requireAdmin('save settings');
+                return;
+            }
+            const slowRaw = (settingSlowModeSelect && settingSlowModeSelect.value === 'custom')
+                ? Number(settingSlowModeCustom ? settingSlowModeCustom.value : 0)
+                : Number(settingSlowModeSelect ? settingSlowModeSelect.value : 0);
+            const slowModeSeconds = Number.isFinite(slowRaw) && slowRaw >= 0 ? Math.min(86400, Math.floor(slowRaw)) : 0;
+            const maxRaw = Number(settingMaxCommentsPerDay ? settingMaxCommentsPerDay.value : 5);
+            const maxPerUserPerAssignmentPerDay = Number.isFinite(maxRaw) && maxRaw >= 0 ? Math.min(500, Math.floor(maxRaw)) : 5;
+
+            const payload = {
+                comments: {
+                    enabled: Boolean(settingCommentsEnabled ? settingCommentsEnabled.checked : true),
+                    hideExistingWhenOff: Boolean(settingHideExistingWhenOff ? settingHideExistingWhenOff.checked : false),
+                    slowModeSeconds,
+                    maxPerUserPerAssignmentPerDay,
+                    holdForReview: Boolean(settingHoldForReview ? settingHoldForReview.checked : false)
+                }
+            };
+
+            const origText = saveAdminSettingsBtn ? saveAdminSettingsBtn.innerHTML : '';
+            if (saveAdminSettingsBtn) {
+                saveAdminSettingsBtn.disabled = true;
+                saveAdminSettingsBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+            }
+
+            try {
+                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
+                const url = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/catalog/settings') : '/api/catalog/settings';
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + (token || '')
+                    },
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json().catch(() => null);
+                if (!res.ok || !json || !json.success) {
+                    throw new Error((json && json.message) || `Save failed (HTTP ${res.status})`);
+                }
+                if (json.catalog && typeof window.setCatalogState === 'function') {
+                    window.setCatalogState(json.catalog);
+                }
+                if (window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function' && json.catalog_version) {
+                    window.supabaseRealtime.setVersionMeta(json.catalog_version, json.updated_at);
+                }
+                try {
+                    window.dispatchEvent(new CustomEvent('academicStateRefreshed', { detail: { catalog: json.catalog } }));
+                } catch {}
+                if (window.authService) window.authService.showToast('Admin settings saved & synced live!');
+                closeAdminSettingsModal();
+            } catch (err) {
+                if (window.authService) window.authService.showToast(err.message || 'Failed to save admin settings.', true);
+            } finally {
+                if (saveAdminSettingsBtn) {
+                    saveAdminSettingsBtn.disabled = false;
+                    saveAdminSettingsBtn.innerHTML = origText;
+                }
+            }
+        });
+    }
+
     document.body.addEventListener('click', (e) => {
         if (e.target.closest('#adminToggleBtn')) {
             e.preventDefault();
@@ -331,6 +557,9 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 openLoginModal();
             }
+        } else if (e.target.closest('#headerAdminSettingsBtn')) {
+            e.preventDefault();
+            openAdminSettingsModal();
         }
     });
 
@@ -342,8 +571,12 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && loginModalBackdrop && loginModalBackdrop.classList.contains('active')) {
-            closeLoginModal();
+        if (e.key === 'Escape') {
+            if (loginModalBackdrop && loginModalBackdrop.classList.contains('active')) {
+                closeLoginModal();
+            } else if (adminSettingsBackdrop && adminSettingsBackdrop.classList.contains('active')) {
+                closeAdminSettingsModal();
+            }
         }
     });
 

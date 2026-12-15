@@ -85,7 +85,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const publishStateBtn = document.getElementById('publishStateBtn');
-    const openAdminSettingsBtn = document.getElementById('openAdminSettingsBtn');
     const manageSemestersBtn = document.getElementById('manageSemestersBtn');
     const semesterModalBackdrop = document.getElementById('semesterModalBackdrop');
     const closeSemesterModalBtn = document.getElementById('closeSemesterModalBtn');
@@ -96,7 +95,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     function checkAdminState() {
         const isAdmin = typeof window.checkIsAdmin === 'function' ? window.checkIsAdmin() : false;
 
-        if (openAdminSettingsBtn) openAdminSettingsBtn.style.display = isAdmin ? 'inline-flex' : 'none';
         if (addSubjectBtn) addSubjectBtn.style.display = isAdmin ? 'inline-flex' : 'none';
         if (manageSemestersBtn) manageSemestersBtn.style.display = isAdmin ? 'inline-flex' : 'none';
         if (addBranchBtn) addBranchBtn.style.display = isAdmin ? 'inline-flex' : 'none';
@@ -1217,146 +1215,7 @@ window.SubjectCard = SubjectCard;
         });
     }
 
-    // Admin Settings Modal (Comments Spam Protection — separate from assignments page)
-    const adminSettingsModalBackdrop = document.getElementById('adminSettingsModalBackdrop');
-    const closeAdminSettingsModalBtn = document.getElementById('closeAdminSettingsModalBtn');
-    const cancelAdminSettingsBtn = document.getElementById('cancelAdminSettingsBtn');
-    const adminSettingsForm = document.getElementById('adminSettingsForm');
-    const settingCommentsEnabled = document.getElementById('settingCommentsEnabled');
-    const settingHideExistingWhenOff = document.getElementById('settingHideExistingWhenOff');
-    const settingSlowModeSelect = document.getElementById('settingSlowModeSelect');
-    const settingSlowModeCustom = document.getElementById('settingSlowModeCustom');
-    const settingMaxCommentsPerDay = document.getElementById('settingMaxCommentsPerDay');
-    const settingHoldForReview = document.getElementById('settingHoldForReview');
-    const saveAdminSettingsBtn = document.getElementById('saveAdminSettingsBtn');
-
-    function populateAdminSettingsForm(commentsCfg = {}) {
-        const cfg = commentsCfg || {};
-        if (settingCommentsEnabled) settingCommentsEnabled.checked = cfg.enabled !== false;
-        if (settingHideExistingWhenOff) settingHideExistingWhenOff.checked = Boolean(cfg.hideExistingWhenOff);
-        const slowVal = Math.max(0, Number(cfg.slowModeSeconds) || 0);
-        if (settingSlowModeSelect) {
-            const presetOptions = ['0', '10', '30', '60', '300'];
-            if (presetOptions.includes(String(slowVal))) {
-                settingSlowModeSelect.value = String(slowVal);
-                if (settingSlowModeCustom) settingSlowModeCustom.style.display = 'none';
-            } else {
-                settingSlowModeSelect.value = 'custom';
-                if (settingSlowModeCustom) {
-                    settingSlowModeCustom.style.display = 'block';
-                    settingSlowModeCustom.value = String(slowVal);
-                }
-            }
-        }
-        if (settingMaxCommentsPerDay) {
-            const m = Number(cfg.maxPerUserPerAssignmentPerDay);
-            settingMaxCommentsPerDay.value = Number.isFinite(m) && m >= 0 ? String(Math.floor(m)) : '5';
-        }
-        if (settingHoldForReview) settingHoldForReview.checked = Boolean(cfg.holdForReview);
-    }
-
-    function closeAdminSettingsModal() {
-        if (adminSettingsModalBackdrop) adminSettingsModalBackdrop.style.display = 'none';
-        if (window.supabaseRealtime && typeof window.supabaseRealtime.flushDeferredSync === 'function') {
-            window.supabaseRealtime.flushDeferredSync().catch(() => {});
-        }
-    }
-
-    if (settingSlowModeSelect && settingSlowModeCustom) {
-        settingSlowModeSelect.addEventListener('change', () => {
-            settingSlowModeCustom.style.display = settingSlowModeSelect.value === 'custom' ? 'block' : 'none';
-        });
-    }
-
-    if (openAdminSettingsBtn && adminSettingsModalBackdrop) {
-        openAdminSettingsBtn.addEventListener('click', async () => {
-            if (!requireAdmin('manage settings')) return;
-            const localCfg = typeof window.getCatalogSettings === 'function' ? window.getCatalogSettings().comments : {};
-            populateAdminSettingsForm(localCfg);
-            adminSettingsModalBackdrop.style.display = 'flex';
-            try {
-                const url = typeof window.getApiUrl === 'function'
-                    ? window.getApiUrl(`/api/catalog/settings?t=${Date.now()}`)
-                    : `/api/catalog/settings?t=${Date.now()}`;
-                const res = await fetch(url, { method: 'GET', cache: 'no-store' });
-                if (res && res.ok) {
-                    const json = await res.json().catch(() => null);
-                    if (json && json.settings && json.settings.comments) {
-                        populateAdminSettingsForm(json.settings.comments);
-                    }
-                }
-            } catch {}
-        });
-    }
-
-    if (closeAdminSettingsModalBtn) closeAdminSettingsModalBtn.addEventListener('click', closeAdminSettingsModal);
-    if (cancelAdminSettingsBtn) cancelAdminSettingsBtn.addEventListener('click', closeAdminSettingsModal);
-    if (adminSettingsModalBackdrop) {
-        adminSettingsModalBackdrop.addEventListener('click', (e) => {
-            if (e.target === adminSettingsModalBackdrop) closeAdminSettingsModal();
-        });
-    }
-
-    if (adminSettingsForm) {
-        adminSettingsForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            if (!requireAdmin('save settings')) return;
-            const slowRaw = (settingSlowModeSelect && settingSlowModeSelect.value === 'custom')
-                ? Number(settingSlowModeCustom ? settingSlowModeCustom.value : 0)
-                : Number(settingSlowModeSelect ? settingSlowModeSelect.value : 0);
-            const slowModeSeconds = Number.isFinite(slowRaw) && slowRaw >= 0 ? Math.min(86400, Math.floor(slowRaw)) : 0;
-            const maxRaw = Number(settingMaxCommentsPerDay ? settingMaxCommentsPerDay.value : 5);
-            const maxPerUserPerAssignmentPerDay = Number.isFinite(maxRaw) && maxRaw >= 0 ? Math.min(500, Math.floor(maxRaw)) : 5;
-
-            const payload = {
-                comments: {
-                    enabled: Boolean(settingCommentsEnabled ? settingCommentsEnabled.checked : true),
-                    hideExistingWhenOff: Boolean(settingHideExistingWhenOff ? settingHideExistingWhenOff.checked : false),
-                    slowModeSeconds,
-                    maxPerUserPerAssignmentPerDay,
-                    holdForReview: Boolean(settingHoldForReview ? settingHoldForReview.checked : false)
-                }
-            };
-
-            const origText = saveAdminSettingsBtn ? saveAdminSettingsBtn.innerHTML : '';
-            if (saveAdminSettingsBtn) {
-                saveAdminSettingsBtn.disabled = true;
-                saveAdminSettingsBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
-            }
-
-            try {
-                const token = window.authService ? window.authService.getToken() : localStorage.getItem('enh_auth_token');
-                const url = typeof window.getApiUrl === 'function' ? window.getApiUrl('/api/catalog/settings') : '/api/catalog/settings';
-                const res = await fetch(url, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': 'Bearer ' + (token || '')
-                    },
-                    body: JSON.stringify(payload)
-                });
-                const json = await res.json().catch(() => null);
-                if (!res.ok || !json || !json.success) {
-                    throw new Error((json && json.message) || `Save failed (HTTP ${res.status})`);
-                }
-                if (json.catalog && typeof window.setCatalogState === 'function') {
-                    window.setCatalogState(json.catalog);
-                }
-                if (window.supabaseRealtime && typeof window.supabaseRealtime.setVersionMeta === 'function' && json.catalog_version) {
-                    window.supabaseRealtime.setVersionMeta(json.catalog_version, json.updated_at);
-                }
-                showToast('Admin settings saved & synced live!');
-                closeAdminSettingsModal();
-            } catch (err) {
-                showToast(err.message || 'Failed to save admin settings.', true);
-            } finally {
-                if (saveAdminSettingsBtn) {
-                    saveAdminSettingsBtn.disabled = false;
-                    saveAdminSettingsBtn.innerHTML = origText;
-                }
-            }
-        });
-    }
+    // Admin Settings modal & header gear button are managed globally in assets/auth.js + assets/auth-modal.js
 
     if (manageSemestersBtn && semesterModalBackdrop) {
         manageSemestersBtn.addEventListener('click', () => {
@@ -1494,6 +1353,7 @@ window.SubjectCard = SubjectCard;
             toast.classList.remove('show');
         }, isError ? 4500 : 3000);
     }
+    window.showToast = showToast;
 
     window.addEventListener('pageshow', () => {
         const t = document.getElementById('toast');

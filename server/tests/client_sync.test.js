@@ -2138,3 +2138,129 @@ test('Slot comments (question/solution): isolated threads, legacy fallback, dail
     assert.ok(afterPublish.jsonBody.commentsBySlot['ass-slot-1'].question.some(c => c.id === 'cmt_legacy_noslot' && c.slot === 'question'));
     assert.ok(afterPublish.jsonBody.commentsBySlot['ass-slot-1'].solution.some(c => c.id === pendSId && c.slot === 'solution'));
 });
+
+test('Popup layering z-index hierarchy and admin-only header Settings gear across all pages', () => {
+    const stylesCss = fs.readFileSync(path.join(__dirname, '../../assets/styles.css'), 'utf8');
+    const viewerCss = fs.readFileSync(path.join(__dirname, '../../assets/viewer.css'), 'utf8');
+    const assCss = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.css'), 'utf8');
+    const aiCss = fs.readFileSync(path.join(__dirname, '../../assets/ai-assistant.css'), 'utf8');
+    const loginHtml = fs.readFileSync(path.join(__dirname, '../../login/index.html'), 'utf8');
+    const viewerHtml = fs.readFileSync(path.join(__dirname, '../../notes/viewer.html'), 'utf8');
+    const assHtml = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.html'), 'utf8');
+
+    // 1. Consistent global z-index stacking invariants:
+    //    page/drawers (<=1900) < modals (3000..3200) < confirm dialogs (4000) < toasts (5000)
+    assert.ok(!/z-index:\s*99999\s*;/.test(stylesCss), 'styles.css must not use legacy z-index: 99999 on modals');
+    assert.ok(!/z-index:\s*10000\s*!important/.test(stylesCss), 'mobile home-sidebar must sit below modals, not 10000');
+    assert.ok(!/z-index:\s*99999/.test(viewerCss), 'viewer.css full-site preview must not use z-index: 99999 above modals');
+    assert.ok(!/z-index:\s*100000/.test(viewerCss), 'viewer.css floating pill must not sit above modals/toasts');
+
+    // Drawers/panels <= 1900
+    assert.ok(/\.study-ai-backdrop[\s\S]*?z-index:\s*1900/.test(aiCss));
+    assert.ok(/\.comment-modal-backdrop[\s\S]*?z-index:\s*1800/.test(assCss));
+
+    // Modals 3000..3200
+    assert.ok(/\.admin-upload-backdrop[\s\S]*?z-index:\s*3000/.test(stylesCss));
+    assert.ok(/\.admin-login-backdrop[\s\S]*?z-index:\s*3200/.test(stylesCss));
+    assert.ok(/\.modal-backdrop[\s\S]*?z-index:\s*3000/.test(viewerCss));
+    assert.ok(/\.admin-upload-backdrop[\s\S]*?z-index:\s*3000/.test(assCss));
+    assert.ok(/\.full-view-backdrop[\s\S]*?z-index:\s*3000/.test(assCss));
+
+    // Confirm dialogs 4000 (above all modals including Manage Semesters)
+    assert.ok(/#confirmModalBackdrop[\s\S]*?z-index:\s*4000\s*!important/.test(stylesCss));
+    assert.ok(/#confirmModalBackdrop[\s\S]*?z-index:\s*4000\s*!important/.test(viewerCss));
+    assert.ok(/#confirmModalBackdrop[\s\S]*?z-index:\s*4000\s*!important/.test(assCss));
+    assert.equal(viewerHtml.includes('id="confirmModalBackdrop" role="dialog" aria-modal="true" style="display:none; z-index: 2000;"'), false,
+        'viewer.html must not hardcode inline z-index: 2000 on confirmModalBackdrop');
+    assert.ok(loginHtml.includes('confirm-backdrop-overlay" id="confirmModalBackdrop"'));
+
+    // Confirm modal sits after semester modal in DOM as well
+    const semPos = loginHtml.indexOf('id="semesterModalBackdrop"');
+    const confPos = loginHtml.indexOf('id="confirmModalBackdrop"');
+    assert.ok(semPos > 0 && confPos > semPos, 'confirmModalBackdrop must follow semesterModalBackdrop in login/index.html');
+
+    // Toasts 5000 (highest overlay)
+    assert.ok(/#toast[\s\S]*?z-index:\s*5000\s*!important/.test(stylesCss));
+    assert.ok(/\.toast[\s\S]*?z-index:\s*5000\s*!important/.test(viewerCss));
+    assert.ok(/\.toast-notification[\s\S]*?z-index:\s*5000\s*!important/.test(assCss));
+
+    // 2. Single header Admin Settings gear button present across Homepage, Viewer & Assignments (hidden by default)
+    for (const [name, html] of [['login/index.html', loginHtml], ['notes/viewer.html', viewerHtml], ['assignments/assignments.html', assHtml]]) {
+        assert.ok(html.includes('id="headerAdminSettingsBtn"'), `${name} must include headerAdminSettingsBtn`);
+        assert.ok(html.includes('id="headerAdminSettingsBtn" class="header-settings-btn" style="display: none;"'),
+            `${name} headerAdminSettingsBtn must start hidden for public/logged-out users`);
+    }
+    assert.equal(loginHtml.includes('id="openAdminSettingsBtn"'), false,
+        'legacy subjects-header openAdminSettingsBtn must be removed so there is only one entry point');
+    assert.equal(loginHtml.includes('id="adminSettingsModalBackdrop"'), false,
+        'adminSettingsModalBackdrop should be injected once via shared auth-modal.js');
+
+    // 3. authService.updateHeaderUI hides gear for logged-out/student and shows inline-flex ONLY for admin
+    const settingsBtnMock = { id: 'headerAdminSettingsBtn', style: { display: 'none' }, setAttribute() {}, querySelector() {} };
+    const adminToggleMock = { id: 'adminToggleBtn', classList: { add() {}, remove() {} }, setAttribute() {} };
+    let currentMockUser = null;
+    let currentMockToken = null;
+    const headerDocMock = {
+        readyState: 'complete',
+        visibilityState: 'visible',
+        addEventListener: () => {},
+        querySelector: (sel) => (sel === '.header-right-actions' ? { insertBefore() {}, appendChild() {} } : null),
+        querySelectorAll: () => [],
+        getElementById: (id) => {
+            if (id === 'headerAdminSettingsBtn') return settingsBtnMock;
+            if (id === 'adminToggleBtn') return adminToggleMock;
+            return null;
+        },
+        createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {} })
+    };
+    const sandboxWin = {
+        location: { hostname: 'localhost', pathname: '/login/index.html', origin: 'http://localhost:4173' },
+        navigator: { onLine: true },
+        localStorage: {
+            getItem: (k) => {
+                if (k === 'enh_auth_token') return currentMockToken;
+                if (k === 'enh_auth_user') return currentMockUser ? JSON.stringify(currentMockUser) : null;
+                return null;
+            },
+            setItem: () => {},
+            removeItem: () => {}
+        },
+        sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        addEventListener: () => {},
+        dispatchEvent: () => {},
+        CustomEvent: function CustomEvent(t, i) { this.type = t; this.detail = i && i.detail; },
+        API_BASE_URL: 'http://localhost:5000',
+        getApiUrl: (ep) => `http://localhost:5000${ep}`
+    };
+    sandboxWin.window = sandboxWin;
+    const ctx = vm.createContext({
+        window: sandboxWin,
+        document: headerDocMock,
+        localStorage: sandboxWin.localStorage,
+        sessionStorage: sandboxWin.sessionStorage,
+        navigator: sandboxWin.navigator,
+        fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+        AbortController: globalThis.AbortController,
+        CustomEvent: sandboxWin.CustomEvent,
+        setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {}, console
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../../assets/auth.js'), 'utf8'), ctx, { filename: 'assets/auth.js' });
+
+    // Logged out -> hidden
+    sandboxWin.authService.updateHeaderUI();
+    assert.equal(settingsBtnMock.style.display, 'none');
+
+    // Spoofed localStorage is_admin without verified server session -> hidden
+    currentMockToken = 'stu.jwt';
+    currentMockUser = { username: 'student1', is_admin: true };
+    sandboxWin.authService.updateHeaderUI();
+    assert.equal(settingsBtnMock.style.display, 'none');
+
+    // Non-admin verified student -> hidden
+    sandboxWin.authService.saveSession('stu.jwt', { username: 'student1', is_admin: false });
+    assert.equal(settingsBtnMock.style.display, 'none');
+
+    // Verified Admin -> visible
+    sandboxWin.authService.saveSession('adm.jwt', { username: 'admin', is_admin: true });
+    assert.equal(settingsBtnMock.style.display, 'inline-flex');
+});

@@ -1179,6 +1179,7 @@ document.addEventListener('DOMContentLoaded', () => {
             toast.classList.remove('show');
         }, 3200);
     }
+    window.showToast = showToast;
 
     window.addEventListener('pageshow', () => {
         const t = document.getElementById('toast');

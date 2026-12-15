@@ -1475,7 +1475,7 @@ footer.footer {
     height: 100vh;
     background: rgba(15, 23, 42, 0.7);
     backdrop-filter: blur(6px);
-    z-index: 1600;
+    z-index: 3200;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1723,7 +1723,7 @@ footer.footer {
     display: none;
     align-items: center;
     justify-content: center;
-    z-index: 9999;
+    z-index: 3200;
     padding: 16px;
 }
 .admin-login-backdrop.active {
@@ -2140,7 +2140,7 @@ footer.footer {
     background: rgba(15, 23, 42, 0.72);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    z-index: 99999;
+    z-index: 3000;
     display: none;
     align-items: center;
     justify-content: center;
@@ -2294,7 +2294,7 @@ footer.footer {
     gap: 10px;
     box-shadow: 0 10px 30px rgba(15, 23, 42, 0.28);
     border: 1px solid #334155;
-    z-index: 2000;
+    z-index: 5000 !important;
     opacity: 0;
     pointer-events: none;
     transform: translateY(20px);
@@ -2349,7 +2349,7 @@ footer.footer {
         height: 100dvh !important;
         width: 280px !important;
         max-width: 85vw !important;
-        z-index: 10000 !important;
+        z-index: 1500 !important;
         background: var(--card-bg) !important;
         border-right: 1px solid var(--border-color) !important;
         transform: translateX(-100%) !important;
@@ -2430,6 +2430,13 @@ footer.footer {
         border-radius: 9999px !important;
         gap: 5px !important;
         white-space: nowrap !important;
+    }
+
+    .header-settings-btn {
+        width: 40px !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        padding: 0 !important;
     }
 
     .header-container {
@@ -2957,8 +2964,48 @@ footer.footer {
     font-size: 0.9rem;
 }
 
-.confirm-backdrop-overlay {
-    z-index: 2000;
+.header-settings-btn {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    border-radius: 9999px;
+    background: var(--surface-secondary);
+    color: var(--text-dark);
+    border: 1px solid var(--border-color);
+    font-size: 0.92rem;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.18s var(--ease-spring), background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.header-settings-btn:hover {
+    background: var(--card-bg);
+    border-color: var(--card-border-hover);
+    color: var(--primary-color);
+    transform: translateY(-1px);
+}
+
+.header-settings-btn:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
+.header-settings-btn:hover i {
+    transform: rotate(24deg);
+    transition: transform 0.25s ease;
+}
+
+#subjectDeleteOptionsModal {
+    z-index: 3100;
+}
+
+.confirm-backdrop-overlay,
+#confirmModalBackdrop {
+    z-index: 4000 !important;
     position: fixed;
     inset: 0;
     background: rgba(15, 23, 42, 0.6);
@@ -2976,7 +3023,8 @@ footer.footer {
     border: 2px solid #cbd5e1;
 }
 
-.toast-floating {
+.toast-floating,
+#toast {
     position: fixed;
     bottom: 24px;
     right: 24px;
@@ -2984,7 +3032,7 @@ footer.footer {
     color: #fff;
     padding: 12px 20px;
     border-radius: 30px;
-    z-index: 9999;
+    z-index: 5000 !important;
     font-weight: 600;
     align-items: center;
     gap: 8px;

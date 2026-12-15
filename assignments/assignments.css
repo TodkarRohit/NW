@@ -1165,7 +1165,7 @@ body {
     height: 100dvh;
     background: rgba(15, 23, 42, 0.6);
     backdrop-filter: blur(4px);
-    z-index: 1000;
+    z-index: 1800;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -1189,7 +1189,7 @@ body {
     background: var(--element-bg);
     color: var(--element-text);
     box-shadow: -10px 0 30px rgba(15, 23, 42, 0.2);
-    z-index: 1001;
+    z-index: 1801;
     display: flex;
     flex-direction: column;
     transform: translateX(100%);
@@ -1326,7 +1326,7 @@ body {
     font-size: 0.9rem;
     font-weight: 500;
     box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
-    z-index: 2000;
+    z-index: 5000 !important;
     transition: bottom 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
@@ -1383,7 +1383,7 @@ body {
     height: 100vh;
     background: rgba(15, 23, 42, 0.7);
     backdrop-filter: blur(6px);
-    z-index: 1500;
+    z-index: 3000;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -1392,6 +1392,11 @@ body {
     align-items: center;
     justify-content: center;
     padding: 20px;
+}
+
+.modal-backdrop.confirm-backdrop-overlay,
+#confirmModalBackdrop {
+    z-index: 4000 !important;
 }
 
 .modal-backdrop.active,
@@ -1578,7 +1583,7 @@ body {
     height: 100dvh;
     background: rgba(15, 23, 42, 0.7);
     backdrop-filter: blur(6px);
-    z-index: 1500;
+    z-index: 3000;
     display: none;
     align-items: center;
     justify-content: center;
@@ -1588,7 +1593,8 @@ body {
     transition: opacity 0.25s ease;
 }
 
-.admin-upload-backdrop.active {
+.admin-upload-backdrop.active,
+.admin-upload-backdrop[style*="display: flex"] {
     display: flex;
     opacity: 1;
     pointer-events: auto;
@@ -2460,7 +2466,7 @@ body {
     background: rgba(15, 23, 42, 0.85);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    z-index: 2000;
+    z-index: 3000;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2885,6 +2891,13 @@ body {
         border-radius: 9999px !important;
         gap: 5px !important;
         white-space: nowrap !important;
+    }
+
+    .header-settings-btn {
+        width: 40px !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        padding: 0 !important;
     }
 
     .header-grid, .header-titles {

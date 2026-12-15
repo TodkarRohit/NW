@@ -848,14 +848,28 @@ window.customConfirm = function (message) {
         }
 
         if (msgEl) msgEl.textContent = message;
+        backdrop.style.zIndex = '';
         backdrop.style.display = 'flex';
         backdrop.classList.add('active');
+
+        const onBackdropClick = (e) => {
+            if (e.target === backdrop) onCancel();
+        };
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                onCancel();
+            }
+        };
 
         const cleanup = () => {
             backdrop.classList.remove('active');
             backdrop.style.display = 'none';
             okBtn.removeEventListener('click', onOk);
             cancelBtn.removeEventListener('click', onCancel);
+            backdrop.removeEventListener('click', onBackdropClick);
+            document.removeEventListener('keydown', onKeyDown, true);
         };
 
         const onOk = () => { cleanup(); resolve(true); };
@@ -863,6 +877,8 @@ window.customConfirm = function (message) {
 
         okBtn.addEventListener('click', onOk);
         cancelBtn.addEventListener('click', onCancel);
+        backdrop.addEventListener('click', onBackdropClick);
+        document.addEventListener('keydown', onKeyDown, true);
     });
 };
 

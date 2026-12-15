@@ -332,27 +332,62 @@
             }
         }
 
-        showToast(message) {
+        showToast(message, isError = false) {
+            if (typeof window.showToast === 'function' && message) {
+                window.showToast(message, isError);
+                return;
+            }
             const toast = document.getElementById('toast');
             const toastMessage = document.getElementById('toastMessage');
             if (toast && message) {
                 if (toastMessage) {
                     toastMessage.textContent = message;
                 }
+                const icon = toast.querySelector('i');
+                if (icon) {
+                    icon.className = isError ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check';
+                }
+                toast.classList.toggle('toast-error', Boolean(isError));
+                toast.style.display = 'flex';
                 toast.classList.add('show');
                 clearTimeout(this._toastTimer);
                 this._toastTimer = setTimeout(() => {
                     toast.classList.remove('show');
-                }, 3200);
-            } else if (typeof window.showToast === 'function' && message) {
-                window.showToast(message);
+                }, isError ? 4200 : 3200);
             }
+        }
+
+        ensureHeaderSettingsButton() {
+            if (typeof document === 'undefined') return null;
+            let btn = document.getElementById('headerAdminSettingsBtn');
+            if (btn) return btn;
+            const rightActions = document.querySelector('.header-right-actions');
+            if (!rightActions) return null;
+            btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = 'headerAdminSettingsBtn';
+            btn.className = 'header-settings-btn';
+            btn.style.display = 'none';
+            btn.title = 'Admin Settings';
+            btn.setAttribute('aria-label', 'Admin Settings');
+            btn.innerHTML = '<i class="fa-solid fa-gear"></i>';
+            const themeBtn = document.getElementById('themeToggleBtn');
+            const adminBtn = document.getElementById('adminToggleBtn');
+            if (themeBtn && themeBtn.parentNode === rightActions) {
+                rightActions.insertBefore(btn, themeBtn);
+            } else if (adminBtn && adminBtn.parentNode === rightActions) {
+                adminBtn.insertAdjacentElement('afterend', btn);
+            } else {
+                rightActions.appendChild(btn);
+            }
+            return btn;
         }
 
         updateHeaderUI() {
             const user = this.getUser();
             const token = this.getToken();
             const adminToggleBtn = document.getElementById('adminToggleBtn');
+            const isAdminUser = this.isAdmin();
 
             localStorage.removeItem('isAdminMode');
 
@@ -368,6 +403,11 @@
                     adminToggleBtn.title = 'Click to login or create a student account';
                     adminToggleBtn.setAttribute('aria-label', 'Login or Register');
                 }
+            }
+
+            const headerSettingsBtn = this.ensureHeaderSettingsButton();
+            if (headerSettingsBtn) {
+                headerSettingsBtn.style.display = isAdminUser ? 'inline-flex' : 'none';
             }
 
             try {
@@ -453,6 +493,7 @@
             'unitModalBackdrop',
             'qbUploadModalBackdrop',
             'subjectDeleteOptionsModal',
+            'adminSettingsModalBackdrop',
             'confirmModalBackdrop',
             'assUnitModalBackdrop',
             'uploadModal',
