@@ -1258,7 +1258,7 @@ window.SubjectCard = SubjectCard;
         const isNarrow = window.innerWidth <= 640;
         searchInput.placeholder = isNarrow
             ? 'Search subjects, units, codes...'
-            : 'Search by subject, topic, or code (e.g. DSA, OOP)...';
+            : 'Search subjects (e.g. DSA, OOP)';
     }
 
     if (searchInput) {
