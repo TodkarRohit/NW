@@ -1354,16 +1354,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         if (isMobilePdfFallbackBrowser()) {
-            const label = slot === 'answer' ? 'Solution PDF Ready' : 'Question PDF Ready';
+            const label = slot === 'answer' ? 'Solution PDF' : 'Question PDF';
             return `
                 <div class="mobile-pdf-fallback-card">
-                    <div class="mobile-pdf-badge"><i class="fa-solid fa-file-pdf"></i> ${label}</div>
-                    <div class="mobile-pdf-meta">Tap Open PDF to view full screen in your mobile PDF reader.</div>
-                    <div class="mobile-pdf-actions">
-                        <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="upload-action-pill mobile-pdf-open-btn" data-id="${escapeHtml(assId)}" data-slot="${escapeHtml(slot)}">
-                            <i class="fa-solid fa-arrow-up-right-from-square"></i> Open PDF
-                        </a>
-                    </div>
+                    <span class="mobile-pdf-badge"><i class="fa-solid fa-file-pdf"></i> ${label}</span>
+                    <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="upload-action-pill mobile-pdf-open-btn" data-id="${escapeHtml(assId)}" data-slot="${escapeHtml(slot)}">
+                        <i class="fa-solid fa-arrow-up-right-from-square"></i> Open PDF
+                    </a>
                 </div>
             `;
         }

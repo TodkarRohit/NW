@@ -462,8 +462,8 @@ test('SubjectCard orders available resources first and Coming Soon rows below (a
     assert.equal(extractOrder(soonCard.render(false)).join(','), 'Study Notes,Question Banks,Assignments');
     assert.doesNotMatch(soonCard.render(false), /btn-primary-row/);
     assert.doesNotMatch(soonCard.render(true), /btn-primary-row/);
-    assert.match(soonCard.render(true), /Coming soon &bull; Admin/i);
-    assert.match(soonCard.render(false), /Coming Soon/i);
+    assert.match(soonCard.render(true), /btn-soon-pill btn-soon-admin-pill">SOON</);
+    assert.match(soonCard.render(false), /btn-soon-pill">SOON</);
 });
 
 test('printActiveDocument prints isolated PDF iframe (Notes & QB) instead of full webpage UI', async () => {
@@ -2440,4 +2440,90 @@ test('Assignments mobile cleanup: compact single-row segmented control, no Chapt
     assert.ok(pillsContainerEl.children[0].innerHTML.includes('>All<'));
     assert.ok(pillsContainerEl.children[1].innerHTML.includes('>Unit 1<'));
     assert.ok(pillsContainerEl.children[2].innerHTML.includes('>Unit 2<'));
+});
+
+test('Subject cards, desktop grid width, mobile auth header, and assignments mobile panels follow polish specs', () => {
+    const rootDir = path.join(__dirname, '..', '..');
+    const scriptCode = fs.readFileSync(path.join(rootDir, 'login', 'script.js'), 'utf8');
+    const stylesCss = fs.readFileSync(path.join(rootDir, 'assets', 'styles.css'), 'utf8');
+    const viewerCss = fs.readFileSync(path.join(rootDir, 'assets', 'viewer.css'), 'utf8');
+    const authJs = fs.readFileSync(path.join(rootDir, 'assets', 'auth.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(rootDir, 'login', 'index.html'), 'utf8');
+    const viewerHtml = fs.readFileSync(path.join(rootDir, 'notes', 'viewer.html'), 'utf8');
+    const assignmentsHtml = fs.readFileSync(path.join(rootDir, 'assignments', 'assignments.html'), 'utf8');
+    const assignmentsJs = fs.readFileSync(path.join(rootDir, 'assignments', 'assignments.js'), 'utf8');
+    const assignmentsCss = fs.readFileSync(path.join(rootDir, 'assignments', 'assignments.css'), 'utf8');
+
+    // 1 & 2. Single-row card badges and restored centered Coming Soon rows with right-end SOON pill
+    const vm = require('vm');
+    const classMatch = scriptCode.match(/class SubjectCard \{[\s\S]*?\n\}/);
+    const helpersMatch = scriptCode.match(/function orderSubjectResourceSpecs[\s\S]*?\n\}/);
+    assert.ok(classMatch && helpersMatch, 'SubjectCard and ordering helper should exist');
+    const sandbox = {
+        currentUser: null,
+        state: {
+            catalog: { subjects: [] },
+            selectedBranches: [],
+            activeBranch: 'All',
+            selectedSemesters: [],
+            activeSemester: 'All',
+            selectedSubject: '',
+            selectedResourceType: ''
+        },
+        normalizeSubjectCode: (value) => String(value || '').trim().toUpperCase(),
+        escapeHTML: (value) => String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+        sanitizeId: (value) => String(value || '').replace(/[^a-zA-Z0-9_-]/g, '_'),
+        getSubjectAssignmentsCount: () => 0,
+        getSubjectBranches: (subject) => Array.isArray(subject?.branches) ? subject.branches : ['CE'],
+        getEffectiveSubjectMeta: (subject) => ({
+            code: subject.code,
+            name: subject.name,
+            branches: subject.branches || ['CE'],
+            semester: subject.semester || 4,
+            branchesLabel: (subject.branches || ['CE']).join(' / '),
+            semesterLabel: subject.semesterLabel || `Semester ${subject.semester || 4}`
+        }),
+        getEffectiveChapters: (subject) => Array.isArray(subject?.chapters) ? subject.chapters : [],
+        isSubjectComingSoon: (subject) => Boolean(subject?.comingSoon),
+        isResourceComingSoon: (subject, type) => Boolean(subject?.comingSoon || subject?.comingSoonResources?.[type])
+    };
+    vm.runInNewContext(helpersMatch[0] + '\n' + classMatch[0] + '\nthis.SubjectCard = SubjectCard;', sandbox);
+
+    const card = new sandbox.SubjectCard({
+        id: 'dms',
+        code: 'DMS',
+        title: 'Discrete Mathematics',
+        branches: ['CE', 'CSE', 'IT'],
+        semester: 'Semester 4',
+        chapters: [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }, { id: 'u4' }],
+        resources: { notes: true, qb: true, assignments: false }
+    });
+    const html = card.render(false);
+    assert.match(html, /class="subject-eyebrow"[\s\S]*?>DMS<\/span>[\s\S]*?>Sem 4<\/span>[\s\S]*?>CE \+2<\/span>[\s\S]*?>4 Units<\/span>/);
+    assert.match(html, /<span class="btn-label"><i class="[^"]+"><\/i> Assignments<\/span>\s*<span class="btn-soon-pill">SOON<\/span>/);
+    assert.doesNotMatch(html, /Coming soon &bull; Admin/);
+
+    assert.match(stylesCss, /\.subject-eyebrow\s*\{[\s\S]*?flex-wrap:\s*nowrap;/);
+    assert.match(stylesCss, /\.btn-coming-soon\s+\.btn-label\s*\{[\s\S]*?text-overflow:\s*clip !important;/);
+
+    // 3. Wide desktop grid auto-fits cleanly without squeezing to 1140px
+    assert.match(stylesCss, /\.home-main\s+\.container\.main-content\s*\{[\s\S]*?max-width:\s*1540px;/);
+    assert.match(stylesCss, /\.subjects-grid\s*\{[\s\S]*?repeat\(auto-fill,\s*minmax\(min\(305px,\s*100%\),\s*1fr\)\)/);
+
+    // 4. All pages keep unclipped Login label on mobile and shrink/hide sync pill first
+    for (const htmlDoc of [indexHtml, viewerHtml, assignmentsHtml]) {
+        assert.match(htmlDoc, /class="auth-label-full">Login \/ Register<\/span><span class="auth-label-short">Login<\/span>/);
+    }
+    assert.match(authJs, /<span class="auth-label-full">Login \/ Register<\/span><span class="auth-label-short">Login<\/span>/);
+    for (const cssDoc of [stylesCss, viewerCss, assignmentsCss]) {
+        assert.match(cssDoc, /#adminBtnText\s*\{[\s\S]*?max-width:\s*none !important;[\s\S]*?text-overflow:\s*clip !important;/);
+        assert.match(cssDoc, /@media \(max-width:\s*400px\)\s*\{[\s\S]*?\.catalog-sync-pill\s*\{\s*display:\s*none !important;/);
+    }
+
+    // 5 & 6. Assignments mobile panels hide filename header and show compact PDF ready row
+    assert.match(assignmentsCss, /@media \(max-width:\s*820px\)\s*\{[\s\S]*?\.pdf-header-controls\s*\{\s*display:\s*none !important;/);
+    assert.match(assignmentsCss, /\.mobile-pdf-fallback-card\s*\{[\s\S]*?flex-direction:\s*row;[\s\S]*?justify-content:\s*space-between;/);
+    assert.match(assignmentsJs, /slot === 'answer' \? 'Solution PDF' : 'Question PDF'/);
+    assert.match(assignmentsJs, /<span class="mobile-pdf-badge"><i class="[^"]+"><\/i> \$\{label\}<\/span>/);
+    assert.doesNotMatch(assignmentsJs, /QUESTION PDF READY|Tap Open PDF/);
 });

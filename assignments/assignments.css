@@ -971,53 +971,49 @@ body {
 
 .mobile-pdf-fallback-card {
     width: 100%;
-    max-width: 440px;
-    margin: auto;
-    padding: 1.4rem 1.15rem;
-    border-radius: 14px;
+    max-width: 100%;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
     background: var(--card-bg);
     border: 1px solid var(--border-color);
-    text-align: center;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
-    gap: 8px;
+    justify-content: space-between;
+    gap: 10px;
     box-sizing: border-box;
 }
 
 .mobile-pdf-badge {
-    font-size: 0.74rem;
+    font-size: 0.78rem;
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     color: var(--primary-color);
     background: var(--primary-light);
-    padding: 4px 10px;
+    padding: 5px 10px;
     border-radius: 9999px;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-}
-
-.mobile-pdf-meta {
-    font-size: 0.83rem;
-    color: var(--text-muted);
-    line-height: 1.4;
+    white-space: nowrap;
 }
 
 .mobile-pdf-open-btn {
     text-decoration: none;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    min-height: 44px;
-    padding: 10px 20px;
+    justify-content: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 8px 14px;
     border-radius: 9999px;
     background: var(--primary-color);
     color: #ffffff;
     font-weight: 600;
-    font-size: 0.86rem;
-    margin-top: 4px;
+    font-size: 0.82rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+    margin-top: 0;
 }
 
 /* Native Fullscreen State for Active Panel */
@@ -3100,25 +3096,7 @@ body {
     }
 
     .pdf-header-controls {
-        flex-wrap: wrap !important;
-        gap: 6px !important;
-        padding: 8px 10px !important;
-    }
-
-    .pdf-panel-file-info {
-        width: 100% !important;
-    }
-
-    .pdf-mode-switcher {
-        width: 100% !important;
-        justify-content: space-between !important;
-    }
-
-    .pdf-mode-btn {
-        flex: 1 1 0 !important;
-        justify-content: center !important;
-        padding: 5px 6px !important;
-        font-size: 0.72rem !important;
+        display: none !important;
     }
 
     .pdf-preview-box {
@@ -3201,35 +3179,41 @@ body {
 }
 
 
-/* Mobile one-line header: home icon + pills in a single row */
+/* Mobile one-line header & panel cleanup */
 @media (max-width: 820px) {
-    .assignments-header .header-top-bar { flex-wrap: nowrap !important; gap: 6px !important; }
-    .assignments-header .header-left-actions, .assignments-header .header-right-actions { flex-wrap: nowrap !important; gap: 6px !important; min-width: 0; }
+    .pdf-header-controls { display: none !important; }
+    .assignments-header .header-top-bar { flex-wrap: nowrap !important; gap: 5px !important; }
+    .assignments-header .header-left-actions, .assignments-header .header-right-actions { flex-wrap: nowrap !important; gap: 5px !important; min-width: 0; }
     .assignments-header .back-btn { width: 40px; height: 40px; min-width: 40px; padding: 0 !important; border-radius: 50% !important; display: inline-flex; align-items: center; justify-content: center; }
     .assignments-header .back-btn .back-btn-text { display: none !important; }
     .assignments-header .back-btn i { font-size: 1rem; }
-    .assignments-header .admin-toggle-btn, .assignments-header .theme-toggle-btn, .assignments-header .publish-state-btn { padding: 6px 10px !important; font-size: 0.78rem !important; white-space: nowrap; }
-    .assignments-header .theme-toggle-btn span, .assignments-header .publish-btn-text { display: none !important; }
+    .assignments-header .admin-toggle-btn, .assignments-header .theme-toggle-btn, .assignments-header .publish-state-btn { padding: 0 10px !important; min-height: 40px !important; height: 40px !important; font-size: 0.76rem !important; white-space: nowrap; }
+    .assignments-header .theme-toggle-btn > span, .assignments-header .publish-btn-text { display: none !important; }
+    .assignments-header .theme-toggle-btn { width: 40px !important; min-width: 40px !important; padding: 0 !important; justify-content: center !important; }
+    .assignments-header .publish-state-btn { width: 40px !important; min-width: 40px !important; padding: 0 !important; justify-content: center !important; }
+    .assignments-header .catalog-sync-pill { padding: 0 8px !important; height: 32px !important; min-height: 32px !important; }
+    .assignments-header .catalog-sync-pill .sync-time-detail { display: none !important; }
+    .assignments-header .header-right-actions { overflow: visible; }
 }
-
-/* Mobile header: prevent pill overlap — icon-only sync/user pills */
-@media (max-width: 820px) {
-    .viewer-header .catalog-sync-pill, .assignments-header .catalog-sync-pill { padding: 6px 8px !important; }
-    .viewer-header .catalog-sync-pill span, .assignments-header .catalog-sync-pill span { display: none !important; }
-    .viewer-header .admin-toggle-btn #adminBtnText, .assignments-header .admin-toggle-btn #adminBtnText { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
-    .viewer-header .header-right-actions, .assignments-header .header-right-actions { overflow: visible; }
+@media (max-width: 600px) {
+    .assignments-header .catalog-sync-pill { width: 32px !important; min-width: 32px !important; padding: 0 !important; justify-content: center !important; }
+    .assignments-header .catalog-sync-pill span { display: none !important; }
+    .assignments-header .admin-toggle-btn { padding: 0 10px !important; height: 40px !important; min-height: 40px !important; max-width: none !important; flex: 0 0 auto !important; }
+    .assignments-header .admin-toggle-btn #adminBtnText { display: inline !important; max-width: none !important; overflow: visible !important; text-overflow: clip !important; }
 }
-@media (max-width: 430px) {
-    .viewer-header .admin-toggle-btn #adminBtnText, .assignments-header .admin-toggle-btn #adminBtnText { display: none !important; }
-    .viewer-header .admin-toggle-btn, .assignments-header .admin-toggle-btn { padding: 6px 9px !important; }
+@media (max-width: 400px) {
+    .assignments-header .catalog-sync-pill { display: none !important; }
 }
 
 /* Tablet (601-820px): full header pill labels, no truncation */
 @media (min-width: 601px) and (max-width: 820px) {
-    .viewer-header .catalog-sync-pill span, .assignments-header .catalog-sync-pill span, .hub-header .catalog-sync-pill span { display: inline !important; }
-    .viewer-header .admin-toggle-btn #adminBtnText, .assignments-header .admin-toggle-btn #adminBtnText, .hub-header .admin-toggle-btn #adminBtnText { max-width: none !important; overflow: visible !important; }
-    .viewer-header .theme-toggle-btn span, .assignments-header .theme-toggle-btn span, .hub-header .theme-toggle-btn span { display: inline !important; }
-    .viewer-header .publish-btn-text, .assignments-header .publish-btn-text, .hub-header .publish-btn-text { display: inline !important; }
+    .assignments-header .catalog-sync-pill span { display: inline !important; }
+    .assignments-header .catalog-sync-pill .sync-time-detail { display: none !important; }
+    .assignments-header .admin-toggle-btn #adminBtnText { max-width: none !important; overflow: visible !important; display: inline !important; }
+    .assignments-header .theme-toggle-btn > span { display: inline !important; }
+    .assignments-header .theme-toggle-btn { width: auto !important; padding: 0 11px !important; }
+    .assignments-header .publish-btn-text { display: inline !important; }
+    .assignments-header .publish-state-btn { width: auto !important; padding: 0 12px !important; }
 }
 /* Search input: keep placeholder clear of Ctrl+K badges */
 .search-input, input[type="search"] { padding-right: 92px !important; }
