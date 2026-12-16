@@ -3240,3 +3240,9 @@ body {
     .pdf-mode-btn[data-mode="fullscreen"] span { display: none !important; }
     .pdf-mode-btn[data-mode="fullscreen"] { width: 40px; height: 40px; padding: 0 !important; border-radius: 50% !important; display: inline-flex; align-items: center; justify-content: center; }
 }
+
+/* Mobile PDF: no mode buttons at all */
+@media (max-width: 820px) {
+    .pdf-mode-btn[data-mode="fullscreen"] { display: none !important; }
+    .pdf-mode-switcher { display: none !important; }
+}
