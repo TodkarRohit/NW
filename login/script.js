@@ -623,9 +623,6 @@ class SubjectCard {
                             ${countLabel ? `<span class="count-meta-pill">${escapeHTML(countLabel)}</span>` : ''}
                             ${this.comingSoon ? `<span class="coming-soon-badge">Soon</span>` : ''}
                         </div>
-                    </div>
-                    <div class="card-title-row">
-                        <h2>${escapeHTML(this.title)}</h2>
                         ${isAdmin ? `
                             <div class="card-admin-actions">
                                 <button type="button" class="reorder-btn move-subject-up-btn" data-id="${safeSubjIdAttr}" title="Move Up" aria-label="Move subject up"><i class="fa-solid fa-arrow-up"></i></button>
@@ -635,6 +632,7 @@ class SubjectCard {
                             </div>
                         ` : ''}
                     </div>
+                    <h2>${escapeHTML(this.title)}</h2>
                 </div>
                 <div class="resource-links">
                     ${resourceLinksHTML}

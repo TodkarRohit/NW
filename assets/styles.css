@@ -599,7 +599,7 @@ body {
 }
 
 .home-main .container.main-content {
-    max-width: 1540px;
+    max-width: 1640px;
     width: 100%;
     padding: 2rem 24px 5rem 24px;
 }
@@ -818,7 +818,7 @@ mark.search-highlight {
    ========================================================================== */
 .subjects-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(305px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
     gap: 20px;
 }
 
@@ -840,7 +840,7 @@ mark.search-highlight {
     background-color: var(--card-bg);
     border: 1px solid var(--card-border);
     border-radius: var(--radius-card);
-    padding: 1.75rem;
+    padding: 1.45rem;
     box-shadow: var(--shadow-card);
     transition: transform 0.22s var(--ease-spring),
         box-shadow 0.22s var(--ease-spring),
@@ -867,28 +867,16 @@ mark.search-highlight {
 .card-header-top {
     display: flex;
     align-items: center;
-    justify-content: flex-start;
-    gap: 6px;
-    margin-bottom: 0.5rem;
-    min-width: 0;
-}
-
-.card-title-row {
-    display: flex;
-    align-items: flex-start;
     justify-content: space-between;
-    gap: 10px;
-    min-width: 0;
-}
-
-.card-title-row h2 {
-    flex: 1 1 auto;
+    gap: 8px;
+    flex-wrap: nowrap;
+    margin-bottom: 0.65rem;
     min-width: 0;
 }
 
 .subject-eyebrow {
     display: flex;
-    gap: 5px;
+    gap: 4px;
     align-items: center;
     flex-wrap: nowrap;
     flex: 1 1 auto;
@@ -906,31 +894,41 @@ mark.search-highlight {
 .card-admin-actions {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
     flex-shrink: 0;
+    flex-wrap: nowrap;
 }
 
-@media (max-width: 440px) {
-    .card-header-top {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
+.card-header-top:has(.card-admin-actions) .subject-eyebrow {
+    gap: 4px;
+    overflow: visible;
+}
 
-    .card-admin-actions {
-        gap: 6px;
-    }
+.card-header-top:has(.card-admin-actions) .subject-code-badge,
+.card-header-top:has(.card-admin-actions) .semester-tag,
+.card-header-top:has(.card-admin-actions) .branch-meta-pill,
+.card-header-top:has(.card-admin-actions) .coming-soon-badge {
+    font-size: 0.64rem;
+    padding: 2px 6px;
+}
+
+.card-header-top:has(.card-admin-actions) .count-meta-pill {
+    display: none;
 }
 
 .card-admin-actions .reorder-btn,
 .card-admin-actions .edit-subject-btn,
 .card-admin-actions .delete-subject-btn {
-    min-width: 34px;
-    min-height: 34px;
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    min-height: 24px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 6px;
-    border-radius: 8px;
+    padding: 0;
+    font-size: 0.7rem;
+    border-radius: 7px;
 }
 
 .subject-code-badge {
@@ -1308,7 +1306,7 @@ footer.footer {
     }
 
     .subject-card {
-        padding: 1.75rem 1.5rem;
+        padding: 1.25rem;
     }
 }
 
@@ -3436,12 +3434,12 @@ footer.footer {
 /* Search input: keep placeholder clear of Ctrl+K badges */
 .search-input, input[type="search"] { padding-right: 76px !important; }
 
-/* Cards never overflow grid track; keep top badge row single-line and Coming Soon centered with right SOON pill */
-.subjects-grid, .cards-grid, .subject-grid { grid-template-columns: repeat(auto-fill, minmax(min(305px, 100%), 1fr)) !important; }
+/* Cards never overflow grid track; keep top badge row + admin controls in one row, full-width title wrapping between words only, Coming Soon centered with right SOON pill */
+.subjects-grid, .cards-grid, .subject-grid { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)) !important; }
 .subject-card { min-width: 0 !important; max-width: 100% !important; box-sizing: border-box; overflow: hidden; }
 .subject-card .card-header { min-width: 0; }
 .subject-card .card-actions, .subject-card .admin-actions { flex-wrap: wrap !important; min-width: 0; }
-.subject-card h2, .subject-card h3, .subject-card .subject-title { overflow-wrap: anywhere; }
+.subject-card h2, .subject-card h3, .subject-card .subject-title { width: 100%; overflow-wrap: normal !important; word-break: normal !important; hyphens: none !important; }
 
 .btn-coming-soon {
     position: relative !important;

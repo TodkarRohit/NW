@@ -2503,12 +2503,17 @@ test('Subject cards, desktop grid width, mobile auth header, and assignments mob
     assert.match(html, /<span class="btn-label"><i class="[^"]+"><\/i> Assignments<\/span>\s*<span class="btn-soon-pill">SOON<\/span>/);
     assert.doesNotMatch(html, /Coming soon &bull; Admin/);
 
+    const adminHtml = card.render(true);
+    assert.match(adminHtml, /<div class="card-header-top">[\s\S]*?class="subject-eyebrow"[\s\S]*?class="card-admin-actions"[\s\S]*?<\/div>\s*<h2>Discrete Mathematics<\/h2>/);
+
     assert.match(stylesCss, /\.subject-eyebrow\s*\{[\s\S]*?flex-wrap:\s*nowrap;/);
+    assert.match(stylesCss, /\.card-header-top\s*\{[\s\S]*?justify-content:\s*space-between;[\s\S]*?flex-wrap:\s*nowrap;/);
+    assert.match(stylesCss, /\.subject-card h2, \.subject-card h3, \.subject-card \.subject-title\s*\{[^}]*overflow-wrap:\s*normal !important;\s*word-break:\s*normal !important;\s*hyphens:\s*none !important;/);
     assert.match(stylesCss, /\.btn-coming-soon\s+\.btn-label\s*\{[\s\S]*?text-overflow:\s*clip !important;/);
 
-    // 3. Wide desktop grid auto-fits cleanly without squeezing to 1140px
-    assert.match(stylesCss, /\.home-main\s+\.container\.main-content\s*\{[\s\S]*?max-width:\s*1540px;/);
-    assert.match(stylesCss, /\.subjects-grid\s*\{[\s\S]*?repeat\(auto-fill,\s*minmax\(min\(305px,\s*100%\),\s*1fr\)\)/);
+    // 3. Wide desktop grid auto-fits cleanly with ~340px card min-width
+    assert.match(stylesCss, /\.home-main\s+\.container\.main-content\s*\{[\s\S]*?max-width:\s*1640px;/);
+    assert.match(stylesCss, /\.subjects-grid\s*\{[\s\S]*?repeat\(auto-fit,\s*minmax\(min\(340px,\s*100%\),\s*1fr\)\)/);
 
     // 4. All pages keep unclipped Login label on mobile and shrink/hide sync pill first
     for (const htmlDoc of [indexHtml, viewerHtml, assignmentsHtml]) {
