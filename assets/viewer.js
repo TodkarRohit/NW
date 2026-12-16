@@ -26,7 +26,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function formatUnitDisplayTitle(rawTitle) {
         return String(rawTitle || '')
             .trim()
-            .replace(/^((?:Unit|Chapter|Module|Mod)\s*\d+\s*):(\S)/i, '$1: $2');
+            .replace(/^((?:Unit|Chapter|Module|Mod)\s*\d+)\s*:\s*/i, '$1: ')
+            .replace(/\s+:\s*$/, '')
+            .replace(/\s+:\s+/g, ': ');
     }
 
     function dedupeFileList(files) {
@@ -208,8 +210,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (isQB) {
         typeLabel = "Question Banks";
-        itemSingular = "Question Bank";
-        itemPlural = "Question Banks";
+        itemSingular = "QB";
+        itemPlural = "QB";
     } else if (isAss) {
         typeLabel = "Assignments";
         itemSingular = "Assignment";
@@ -224,7 +226,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderViewerBreadcrumb() {
         if (!viewerBreadcrumb || !subjectData) return;
-        const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
+        const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../';
         if (isSubjectNotFound || isInvalidType) {
             viewerBreadcrumb.innerHTML = `<a href="${escapeHTML(homeHref)}">Home</a> <span>/</span> <span>Unavailable</span>`;
             return;
@@ -316,7 +318,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 btnInner.innerHTML = `
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; width: 100%;">
                         <span class="chapter-item-title" style="flex:1; text-align:left;">${escapeHTML(displayTitle)}</span>
-                        <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
+                        <div class="unit-admin-controls" style="display:flex; align-items:center; gap:3px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end;">
                             ${statusBadgeHtml}
                             ${isAdminMode ? `
                                 <button type="button" class="reorder-btn move-unit-up-btn" data-index="${index}" ${index === 0 ? 'disabled' : ''} title="Move Unit Up" style="width:22px;height:22px;"><i class="fa-solid fa-arrow-up"></i></button>
@@ -506,6 +508,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function loadItemContent(index) {
         if (!items || items.length === 0) {
             currentChapterName.textContent = "No Unit Selected";
+            if (itemUploadStatus) itemUploadStatus.className = "status-indicator";
+            if (statusText) statusText.textContent = "No Content Available";
             notesDocument.innerHTML = `
                 <div style="padding: 4rem 2rem; text-align: center; color: var(--text-muted);">
                     <i class="fa-solid fa-folder-open" style="font-size: 3.5rem; color: #cbd5e1; margin-bottom: 1rem;"></i>
@@ -520,10 +524,17 @@ document.addEventListener('DOMContentLoaded', () => {
             `;
             const emptyAddBtn = document.getElementById('emptyAddUnitBtn');
             if (emptyAddBtn) emptyAddBtn.addEventListener('click', () => openUnitModal());
+            updateDownloadBtnUI();
+            updatePagination(0);
             return;
         }
 
+        const isAdminView = checkIsAdmin();
         if (!items[index]) index = 0;
+        if (!isAdminView && (items[index].comingSoon || subjectData.comingSoon)) {
+            const firstOpenIdx = items.findIndex(it => it && !it.comingSoon);
+            if (firstOpenIdx >= 0 && !subjectData.comingSoon) index = firstOpenIdx;
+        }
         activeIndex = index;
         try {
             sessionStorage.setItem(`active_index_${subjectKey}_${resourceType}`, index);
@@ -681,7 +692,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const isAdminMode = checkIsAdmin();
 
-            const safeItemTitle = escapeHTML(currentItem.title);
+            const safeItemTitle = escapeHTML(formatUnitDisplayTitle(currentItem.title));
             const safeSubjTitle = escapeHTML(subjectData.title);
             const safeSubjSem = escapeHTML(subjectData.semester);
 
@@ -694,9 +705,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         <h3>${safeItemTitle}</h3>
                         <p class="paper-sub">${safeSubjTitle} &bull; ${safeSubjSem}</p>
                     </div>
-                    <div class="paper-section" style="text-align: center; padding: 2.5rem 1rem;">
+                    <div class="paper-section viewer-coming-soon-box" style="text-align: center; padding: 2.5rem 1rem;">
                         <div style="font-size: 2.5rem; color: var(--text-muted); margin-bottom: 0.75rem;">📄</div>
-                        <h4 style="margin-bottom: 0.5rem; color: var(--text-dark);">Coming Soon — No ${currentQBView === 'questions' ? 'Question Paper' : 'Answer Key'} PDF Yet</h4>
+                        <h4 class="viewer-state-heading" style="margin-bottom: 0.5rem; color: var(--text-dark);">Coming Soon — No ${currentQBView === 'questions' ? 'Question Paper' : 'Answer Key'} PDF Yet</h4>
                         <p style="color: var(--text-muted); font-size: 0.9rem; max-width: 450px; margin: 0 auto 1.5rem;">
                             ${isAdminMode ? `Upload your ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF file for ${safeItemTitle} to display it here.` : `No ${currentQBView === 'questions' ? 'Question Paper' : 'Model Answer'} PDF has been uploaded for this unit yet.`}
                         </p>
@@ -723,7 +734,7 @@ document.addEventListener('DOMContentLoaded', () => {
             statusText.textContent = "Coming soon — No PDF yet";
             const isAdminMode = checkIsAdmin();
 
-            const safeItemTitle = escapeHTML(currentItem.title);
+            const safeItemTitle = escapeHTML(formatUnitDisplayTitle(currentItem.title));
             const safeSubjTitle = escapeHTML(subjectData.title);
             const safeTypeLabel = escapeHTML(typeLabel);
 
@@ -860,7 +871,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (qbModalItemSelect) {
             qbModalItemSelect.innerHTML = items.map((item, idx) => `
                 <option value="${idx}" ${idx === activeIndex ? 'selected' : ''}>
-                    ${escapeHTML(item.title)}
+                    ${escapeHTML(formatUnitDisplayTitle(item.title))}
                 </option>
             `).join('');
             qbModalItemSelect.value = activeIndex;
@@ -1127,6 +1138,14 @@ document.addEventListener('DOMContentLoaded', () => {
             printBtn.style.cursor = hasPdf ? 'pointer' : 'not-allowed';
             printBtn.title = hasPdf ? 'Print this document' : 'No PDF available to print';
         }
+        document.querySelectorAll('#metaPdfModeSwitcher .pdf-mode-btn, #floatingPdfModeSwitcher .pdf-mode-btn[data-mode]').forEach((btn) => {
+            const isNormal = btn.dataset.mode === 'normal';
+            btn.disabled = !hasPdf && !isNormal;
+            btn.title = !hasPdf && !isNormal ? 'View modes disabled until a PDF is available' : (btn.getAttribute('title') || '');
+        });
+        if (!hasPdf && activePdfMode !== 'normal') {
+            setPdfViewMode('normal');
+        }
         updateUploadBtnUI();
     }
 
@@ -1197,36 +1216,57 @@ document.addEventListener('DOMContentLoaded', () => {
         return Promise.resolve(confirm(message));
     }
 
-    // 8. Pagination (Prev / Next Item)
+    function isItemAccessible(idx) {
+        if (!items || !items[idx]) return false;
+        if (checkIsAdmin()) return true;
+        return !items[idx].comingSoon && !(subjectData && subjectData.comingSoon);
+    }
+
+    function findAdjacentAccessibleIndex(fromIdx, step) {
+        if (!items || items.length === 0) return -1;
+        let cur = fromIdx + step;
+        while (cur >= 0 && cur < items.length) {
+            if (isItemAccessible(cur)) return cur;
+            cur += step;
+        }
+        return -1;
+    }
+
+    // 8. Pagination (Prev / Next Item — skips Coming Soon units for non-admins)
     function updatePagination(index) {
-        if (index > 0 && items[index - 1]) {
+        const prevIdx = findAdjacentAccessibleIndex(index, -1);
+        const nextIdx = findAdjacentAccessibleIndex(index, 1);
+
+        if (prevIdx >= 0 && items[prevIdx]) {
             prevChapterBtn.disabled = false;
-            prevChapterTitle.textContent = formatUnitDisplayTitle(items[index - 1].title);
+            prevChapterTitle.textContent = formatUnitDisplayTitle(items[prevIdx].title);
         } else {
             prevChapterBtn.disabled = true;
             prevChapterTitle.textContent = 'None';
         }
 
-        if (index < items.length - 1 && items[index + 1]) {
+        if (nextIdx >= 0 && items[nextIdx]) {
             nextChapterBtn.disabled = false;
-            nextChapterTitle.textContent = formatUnitDisplayTitle(items[index + 1].title);
+            nextChapterTitle.textContent = formatUnitDisplayTitle(items[nextIdx].title);
         } else {
             nextChapterBtn.disabled = true;
-            nextChapterTitle.textContent = 'End of List';
+            nextChapterTitle.textContent = items && items.length === 0 ? 'No Units' : 'End of List';
         }
     }
 
     prevChapterBtn.addEventListener('click', () => {
-        if (activeIndex > 0) {
-            activeIndex--;
+        const prevIdx = findAdjacentAccessibleIndex(activeIndex, -1);
+        if (prevIdx >= 0) {
+            activeIndex = prevIdx;
             renderItemList(chapterSearchInput.value);
             loadItemContent(activeIndex);
         }
     });
 
     nextChapterBtn.addEventListener('click', () => {
-        if (activeIndex < items.length - 1) {
-            activeIndex++;
+        const nextIdx = findAdjacentAccessibleIndex(activeIndex, 1);
+        if (nextIdx >= 0) {
+            activeIndex = nextIdx;
             renderItemList(chapterSearchInput.value);
             loadItemContent(activeIndex);
         }
@@ -1531,7 +1571,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderInvalidRequestState() {
-        const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
+        const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../';
         const reasonTitle = isInvalidType ? 'Invalid Resource Type' : 'Subject Not Found';
         const reasonText = isInvalidType
             ? `The requested resource type "${escapeHTML(rawResType)}" is not valid.`
@@ -1605,6 +1645,14 @@ document.addEventListener('DOMContentLoaded', () => {
     let activePdfMode = 'normal';
 
     function setPdfViewMode(mode) {
+        const currentItem = items && items[activeIndex];
+        const isAdminMode = checkIsAdmin();
+        const isBlockedComingSoon = !isAdminMode && Boolean(!currentItem || currentItem.comingSoon || (subjectData && subjectData.comingSoon));
+        const docFile = (!currentItem || isBlockedComingSoon) ? null : getItemDocFile(activeIndex, isQB ? currentQBView : 'notes');
+        const hasPdf = Boolean(!isSubjectNotFound && !isInvalidType && docFile && (docFile.url || docFile.data));
+        if (!hasPdf && mode !== 'normal') {
+            mode = 'normal';
+        }
         activePdfMode = mode;
         const body = document.body;
         const docCard = document.querySelector('.uploaded-document-card') || document.getElementById('notesDocument');

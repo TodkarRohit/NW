@@ -461,6 +461,7 @@
 
     const CATALOG_VER_KEY = 'enh_catalog_version';
     const CATALOG_TIME_KEY = 'enh_catalog_updated_at';
+    const CATALOG_SYNCED_AT_KEY = 'enh_catalog_synced_at';
     const CATALOG_SYNCED_KEY = 'enh_has_synced_catalog';
     const POLL_INTERVAL_MS = 8000;
 
@@ -468,6 +469,7 @@
     let checkInFlight = null;
     let pullInFlight = null;
     let lastCheckAt = 0;
+    let catalogFetchCompletedOnce = false;
     let currentSyncState = navigator.onLine === false ? 'offline' : 'syncing';
     let lastKnownStateSig = '';
     let inMemoryCatalogVersion = 0;
@@ -514,6 +516,12 @@
         return Number.isFinite(val) && val > 0 ? val : 0;
     }
 
+    function recordLastSyncedAt(now = Date.now()) {
+        try {
+            localStorage.setItem(CATALOG_SYNCED_AT_KEY, new Date(now).toISOString());
+        } catch (e) {}
+    }
+
     function setVersionMeta(version, updatedAt) {
         const ver = parseInt(version, 10);
         if (Number.isFinite(ver) && ver > 0) {
@@ -523,6 +531,7 @@
         if (updatedAt) {
             localStorage.setItem(CATALOG_TIME_KEY, String(updatedAt));
         }
+        recordLastSyncedAt();
         localStorage.setItem(CATALOG_SYNCED_KEY, 'true');
     }
 
@@ -540,7 +549,9 @@
         try {
             const d = isoOrMs ? new Date(isoOrMs) : new Date();
             if (isNaN(d.getTime())) return '';
-            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const datePart = d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+            const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            return `${datePart}, ${timePart}`;
         } catch {
             return '';
         }
@@ -573,8 +584,10 @@
         if (!pill) return;
 
         const ver = getCatalogVersion();
+        const syncedAt = localStorage.getItem(CATALOG_SYNCED_AT_KEY);
         const savedAt = localStorage.getItem(CATALOG_TIME_KEY);
-        const timeStr = formatShortTime(savedAt || Date.now());
+        const timeStr = formatShortTime(syncedAt || Date.now());
+        const updatedStr = savedAt ? formatShortTime(savedAt) : '';
         pill.classList.remove('syncing', 'synced', 'offline', 'error', 'draft');
 
         if (effectiveState === 'draft') {
@@ -595,7 +608,7 @@
             pill.innerHTML = `<i class="fa-solid fa-wifi" aria-hidden="true"></i> <span>${label}</span>`;
             pill.title = dirtyDraft
                 ? 'Offline — local draft edits saved safely; retry Publish when back online'
-                : (savedAt ? `Offline — showing last synced catalog (${timeStr})` : 'Offline — showing cached data');
+                : (timeStr ? `Offline — last synced ${timeStr}` : 'Offline — showing cached data');
         } else if (effectiveState === 'error') {
             pill.classList.add('error');
             const isPubErr = detailText && /publish/i.test(detailText);
@@ -605,7 +618,7 @@
         } else {
             pill.classList.add('synced');
             pill.innerHTML = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i> <span>Synced<span class="sync-time-detail"> • ${escapeHTML(timeStr || 'Now')}</span></span>`;
-            pill.title = `Catalog v${ver || 1}${savedAt ? ` • Updated ${formatShortTime(savedAt)}` : ''}`;
+            pill.title = `Catalog v${ver || 1} • Checked ${timeStr || 'Now'}${updatedStr ? ` • Catalog updated ${updatedStr}` : ''}`;
         }
     }
 
@@ -767,12 +780,15 @@
 
                 if (res && res.status === 304 && hasHydrated) {
                     reachedSource = true;
+                    catalogFetchCompletedOnce = true;
+                    recordLastSyncedAt();
                     localStorage.setItem(CATALOG_SYNCED_KEY, 'true');
                     updateSyncStatusUI('synced');
                     return false;
                 }
                 if (res && res.ok) {
                     reachedSource = true;
+                    catalogFetchCompletedOnce = true;
                     const json = await res.json();
                     if (json && json.catalog_version) {
                         knownServerVersion = Math.max(knownServerVersion, Number(json.catalog_version) || 0);
@@ -842,6 +858,8 @@
             }
 
             if (reachedSource) {
+                catalogFetchCompletedOnce = true;
+                recordLastSyncedAt();
                 localStorage.setItem(CATALOG_SYNCED_KEY, 'true');
                 updateSyncStatusUI('synced');
             } else {
@@ -895,7 +913,7 @@
                     const meta = await res.json();
                     const serverVer = Number(meta && meta.catalog_version ? meta.catalog_version : 0);
                     if (serverVer > knownServerVersion) knownServerVersion = serverVer;
-                    if (!hasSyncedCatalog() || (serverVer > 0 && serverVer !== inMemoryCatalogVersion) || (serverVer > 0 && serverVer > localVer)) {
+                    if ((!hasSyncedCatalog() && !catalogFetchCompletedOnce) || (serverVer > 0 && serverVer !== inMemoryCatalogVersion) || (serverVer > 0 && serverVer > localVer)) {
                         if (isAdminUnpublished) {
                             updateSyncStatusUI(
                                 'draft',
@@ -911,6 +929,7 @@
                         }
                         return await pullLatestStateFromSupabase(true);
                     }
+                    recordLastSyncedAt();
                     if (meta && meta.updated_at && hasSyncedCatalog()) {
                         setVersionMeta(serverVer || localVer, meta.updated_at);
                     }
@@ -940,6 +959,7 @@
                                     return await pullLatestStateFromSupabase(true);
                                 }
                             }
+                            recordLastSyncedAt();
                             updateSyncStatusUI(isAdminUnpublished ? 'draft' : 'synced');
                             return false;
                         }
@@ -951,6 +971,10 @@
                 updateSyncStatusUI('offline');
             } else if (isAdminUnpublished) {
                 updateSyncStatusUI('draft');
+            } else if (hasSyncedCatalog()) {
+                updateSyncStatusUI('error', 'Unable to reach server for updates');
+            } else {
+                updateSyncStatusUI('error', 'Unable to reach catalog server');
             }
             return false;
         })();

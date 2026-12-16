@@ -444,7 +444,8 @@ router.post('/metric', async (req, res, next) => {
         const now = Date.now();
         pruneMetricCache(now);
         const clientSession = String(body.sessionId || req.headers['x-client-session'] || '').trim().slice(0, 64);
-        const ip = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+        const rawIp = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.ip || 'unknown';
+        const ip = String(rawIp).split(',')[0].trim();
         const dedupeWindow = metric === 'view' ? METRIC_DEDUPE_VIEW_MS : METRIC_DEDUPE_DOWNLOAD_MS;
         const dedupeKey = `${ip}:${clientSession || 'anon'}:${id}:${metric}:${slot}`;
         const existingExpiry = METRIC_DEDUPE_CACHE.get(dedupeKey) || 0;
@@ -457,18 +458,22 @@ router.post('/metric', async (req, res, next) => {
 
         if (existingExpiry > now) {
             const metrics = await catalogStore.getAssignmentMetrics([]);
-            const cur = metrics[id] || { views: 0, downloads: 0 };
+            const cur = metrics[id] || { views: 0, downloads: 0, questionViews: 0, questionDownloads: 0, solutionViews: 0, solutionDownloads: 0 };
             return res.status(200).json({
                 success: true,
                 deduped: true,
                 id,
                 views: cur.views,
-                downloads: cur.downloads
+                downloads: cur.downloads,
+                questionViews: cur.questionViews,
+                questionDownloads: cur.questionDownloads,
+                solutionViews: cur.solutionViews,
+                solutionDownloads: cur.solutionDownloads
             });
         }
 
         METRIC_DEDUPE_CACHE.set(dedupeKey, now + dedupeWindow);
-        const result = await catalogStore.incrementAssignmentMetric({ id, metric });
+        const result = await catalogStore.incrementAssignmentMetric({ id, metric, slot });
 
         if (result && result.validationError) {
             return res.status(400).json({ success: false, message: result.validationError });
@@ -485,7 +490,11 @@ router.post('/metric', async (req, res, next) => {
             deduped: false,
             id: result.id,
             views: result.views,
-            downloads: result.downloads
+            downloads: result.downloads,
+            questionViews: result.questionViews,
+            questionDownloads: result.questionDownloads,
+            solutionViews: result.solutionViews,
+            solutionDownloads: result.solutionDownloads
         });
     } catch (err) {
         next(err);
@@ -553,7 +562,8 @@ router.post('/comment', async (req, res, next) => {
 
         const isAdminCaller = await resolveOptionalAdmin(req);
         const clientSession = String(body.sessionId || req.headers['x-client-session'] || '').trim().slice(0, 64);
-        const ip = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+        const rawIp = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.ip || 'unknown';
+        const ip = String(rawIp).split(',')[0].trim();
 
         const result = await catalogStore.addAssignmentComment({
             id: body.id,

@@ -62,7 +62,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="custom-input-wrap">
                         <i class="fa-solid fa-code-branch"></i>
                         <select id="userBranchSelect" class="custom-select">
-                            <option value="ALL">All Branches</option>
+                            <option value="">Select Engineering Branch</option>
                         </select>
                     </div>
                 </div>
@@ -144,7 +144,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <input type="checkbox" id="settingHideExistingWhenOff" style="width:18px; height:18px; accent-color:var(--primary-color, #0071e3);">
                 </label>
 
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                <div class="settings-grid-2col">
                     <div class="form-group" style="display:flex; flex-direction:column; gap:6px;">
                         <label for="settingSlowModeSelect" style="font-size:0.84rem; font-weight:600;">Slow Mode Cooldown</label>
                         <select id="settingSlowModeSelect" style="padding:8px 10px; border-radius:8px; border:1px solid var(--border-color); background:var(--card-bg, #ffffff); color:var(--text-dark, #0f172a);">
@@ -314,14 +314,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateCharBadge() {
         const ruleTextEl = document.getElementById('usernameRuleText');
+        const hintWrap = ruleTextEl ? ruleTextEl.closest('.auth-hint') : null;
         if (!usernameInput) return;
         const len = usernameInput.value.trim().length;
         if (ruleTextEl) {
             if (currentAuthMode === 'register') {
                 ruleTextEl.textContent = `Username length: ${len}/20 characters (3–20 letters, numbers, or _)`;
-                ruleTextEl.style.color = (len > 20 || (len > 0 && len < 3)) ? '#fca5a5' : 'rgba(255,255,255,0.85)';
+                ruleTextEl.style.color = (len > 20 || (len > 0 && len < 3)) ? '#ef4444' : 'var(--text-muted, #64748b)';
+                if (hintWrap) hintWrap.style.display = 'block';
             } else {
                 ruleTextEl.textContent = '';
+                if (hintWrap) hintWrap.style.display = 'none';
             }
         }
         if (usernameCharBadge) {
@@ -341,20 +344,32 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function formatBranchOptionLabel(branch) {
+        const code = String(branch && branch.code ? branch.code : '').trim();
+        const rawName = String(branch && branch.name ? branch.name : '').trim();
+        if (!rawName || rawName.toUpperCase() === code.toUpperCase()) return code;
+        const codeSuffixPattern = new RegExp(`\\(\\s*${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\)$`, 'i');
+        if (codeSuffixPattern.test(rawName)) return rawName;
+        return `${rawName} (${code})`;
+    }
+
     function populateUserBranchSelect() {
         const branchSelect = document.getElementById('userBranchSelect');
         if (!branchSelect) return;
-        const currentVal = branchSelect.value || localStorage.getItem('user_branch') || 'ALL';
+        const rawSaved = localStorage.getItem('user_branch') || '';
+        const currentVal = (branchSelect.value && branchSelect.value !== 'ALL') ? branchSelect.value : (rawSaved !== 'ALL' ? rawSaved : '');
         const branches = typeof window.getAvailableBranches === 'function' ? window.getAvailableBranches() : [];
-        const optionsHtml = ['<option value="ALL">All Branches</option>'];
+        const optionsHtml = ['<option value="">Select Engineering Branch (Optional)</option>'];
         branches.forEach((b) => {
-            if (b && b.code && b.code !== 'ALL') {
-                optionsHtml.push(`<option value="${escapeHtmlLocal(b.code)}">${escapeHtmlLocal(b.name || b.code)} (${escapeHtmlLocal(b.code)})</option>`);
+            if (b && b.code && String(b.code).toUpperCase() !== 'ALL') {
+                optionsHtml.push(`<option value="${escapeHtmlLocal(b.code)}">${escapeHtmlLocal(formatBranchOptionLabel(b))}</option>`);
             }
         });
         branchSelect.innerHTML = optionsHtml.join('');
-        if ([...branchSelect.options].some(o => o.value === currentVal)) {
+        if (currentVal && [...branchSelect.options].some(o => o.value === currentVal)) {
             branchSelect.value = currentVal;
+        } else {
+            branchSelect.value = '';
         }
     }
     populateUserBranchSelect();

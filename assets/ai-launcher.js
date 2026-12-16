@@ -67,6 +67,16 @@
                 align-items: center;
                 gap: 6px;
                 z-index: 1400;
+                transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+            }
+            .ask-ai-dock.is-scroll-tucked {
+                opacity: 0.42;
+                transform: translateY(18px) scale(0.92);
+            }
+            .ask-ai-dock.is-scroll-tucked:hover,
+            .ask-ai-dock.is-scroll-tucked:focus-within {
+                opacity: 1;
+                transform: translateY(0) scale(1);
             }
             .ask-ai-dock.is-collapsed {
                 right: 0;
@@ -166,11 +176,11 @@
                 color: #f5f5f7;
                 border-color: rgba(255, 255, 255, 0.16);
             }
-            /* Reserve 88px bottom clearance on scrollable content containers so cards, PDF text, and Next/Prev clear Ask AI */
+            /* Reserve 96px bottom clearance on scrollable content containers so cards, PDF text, and Next/Prev clear Ask AI */
             body.ask-ai-floating-active .main-content,
             body.ask-ai-floating-active .assignments-main,
             body.ask-ai-floating-active .preview-panel {
-                padding-bottom: 88px !important;
+                padding-bottom: 96px !important;
             }
             @media (max-width: 640px) {
                 body.ask-ai-floating-active footer.footer {
@@ -213,7 +223,7 @@
                 const link = document.createElement('link');
                 link.id = 'studyAiAssistantStyles';
                 link.rel = 'stylesheet';
-                link.href = `${base}ai-assistant.css?v=4.5`;
+                link.href = `${base}ai-assistant.css?v=4.6`;
                 document.head.appendChild(link);
             }
 
@@ -225,7 +235,7 @@
 
             const script = document.createElement('script');
             script.id = 'studyAiAssistantScript';
-            script.src = `${base}ai-assistant.js?v=4.4`;
+            script.src = `${base}ai-assistant.js?v=4.5`;
             script.onload = () => {
                 assetsLoaded = true;
                 resolve();
@@ -330,6 +340,29 @@
         dock.appendChild(collapseBtn);
         document.body.appendChild(dock);
         syncLauncherPlacement();
+
+        let scrollTuckTimer = null;
+        let lastScrollY = window.scrollY || 0;
+        const onReaderScroll = (evt) => {
+            const currentDock = document.getElementById('askAiDock');
+            if (!currentDock || getDockMode() === 'collapsed') return;
+            const target = evt && evt.target;
+            const panelTop = (target && typeof target.scrollTop === 'number') ? target.scrollTop : (window.scrollY || 0);
+            const isScrollingDown = panelTop > lastScrollY + 4;
+            lastScrollY = panelTop;
+            if (isScrollingDown) {
+                currentDock.classList.add('is-scroll-tucked');
+            }
+            if (scrollTuckTimer) clearTimeout(scrollTuckTimer);
+            scrollTuckTimer = setTimeout(() => {
+                currentDock.classList.remove('is-scroll-tucked');
+            }, 900);
+        };
+        window.addEventListener('scroll', onReaderScroll, { passive: true });
+        const previewPanel = document.getElementById('previewPanel');
+        if (previewPanel) {
+            previewPanel.addEventListener('scroll', onReaderScroll, { passive: true });
+        }
     }
 
     window.openStudyAI = openAssistantPanel;

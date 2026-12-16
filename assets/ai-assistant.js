@@ -223,8 +223,8 @@
 
                 <form class="study-ai-compose" id="studyAiComposeForm">
                     <label for="studyAiPromptInput" class="sr-only">Ask a subject doubt</label>
-                    <input type="text" id="studyAiPromptInput" placeholder="Ask about this subject or unit (Phase 2 preview)..." autocomplete="off">
-                    <button type="submit" class="study-ai-send-btn" id="studyAiSendBtn" aria-label="Preview request">
+                    <input type="text" id="studyAiPromptInput" ${CONTRACT.backendConnected ? '' : 'disabled aria-disabled="true"'} placeholder="${CONTRACT.backendConnected ? 'Ask about this subject or unit...' : 'AI chat disabled until Phase 2 backend connects'}" autocomplete="off">
+                    <button type="submit" class="study-ai-send-btn" id="studyAiSendBtn" ${CONTRACT.backendConnected ? '' : 'disabled aria-disabled="true"'} aria-label="${CONTRACT.backendConnected ? 'Send message' : 'AI chat not connected yet'}" title="${CONTRACT.backendConnected ? 'Send message' : 'Coming in Phase 2 — AI backend not connected yet'}">
                         <i class="fa-solid fa-arrow-up"></i>
                     </button>
                 </form>
@@ -254,6 +254,7 @@
         if (form && input) {
             form.addEventListener('submit', (e) => {
                 e.preventDefault();
+                if (!CONTRACT.backendConnected || input.disabled) return;
                 const q = input.value.trim();
                 if (!q) return;
                 input.value = '';

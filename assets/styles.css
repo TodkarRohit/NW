@@ -900,35 +900,32 @@ mark.search-highlight {
 }
 
 .card-header-top:has(.card-admin-actions) .subject-eyebrow {
-    gap: 4px;
+    gap: 2.5px;
     overflow: visible;
 }
 
 .card-header-top:has(.card-admin-actions) .subject-code-badge,
 .card-header-top:has(.card-admin-actions) .semester-tag,
 .card-header-top:has(.card-admin-actions) .branch-meta-pill,
+.card-header-top:has(.card-admin-actions) .count-meta-pill,
 .card-header-top:has(.card-admin-actions) .coming-soon-badge {
-    font-size: 0.64rem;
-    padding: 2px 6px;
-}
-
-.card-header-top:has(.card-admin-actions) .count-meta-pill {
-    display: none;
+    font-size: 0.58rem;
+    padding: 1.5px 4.5px;
 }
 
 .card-admin-actions .reorder-btn,
 .card-admin-actions .edit-subject-btn,
 .card-admin-actions .delete-subject-btn {
-    width: 24px;
-    height: 24px;
-    min-width: 24px;
-    min-height: 24px;
+    width: 21px;
+    height: 21px;
+    min-width: 21px;
+    min-height: 21px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     padding: 0;
-    font-size: 0.7rem;
-    border-radius: 7px;
+    font-size: 0.66rem;
+    border-radius: 6px;
 }
 
 .subject-code-badge {
@@ -1306,7 +1303,7 @@ footer.footer {
     }
 
     .subject-card {
-        padding: 1.25rem;
+        padding: 1.15rem;
     }
 }
 
@@ -3410,10 +3407,47 @@ footer.footer {
 }
 
 @media (max-width: 400px) {
-    .viewer-header .catalog-sync-pill,
-    .assignments-header .catalog-sync-pill,
-    .hub-header .catalog-sync-pill {
+    .viewer-header .catalog-sync-pill:not(.draft):not(.offline),
+    .assignments-header .catalog-sync-pill:not(.draft):not(.offline),
+    .hub-header .catalog-sync-pill:not(.draft):not(.offline) {
         display: none !important;
+    }
+}
+
+/* Auth helper text & responsive Admin Settings grid */
+.auth-hint {
+    font-size: 0.78rem;
+    line-height: 1.35;
+    margin-top: -6px;
+    margin-bottom: 10px;
+    color: var(--text-muted);
+    min-height: 0;
+}
+
+.settings-grid-2col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+@media (max-width: 640px) {
+    .settings-grid-2col {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Place toasts cleanly above Ask AI floating pill without overlapping it */
+body.ask-ai-floating-active .toast-notification,
+body.ask-ai-floating-active .toast,
+body.ask-ai-floating-active #toast {
+    bottom: 78px !important;
+}
+
+@media (max-width: 640px) {
+    body.ask-ai-floating-active .toast-notification,
+    body.ask-ai-floating-active .toast,
+    body.ask-ai-floating-active #toast {
+        bottom: 74px !important;
     }
 }
 

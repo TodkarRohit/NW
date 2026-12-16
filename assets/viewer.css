@@ -370,10 +370,26 @@ body {
     }
 }
 
-.action-btn:hover {
+.action-btn:hover:not(:disabled) {
     background: var(--bg-page);
     border-color: #cbd5e1;
     transform: translateY(-1px);
+}
+
+.action-btn:disabled,
+#printBtn:disabled,
+.pdf-mode-btn:disabled {
+    opacity: 0.42 !important;
+    cursor: not-allowed !important;
+    pointer-events: none;
+    box-shadow: none !important;
+    transform: none !important;
+}
+
+#printBtn:disabled {
+    background: var(--element-bg) !important;
+    color: var(--text-muted) !important;
+    border-color: var(--border-color) !important;
 }
 
 #downloadFileBtn,
@@ -469,26 +485,33 @@ body[data-theme="dark"] .action-btn.primary-btn:disabled {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
+    flex-wrap: nowrap;
+    min-width: 0;
     margin-bottom: 0.85rem;
 }
 
 .sidebar-title {
-    font-size: 1rem;
+    font-size: 0.94rem;
     font-weight: 700;
     color: var(--text-heading);
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
+    white-space: nowrap;
+    min-width: 0;
 }
 
 .chapter-count {
-    font-size: 0.75rem;
+    font-size: 0.72rem;
     background: var(--bg-page);
     color: var(--text-muted);
     padding: 2px 8px;
     border-radius: 12px;
     font-weight: 600;
     border: 1px solid var(--border-color);
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .sidebar-search {
@@ -1290,6 +1313,15 @@ body[data-theme="dark"] .action-btn.primary-btn:disabled {
     margin-bottom: 1rem;
     text-transform: uppercase;
     letter-spacing: 0.02em;
+}
+
+.paper-section.viewer-coming-soon-box h4,
+.paper-section h4.viewer-state-heading,
+.qb-paper-view .paper-section[style*="text-align: center"] h4 {
+    border-left: none !important;
+    padding-left: 0 !important;
+    text-transform: none;
+    letter-spacing: -0.01em;
 }
 
 .q-item {
@@ -3016,15 +3048,15 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
     .viewer-header .admin-toggle-btn #adminBtnText { display: inline !important; max-width: none !important; overflow: visible !important; text-overflow: clip !important; }
 }
 @media (max-width: 400px) {
-    .viewer-header .catalog-sync-pill { display: none !important; }
+    .viewer-header .catalog-sync-pill:not(.draft):not(.offline) { display: none !important; }
 }
 
-/* Desktop: Publish + Upload buttons move to top-right empty area */
-@media (min-width: 900px) {
+/* Desktop: Publish + Upload buttons grouped top-right without colliding with header title */
+@media (min-width: 1120px) {
     .viewer-header { position: relative; }
-    .viewer-header #publishBtn, .viewer-header #uploadFileBtn { position: absolute; top: 62px; z-index: 60; }
-    .viewer-header #publishBtn { right: 230px; }
+    .viewer-header #publishBtn, .viewer-header #uploadFileBtn { position: absolute; top: 58px; z-index: 60; white-space: nowrap; }
     .viewer-header #uploadFileBtn { right: 24px; }
+    .viewer-header #publishBtn { right: 196px; }
 }
 /* Mobile: resource tab pills never clip text */
 @media (max-width: 480px) {
@@ -3048,8 +3080,8 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
 .chapter-list { overflow-x: hidden !important; }
 .chapter-item { min-width: 0 !important; max-width: 100% !important; box-sizing: border-box; }
 .chapter-item * { min-width: 0; }
-.chapter-item .chapter-title, .chapter-item .unit-title { overflow-wrap: anywhere; }
-.chapter-item .admin-actions, .chapter-item .unit-actions { flex-shrink: 0; flex-wrap: wrap; }
+.chapter-item .chapter-title, .chapter-item .unit-title { overflow-wrap: break-word; word-break: normal; }
+.chapter-item .admin-actions, .chapter-item .unit-actions, .chapter-item .unit-admin-controls { flex-shrink: 0; flex-wrap: wrap; }
 
 /* Mobile PDF: one expand (full screen) icon only */
 @media (max-width: 820px) {
@@ -3059,5 +3091,35 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
 
 /* Mobile PDF: no mode switcher at all (keep floating Back) */
 @media (max-width: 820px) {
-    .floating-pdf-mode-switcher .pdf-mode-btn[data-mode="fullscreen"] { display: none !important; }
+    .floating-pdf-mode-switcher .pdf-mode-btn[data-mode="fullscreen"],
+    #metaPdfModeSwitcher { display: none !important; }
+    #publishBtn {
+        width: 40px !important;
+        min-width: 40px !important;
+        height: 40px !important;
+        padding: 0 !important;
+        justify-content: center !important;
+        border-radius: 9999px !important;
+    }
+}
+
+.viewer-header #publishBtn {
+    background: #10b981 !important;
+    color: #ffffff !important;
+    border-color: transparent !important;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.25);
+}
+
+.viewer-header #publishBtn:hover:not(:disabled) {
+    background: #059669 !important;
+}
+
+.viewer-header #uploadFileBtn {
+    background: #4f46e5 !important;
+    color: #ffffff !important;
+    border-color: transparent !important;
+}
+
+.viewer-header #uploadFileBtn:hover:not(:disabled) {
+    background: #4338ca !important;
 }
