@@ -3047,3 +3047,9 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
 .chapter-item * { min-width: 0; }
 .chapter-item .chapter-title, .chapter-item .unit-title { overflow-wrap: anywhere; }
 .chapter-item .admin-actions, .chapter-item .unit-actions { flex-shrink: 0; flex-wrap: wrap; }
+
+/* Mobile PDF: one expand (full screen) icon only */
+@media (max-width: 820px) {
+    .floating-pdf-mode-switcher .pdf-mode-btn[data-mode="normal"], .floating-pdf-mode-switcher .pdf-mode-btn[data-mode="fullsite"] { display: none !important; }
+    .floating-pdf-mode-switcher .pdf-mode-btn[data-mode="fullscreen"] span { display: none !important; }
+}

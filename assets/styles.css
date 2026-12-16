@@ -3344,3 +3344,8 @@ footer.footer {
 .subject-card h3, .subject-card .subject-title { overflow-wrap: anywhere; }
 /* Search placeholder: shorter reserve so text stays readable */
 .search-input, input[type="search"] { padding-right: 76px !important; }
+
+/* Fix 4: Coming Soon pill never overlaps resource label */
+.btn-coming-soon { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; }
+.btn-coming-soon .btn-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.btn-coming-soon .btn-soon-pill { position: static !important; flex-shrink: 0; margin-left: auto; }
