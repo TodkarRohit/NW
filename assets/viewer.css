@@ -3053,3 +3053,8 @@ body.full-site-mode .floating-pdf-mode-switcher .pdf-mode-btn.active {
     .floating-pdf-mode-switcher .pdf-mode-btn[data-mode="normal"], .floating-pdf-mode-switcher .pdf-mode-btn[data-mode="fullsite"] { display: none !important; }
     .floating-pdf-mode-switcher .pdf-mode-btn[data-mode="fullscreen"] span { display: none !important; }
 }
+
+/* Mobile PDF: no mode switcher at all (keep floating Back) */
+@media (max-width: 820px) {
+    .floating-pdf-mode-switcher .pdf-mode-btn[data-mode="fullscreen"] { display: none !important; }
+}
