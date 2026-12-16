@@ -186,7 +186,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function renderAssignmentsBreadcrumb() {
         if (!assignmentsBreadcrumb) return;
-        const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
+        const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../';
         if (isSubjectNotFound) {
             assignmentsBreadcrumb.innerHTML = `<a href="${escapeHtml(homeHref)}">Home</a> <span>/</span> <span>Assignments</span>`;
             return;
@@ -1058,29 +1058,38 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    function normalizeCounterPair(viewsVal, downloadsVal) {
+    function normalizeCounterPair(viewsVal, downloadsVal, extra = null) {
         const v = Number(viewsVal);
         const d = Number(downloadsVal);
+        const safeV = Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+        const safeD = Number.isFinite(d) && d >= 0 ? Math.floor(d) : 0;
+        const src = (extra && typeof extra === 'object') ? extra : {};
+        const qv = Number(src.questionViews);
+        const qd = Number(src.questionDownloads);
+        const sv = Number(src.solutionViews);
+        const sd = Number(src.solutionDownloads);
         return {
-            views: Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0,
-            downloads: Number.isFinite(d) && d >= 0 ? Math.floor(d) : 0
+            views: safeV,
+            downloads: safeD,
+            questionViews: Number.isFinite(qv) && qv >= 0 ? Math.floor(qv) : safeV,
+            questionDownloads: Number.isFinite(qd) && qd >= 0 ? Math.floor(qd) : safeD,
+            solutionViews: Number.isFinite(sv) && sv >= 0 ? Math.floor(sv) : 0,
+            solutionDownloads: Number.isFinite(sd) && sd >= 0 ? Math.floor(sd) : 0
         };
     }
 
     function applyMetricCountsToDom(assId, counts) {
         if (!assId || !counts) return;
-        const safeViews = Math.max(0, Number(counts.views) || 0);
-        const safeDownloads = Math.max(0, Number(counts.downloads) || 0);
-        ['q', 'a'].forEach((prefix) => {
-            const viewEl = document.getElementById(`view-count-${prefix}-${assId}`);
-            if (viewEl) {
-                viewEl.innerHTML = `<i class="fa-regular fa-eye"></i> ${safeViews} views`;
-            }
-            const dlEl = document.getElementById(`dl-count-${prefix}-${assId}`);
-            if (dlEl) {
-                dlEl.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> ${safeDownloads} downloads`;
-            }
-        });
+        const norm = normalizeCounterPair(counts.views, counts.downloads, counts);
+        const qViewEl = document.getElementById(`view-count-q-${assId}`);
+        if (qViewEl) qViewEl.innerHTML = `<i class="fa-regular fa-eye"></i> ${norm.questionViews} views`;
+        const qDlEl = document.getElementById(`dl-count-q-${assId}`);
+        if (qDlEl) qDlEl.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> ${norm.questionDownloads} downloads`;
+
+        const aViewEl = document.getElementById(`view-count-a-${assId}`);
+        if (aViewEl) aViewEl.innerHTML = `<i class="fa-regular fa-eye"></i> ${norm.solutionViews} views`;
+        const aDlEl = document.getElementById(`dl-count-a-${assId}`);
+        if (aDlEl) aDlEl.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> ${norm.solutionDownloads} downloads`;
     }
 
     async function syncServerAssignmentMetrics(assignmentsList = []) {
@@ -1096,7 +1105,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (json && json.metrics && typeof json.metrics === 'object') {
                     Object.entries(json.metrics).forEach(([id, pair]) => {
                         if (!pair || typeof pair !== 'object') return;
-                        serverMetricsCache[id] = normalizeCounterPair(pair.views, pair.downloads);
+                        serverMetricsCache[id] = normalizeCounterPair(pair.views, pair.downloads, pair);
                     });
                 }
             }
@@ -1109,7 +1118,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (cached) {
                 item.views = Math.max(Number(item.views) || 0, cached.views);
                 item.downloads = Math.max(Number(item.downloads) || 0, cached.downloads);
-                serverMetricsCache[item.id] = { views: item.views, downloads: item.downloads };
+                item.questionViews = Math.max(Number(item.questionViews) || 0, cached.questionViews);
+                item.questionDownloads = Math.max(Number(item.questionDownloads) || 0, cached.questionDownloads);
+                item.solutionViews = Math.max(Number(item.solutionViews) || 0, cached.solutionViews);
+                item.solutionDownloads = Math.max(Number(item.solutionDownloads) || 0, cached.solutionDownloads);
+                serverMetricsCache[item.id] = normalizeCounterPair(item.views, item.downloads, item);
                 saveStoredCounts(item.id, serverMetricsCache[item.id]);
             }
         });
@@ -1163,13 +1176,17 @@ document.addEventListener('DOMContentLoaded', async () => {
                     }
                 }
                 if (data && data.success) {
-                    const updated = normalizeCounterPair(data.views, data.downloads);
+                    const updated = normalizeCounterPair(data.views, data.downloads, data);
                     serverMetricsCache[assId] = updated;
                     saveStoredCounts(assId, updated);
                     const match = (assignmentService.getCombinedAssignments() || []).find(a => a && a.id === assId);
                     if (match) {
                         match.views = updated.views;
                         match.downloads = updated.downloads;
+                        match.questionViews = updated.questionViews;
+                        match.questionDownloads = updated.questionDownloads;
+                        match.solutionViews = updated.solutionViews;
+                        match.solutionDownloads = updated.solutionDownloads;
                     }
                     applyMetricCountsToDom(assId, updated);
                     return updated;
@@ -1232,27 +1249,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    function getStoredCounts(assId, defaultViews, defaultDownloads) {
+    function getStoredCounts(assId, defaultViews, defaultDownloads, itemObj = null) {
         if (serverMetricsCache[assId]) {
             return { ...serverMetricsCache[assId] };
         }
         if (Number.isFinite(Number(defaultViews)) || Number.isFinite(Number(defaultDownloads))) {
-            return normalizeCounterPair(defaultViews ?? 0, defaultDownloads ?? 0);
+            return normalizeCounterPair(defaultViews ?? 0, defaultDownloads ?? 0, itemObj);
         }
         try {
             const stored = localStorage.getItem(`counts_${assId}`);
             if (stored) {
                 const parsed = JSON.parse(stored);
-                return normalizeCounterPair(parsed.views, parsed.downloads);
+                return normalizeCounterPair(parsed.views, parsed.downloads, parsed);
             }
         } catch {
             // Ignore malformed storage entry
         }
-        return { views: 0, downloads: 0 };
+        return normalizeCounterPair(0, 0);
     }
 
     function saveStoredCounts(assId, counts) {
-        safeLocalStorageSetItem(`counts_${assId}`, JSON.stringify(normalizeCounterPair(counts && counts.views, counts && counts.downloads)));
+        safeLocalStorageSetItem(`counts_${assId}`, JSON.stringify(normalizeCounterPair(counts && counts.views, counts && counts.downloads, counts)));
     }
 
     function getStoredComments(assId, defaultComments) {
@@ -1366,7 +1383,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         const iframeTitle = `${assTitle || 'Assignment'} - ${slot === 'answer' ? 'Solution' : 'Question'} PDF`;
-        return `<iframe src="${escapeHtml(safeUrl)}" loading="lazy" title="${escapeHtml(iframeTitle)}"></iframe>`;
+        const iframeSrc = (!/^data:/i.test(safeUrl) && !safeUrl.includes('#')) ? `${safeUrl}#view=FitH` : safeUrl;
+        return `<iframe src="${escapeHtml(iframeSrc)}" loading="lazy" title="${escapeHtml(iframeTitle)}"></iframe>`;
     }
 
     function buildAssignmentPanelHtml({
@@ -1476,18 +1494,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             isAdmin
         });
 
+        const panelSlotSubtitle = isAnswer ? 'Model Solution' : 'Question Paper';
+        const slotFilePrefix = isAnswer ? 'Sol' : 'Q';
+        const panelViews = Number.isFinite(Number(counts && counts.panelViews)) ? Number(counts.panelViews) : (Number(counts && counts.views) || 0);
+        const panelDownloads = Number.isFinite(Number(counts && counts.panelDownloads)) ? Number(counts.panelDownloads) : (Number(counts && counts.downloads) || 0);
+
         return `
             <div class="qa-box ${isAnswer ? 'answer-box' : 'question-box'}${isPendingSolution ? ' pending-answer-box' : ''}" data-ass-id="${escapeHtml(assId)}" data-slot="${escapeHtml(slot)}">
                 <div class="qa-top-bar">
                     <span class="tag-badge${isPendingSolution ? ' pending-tag' : ''}">${badgeText}</span>
-                    <h3 class="file-title-bar">${escapeHtml(assTitle)}</h3>
+                    <h3 class="file-title-bar">${escapeHtml(assTitle)} <span class="panel-slot-sub">&mdash; ${panelSlotSubtitle}</span></h3>
                 </div>
 
                 <div class="pdf-preview-box">
                     <div class="pdf-header-controls">
-                        <div class="pdf-panel-file-info" title="${escapeHtml(displayName)}">
+                        <div class="pdf-panel-file-info" title="${slotFilePrefix}: ${escapeHtml(displayName)}">
                             <i class="${headerIconClass}"></i>
-                            <span class="pdf-panel-filename">${escapeHtml(displayName)}</span>
+                            <span class="pdf-panel-filename"><strong>${slotFilePrefix}:</strong> ${escapeHtml(displayName)}</span>
                         </div>
                         ${panelModeSwitcherHtml}
                     </div>
@@ -1506,9 +1529,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                         ${adminUpdateBtnHtml}
                     </div>
                     <div class="ass-meta-counters" aria-label="Views and downloads">
-                        <span class="meta-counter-item" id="view-count-${prefix}-${escapeHtml(assId)}"><i class="fa-regular fa-eye"></i> ${counts.views} views</span>
+                        <span class="meta-counter-item" id="view-count-${prefix}-${escapeHtml(assId)}"><i class="fa-regular fa-eye"></i> ${panelViews} views</span>
                         <span class="meta-dot" aria-hidden="true">&bull;</span>
-                        <span class="meta-counter-item" id="dl-count-${prefix}-${escapeHtml(assId)}"><i class="fa-solid fa-cloud-arrow-down"></i> ${counts.downloads} downloads</span>
+                        <span class="meta-counter-item" id="dl-count-${prefix}-${escapeHtml(assId)}"><i class="fa-solid fa-cloud-arrow-down"></i> ${panelDownloads} downloads</span>
                     </div>
                 </div>
             </div>
@@ -1572,13 +1595,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.addEventListener('fullscreenchange', handleAssignmentsFullscreenChange);
     document.addEventListener('webkitfullscreenchange', handleAssignmentsFullscreenChange);
 
+    let isInitialAssignmentsLoading = true;
+
     function renderAssignments(filterTerm = '') {
         if (!assignmentsContainer) return;
-        assignmentsContainer.innerHTML = '';
 
         syncPublicDisabledSections();
+        if (isInitialAssignmentsLoading && getCombinedAssignments(subjectKey).length === 0 && !isAssignmentsDisabledForPublic()) {
+            return;
+        }
+        assignmentsContainer.innerHTML = '';
         if (isAssignmentsDisabledForPublic()) {
-            const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../login/index.html';
+            const homeHref = typeof NavigationManager !== 'undefined' ? NavigationManager.getHomeUrl() : '../';
             const notesHref = (typeof NavigationManager !== 'undefined' && currentSubject.id) ? NavigationManager.getNotesUrl(currentSubject.id) : homeHref;
             const hasNotes = !currentSubject.comingSoon && (!currentSubject.resources || currentSubject.resources.notes !== false);
             assignmentsContainer.innerHTML = `
@@ -1650,8 +1678,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         syncSettingsFromCatalogState();
+        const activeTabEl = document.querySelector('.split-tab-bar .tab-btn.active[data-view]');
+        const activeSplitView = activeTabEl ? activeTabEl.getAttribute('data-view') : 'both';
+
         filteredList.forEach((ass, assIdx) => {
-            const counts = getStoredCounts(ass.id, ass.views, ass.downloads);
+            const counts = getStoredCounts(ass.id, ass.views, ass.downloads, ass);
             const allAssComments = getStoredComments(ass.id, ass.comments);
             const isHiddenOff = (!isAdminMode && commentsSettingsState.enabled === false && commentsSettingsState.hideExistingWhenOff);
             const questionComments = allAssComments.filter(c => c && normalizeCommentSlot(c.slot) === 'question');
@@ -1660,21 +1691,41 @@ document.addEventListener('DOMContentLoaded', async () => {
             const sVisibleCount = isHiddenOff ? 0 : solutionComments.filter(c => c.status !== 'pending').length;
             const qPendingCount = questionComments.filter(c => c.status === 'pending').length;
             const sPendingCount = solutionComments.filter(c => c.status === 'pending').length;
-            const qPanelCounts = { ...counts, pendingComments: qPendingCount };
-            const sPanelCounts = { ...counts, pendingComments: sPendingCount };
 
             const viewSessionKey = `ass_metric_viewed_${ass.id}`;
             if (allowMetricViewTracking && !sessionStorage.getItem(viewSessionKey)) {
                 sessionStorage.setItem(viewSessionKey, 'true');
                 counts.views += 1;
+                counts.questionViews = (Number(counts.questionViews) || 0) + 1;
+                if (ass.answerFile || ass.answerDataUrl) {
+                    counts.solutionViews = (Number(counts.solutionViews) || 0) + 1;
+                }
                 serverMetricsCache[ass.id] = { ...counts };
                 saveStoredCounts(ass.id, counts);
-                trackAssignmentMetric(ass.id, 'view', 'default');
+                trackAssignmentMetric(ass.id, 'view', 'question');
+                if (ass.answerFile || ass.answerDataUrl) {
+                    trackAssignmentMetric(ass.id, 'view', 'answer');
+                }
             }
+
+            const qPanelCounts = {
+                ...counts,
+                panelViews: counts.questionViews,
+                panelDownloads: counts.questionDownloads,
+                pendingComments: qPendingCount
+            };
+            const sPanelCounts = {
+                ...counts,
+                panelViews: counts.solutionViews,
+                panelDownloads: counts.solutionDownloads,
+                pendingComments: sPendingCount
+            };
 
             const card = document.createElement('div');
             card.id = ass.id;
             card.className = 'assignment-card';
+            if (activeSplitView === 'questions') card.classList.add('view-questions');
+            else if (activeSplitView === 'answers') card.classList.add('view-answers');
             card.setAttribute('data-id', ass.id);
 
             const matchedCh = subjectChapters.find(c => c.id === ass.chapterId);
@@ -1870,8 +1921,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const lastClick = downloadDebounceMap.get(debounceKey) || 0;
                     if (now - lastClick >= 500) {
                         downloadDebounceMap.set(debounceKey, now);
-                        const counts = getStoredCounts(assId, assObj.views, assObj.downloads);
+                        const counts = getStoredCounts(assId, assObj.views, assObj.downloads, assObj);
                         counts.downloads += 1;
+                        if (type === 'answer' || type === 'solution') {
+                            counts.solutionDownloads = (Number(counts.solutionDownloads) || 0) + 1;
+                            assObj.solutionDownloads = counts.solutionDownloads;
+                        } else {
+                            counts.questionDownloads = (Number(counts.questionDownloads) || 0) + 1;
+                            assObj.questionDownloads = counts.questionDownloads;
+                        }
                         serverMetricsCache[assId] = { ...counts };
                         assObj.downloads = counts.downloads;
                         saveStoredCounts(assId, counts);
@@ -2921,8 +2979,9 @@ function renderAssignmentSubjectNotFound() {
 
 // Initial Load & Realtime Sync (Instant local render + background cloud sync)
 async function initAssignmentsPage() {
-    updateAdminUI();
     if (!rawSubjectParam) {
+        isInitialAssignmentsLoading = false;
+        updateAdminUI();
         renderAssignmentSubjectNotFound();
         return;
     }
@@ -2940,7 +2999,7 @@ async function initAssignmentsPage() {
         ? window.supabaseRealtime.hasSyncedCatalog()
         : false;
 
-    if (hasSyncedBefore && !isSubjectNotFound) {
+    if (hasSyncedBefore && !isSubjectNotFound && getCombinedAssignments(subjectKey).length > 0) {
         renderChapterNav();
         renderAssignments(searchInput ? searchInput.value : '');
     }
@@ -2958,6 +3017,7 @@ async function initAssignmentsPage() {
     }
     const resolvedAfterPull = resolveAssignmentSubject();
     if (!resolvedAfterPull) {
+        isInitialAssignmentsLoading = false;
         isSubjectNotFound = true;
         renderAssignmentSubjectNotFound();
         renderAssignmentsBreadcrumb();
@@ -2981,6 +3041,7 @@ async function initAssignmentsPage() {
         console.warn('Background assignment fetch:', e);
     }
 
+    isInitialAssignmentsLoading = false;
     allowMetricViewTracking = true;
     renderChapterNav();
     renderAssignments(searchInput ? searchInput.value : '');

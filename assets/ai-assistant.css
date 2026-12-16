@@ -437,12 +437,25 @@ body[data-theme="dark"] {
     transition: background-color 0.16s ease, transform 0.14s ease;
 }
 
-.study-ai-send-btn:hover {
+.study-ai-compose input:disabled {
+    opacity: 0.58;
+    cursor: not-allowed;
+    background: var(--ai-surface);
+}
+
+.study-ai-send-btn:hover:not(:disabled) {
     background: var(--ai-accent-hover);
 }
 
-.study-ai-send-btn:active {
+.study-ai-send-btn:active:not(:disabled) {
     transform: scale(0.95);
+}
+
+.study-ai-send-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    background: var(--ai-muted);
+    box-shadow: none;
 }
 
 /* Flashcards Preview */

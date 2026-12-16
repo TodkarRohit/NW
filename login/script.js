@@ -213,7 +213,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     item.classList.add('active');
                     const branchName = item.dataset.branch;
 
-                    showToast(`Switched to ${item.textContent.trim()} Branch`);
+                    showToast(branchName === 'ALL' ? 'Showing All Branches' : `Switched to ${item.textContent.trim()} Branch`);
                     localStorage.setItem('user_branch', branchName);
                     renderSemestersFilter();
                     renderSubjectsGrid(searchInput ? searchInput.value : '');
@@ -386,6 +386,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         const branchSubjects = getBranchScopedSubjects(activeBranch);
         const countsBySem = new Map();
 
+        if (typeof window.getAvailableSemesters === 'function') {
+            window.getAvailableSemesters().forEach((sem) => {
+                const semLabel = normalizeSemesterLabel(sem && (sem.name || sem.id));
+                if (semLabel && !countsBySem.has(semLabel)) {
+                    countsBySem.set(semLabel, 0);
+                }
+            });
+        }
+
         branchSubjects.forEach((subj) => {
             const semLabel = normalizeSemesterLabel(subj.semester);
             if (!semLabel) return;
@@ -393,7 +402,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         const dynamicSemesters = Array.from(countsBySem.entries())
-            .filter(([, count]) => count > 0)
             .sort((a, b) => {
                 const nA = parseSemesterSortOrder(a[0]);
                 const nB = parseSemesterSortOrder(b[0]);
@@ -545,6 +553,12 @@ class SubjectCard {
         const assUrl = typeof NavigationManager !== 'undefined' ? NavigationManager.getAssignmentsUrl(this.id) : `../assignments/assignments.html?subject=${safeSubjId}`;
 
         const isResEnabled = (val) => val !== false && val !== 'false' && val !== 0 && val !== '0';
+        const hasNotesContent = this.chapters.some(ch => ch && !ch.comingSoon);
+        const hasQbContent = this.questionBanks.some(qb => qb && !qb.comingSoon);
+        const assFromCatalog = (typeof window !== 'undefined' && typeof window.getCatalogAssignments === 'function')
+            ? window.getCatalogAssignments(this.id)
+            : [];
+        const hasAssContent = this.assignments.some(a => a && !a.comingSoon) || assFromCatalog.some(a => a && !a.comingSoon);
 
         const resourceSpecs = [
             {
@@ -553,7 +567,7 @@ class SubjectCard {
                 icon: 'fa-solid fa-book-open',
                 btnClass: 'btn-notes',
                 url: notesUrl,
-                publicEnabled: !this.comingSoon && isResEnabled(res.notes)
+                publicEnabled: !this.comingSoon && isResEnabled(res.notes) && hasNotesContent
             },
             {
                 key: 'qb',
@@ -561,7 +575,7 @@ class SubjectCard {
                 icon: 'fa-solid fa-circle-question',
                 btnClass: 'btn-qb',
                 url: qbUrl,
-                publicEnabled: !this.comingSoon && isResEnabled(res.qb)
+                publicEnabled: !this.comingSoon && isResEnabled(res.qb) && hasQbContent
             },
             {
                 key: 'assignments',
@@ -569,7 +583,7 @@ class SubjectCard {
                 icon: 'fa-solid fa-folder-open',
                 btnClass: 'btn-assignments',
                 url: assUrl,
-                publicEnabled: !this.comingSoon && isResEnabled(res.assignments)
+                publicEnabled: !this.comingSoon && isResEnabled(res.assignments) && hasAssContent
             }
         ];
 
@@ -610,7 +624,9 @@ class SubjectCard {
         });
 
         const safeStagger = Math.min(Math.max(0, Number(staggerIdx) || 0), 5);
-        const countLabel = unitCount > 0 ? `${unitCount} ${unitCount === 1 ? 'Unit' : 'Units'}` : (qbCount > 0 ? `${qbCount} QB` : '');
+        const countLabel = unitCount > 0
+            ? `${unitCount} ${unitCount === 1 ? 'Unit' : 'Units'}`
+            : (qbCount > 0 ? `${qbCount} QB` : '0 Units');
 
         return `
             <article class="subject-card" data-subject="${safeSubjIdAttr}" style="--stagger:${safeStagger};">
@@ -914,15 +930,17 @@ window.SubjectCard = SubjectCard;
     }
 
     if (deleteGlobalSubjectBtn) {
-        deleteGlobalSubjectBtn.addEventListener('click', () => {
+        deleteGlobalSubjectBtn.addEventListener('click', async () => {
             if (!requireAdmin('delete subject')) return;
             if (!activeDeleteSubjectId) return;
             const sId = activeDeleteSubjectId;
-            const subj = subjectsData[sId];
+            const subj = typeof window.findCatalogSubject === 'function' ? window.findCatalogSubject(sId) : subjectsData[sId];
             const title = subj ? subj.title : sId;
 
             closeSubjectDeleteOptionsModal();
-            deleteSubjectGlobally(sId, title);
+            if (await customConfirm(`Are you sure you want to delete "${title}" globally across all branches?`)) {
+                deleteSubjectGlobally(sId, title);
+            }
         });
     }
 

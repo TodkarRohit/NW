@@ -977,9 +977,19 @@ async function getAssignmentMetrics(subjectKeys = []) {
         const sk = String(a.subject_key || a.subjectKey || '').trim().toLowerCase();
         if (keySet.size > 0 && !keySet.has(sk)) return;
         const ov = metricOverlay.get(String(a.id));
+        const views = Math.max(0, Number(a.views) || 0, ov ? ov.views : 0);
+        const downloads = Math.max(0, Number(a.downloads) || 0, ov ? ov.downloads : 0);
+        const qV = Math.max(0, Number(a.questionViews) || 0, ov ? (ov.questionViews || 0) : 0);
+        const qD = Math.max(0, Number(a.questionDownloads) || 0, ov ? (ov.questionDownloads || 0) : 0);
+        const sV = Math.max(0, Number(a.solutionViews) || 0, ov ? (ov.solutionViews || 0) : 0);
+        const sD = Math.max(0, Number(a.solutionDownloads) || 0, ov ? (ov.solutionDownloads || 0) : 0);
         metrics[String(a.id)] = {
-            views: Math.max(0, Number(a.views) || 0, ov ? ov.views : 0),
-            downloads: Math.max(0, Number(a.downloads) || 0, ov ? ov.downloads : 0)
+            views,
+            downloads,
+            questionViews: (qV || sV) ? qV : views,
+            questionDownloads: (qD || sD) ? qD : downloads,
+            solutionViews: sV,
+            solutionDownloads: sD
         };
     });
 
@@ -991,11 +1001,17 @@ async function getAssignmentMetrics(subjectKeys = []) {
                 const sk = String(row.subject_key || '').trim().toLowerCase();
                 if (keySet.size > 0 && !keySet.has(sk)) return;
                 const id = String(row.id);
-                const existing = metrics[id] || { views: 0, downloads: 0 };
+                const existing = metrics[id] || { views: 0, downloads: 0, questionViews: 0, questionDownloads: 0, solutionViews: 0, solutionDownloads: 0 };
                 const ov = metricOverlay.get(id);
+                const nextV = Math.max(existing.views, Number(row.views) || 0, ov ? ov.views : 0);
+                const nextD = Math.max(existing.downloads, Number(row.downloads) || 0, ov ? ov.downloads : 0);
                 metrics[id] = {
-                    views: Math.max(existing.views, Number(row.views) || 0, ov ? ov.views : 0),
-                    downloads: Math.max(existing.downloads, Number(row.downloads) || 0, ov ? ov.downloads : 0)
+                    views: nextV,
+                    downloads: nextD,
+                    questionViews: existing.questionViews || nextV,
+                    questionDownloads: existing.questionDownloads || nextD,
+                    solutionViews: existing.solutionViews || 0,
+                    solutionDownloads: existing.solutionDownloads || 0
                 };
             });
         }
@@ -1009,9 +1025,12 @@ async function getAssignmentMetrics(subjectKeys = []) {
 /**
  * DB-only atomic counter increment (zero full catalog.json Storage rewrites per view/download).
  */
-async function incrementAssignmentMetric({ id, metric } = {}) {
+async function incrementAssignmentMetric({ id, metric, slot = 'default' } = {}) {
     const assId = String(id || '').trim();
     const metricType = String(metric || '').trim().toLowerCase();
+    const slotKey = (String(slot || '').trim().toLowerCase() === 'answer' || String(slot || '').trim().toLowerCase() === 'solution')
+        ? 'solution'
+        : 'question';
     if (!assId || !/^[a-zA-Z0-9._-]{1,120}$/.test(assId)) {
         return { validationError: 'Valid assignment ID is required.' };
     }
@@ -1062,6 +1081,15 @@ async function incrementAssignmentMetric({ id, metric } = {}) {
 
         const nextViews = column === 'views' ? curViews + 1 : curViews;
         const nextDownloads = column === 'downloads' ? curDownloads + 1 : curDownloads;
+        const baseQv = Math.max(0, catItem && Number.isFinite(Number(catItem.questionViews)) ? Number(catItem.questionViews) : curViews, prevOverlay ? (prevOverlay.questionViews || 0) : 0);
+        const baseQd = Math.max(0, catItem && Number.isFinite(Number(catItem.questionDownloads)) ? Number(catItem.questionDownloads) : curDownloads, prevOverlay ? (prevOverlay.questionDownloads || 0) : 0);
+        const baseSv = Math.max(0, catItem && Number.isFinite(Number(catItem.solutionViews)) ? Number(catItem.solutionViews) : 0, prevOverlay ? (prevOverlay.solutionViews || 0) : 0);
+        const baseSd = Math.max(0, catItem && Number.isFinite(Number(catItem.solutionDownloads)) ? Number(catItem.solutionDownloads) : 0, prevOverlay ? (prevOverlay.solutionDownloads || 0) : 0);
+
+        const nextQuestionViews = (column === 'views' && slotKey === 'question') ? baseQv + 1 : baseQv;
+        const nextQuestionDownloads = (column === 'downloads' && slotKey === 'question') ? baseQd + 1 : baseQd;
+        const nextSolutionViews = (column === 'views' && slotKey === 'solution') ? baseSv + 1 : baseSv;
+        const nextSolutionDownloads = (column === 'downloads' && slotKey === 'solution') ? baseSd + 1 : baseSd;
 
         if (dbRow) {
             const { error: updateErr } = await supabaseAdmin
@@ -1112,7 +1140,11 @@ async function incrementAssignmentMetric({ id, metric } = {}) {
                     cat.assignments[idx] = {
                         ...cat.assignments[idx],
                         views: nextViews,
-                        downloads: nextDownloads
+                        downloads: nextDownloads,
+                        questionViews: nextQuestionViews,
+                        questionDownloads: nextQuestionDownloads,
+                        solutionViews: nextSolutionViews,
+                        solutionDownloads: nextSolutionDownloads
                     };
                     const nextCatalog = normalizeCatalogV2(cat);
                     const upRes = await uploadJsonToStorage(CATALOG_PATH, nextCatalog);
@@ -1130,19 +1162,34 @@ async function incrementAssignmentMetric({ id, metric } = {}) {
             }
         }
 
-        metricOverlay.set(assId, { views: nextViews, downloads: nextDownloads });
+        metricOverlay.set(assId, {
+            views: nextViews,
+            downloads: nextDownloads,
+            questionViews: nextQuestionViews,
+            questionDownloads: nextQuestionDownloads,
+            solutionViews: nextSolutionViews,
+            solutionDownloads: nextSolutionDownloads
+        });
         if (catItem && cache.catalog && Array.isArray(cache.catalog.assignments)) {
             cache.catalog.assignments[catIdx] = {
                 ...catItem,
                 views: nextViews,
-                downloads: nextDownloads
+                downloads: nextDownloads,
+                questionViews: nextQuestionViews,
+                questionDownloads: nextQuestionDownloads,
+                solutionViews: nextSolutionViews,
+                solutionDownloads: nextSolutionDownloads
             };
         }
 
         return {
             id: assId,
             views: nextViews,
-            downloads: nextDownloads
+            downloads: nextDownloads,
+            questionViews: nextQuestionViews,
+            questionDownloads: nextQuestionDownloads,
+            solutionViews: nextSolutionViews,
+            solutionDownloads: nextSolutionDownloads
         };
     });
 }

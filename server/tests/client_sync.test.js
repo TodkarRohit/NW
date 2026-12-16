@@ -407,6 +407,7 @@ test('SubjectCard orders available resources first and Coming Soon rows below (a
         id: 'ads',
         code: 'CE25PCC-208',
         title: 'ADS',
+        assignments: [{ id: 'ads-a1' }],
         resources: { notes: false, qb: false, assignments: true }
     });
     const adsPublicHtml = adsPublic.render(false);
@@ -422,6 +423,8 @@ test('SubjectCard orders available resources first and Coming Soon rows below (a
     const osCard = new window.SubjectCard({
         id: 'os',
         title: 'OS',
+        chapters: [{ id: 'os-u1' }],
+        assignments: [{ id: 'os-a1' }],
         resources: { notes: true, qb: false, assignments: true }
     });
     const osHtml = osCard.render(false);
@@ -434,6 +437,8 @@ test('SubjectCard orders available resources first and Coming Soon rows below (a
     const qbTopCard = new window.SubjectCard({
         id: 'qb-top',
         title: 'QB Top',
+        questionBanks: [{ id: 'qb-1' }],
+        assignments: [{ id: 'qb-a1' }],
         resources: { notes: false, qb: true, assignments: true }
     });
     const qbTopHtml = qbTopCard.render(false);
@@ -445,6 +450,9 @@ test('SubjectCard orders available resources first and Coming Soon rows below (a
     const dsaCard = new window.SubjectCard({
         id: 'dsa',
         title: 'DSA',
+        chapters: [{ id: 'dsa-u1' }],
+        questionBanks: [{ id: 'dsa-qb1' }],
+        assignments: [{ id: 'dsa-a1' }],
         resources: { notes: true, qb: true, assignments: true }
     });
     const dsaHtml = dsaCard.render(false);
@@ -670,7 +678,8 @@ test('catalogStore increments assignment views/downloads safely and enforces whi
     assert.equal(missing.notFound, true);
 
     const metricsMap = await catalogStore.getAssignmentMetrics(['dsa']);
-    assert.deepEqual(metricsMap['ass-dsa-1'], { views: 5, downloads: 4 });
+    assert.equal(metricsMap['ass-dsa-1'].views, 5);
+    assert.equal(metricsMap['ass-dsa-1'].downloads, 4);
 });
 
 test('Assignments page renders real PDF iframes, mobile Open PDF card, 3 view modes, slim toolbar & single filename', () => {
@@ -678,7 +687,7 @@ test('Assignments page renders real PDF iframes, mobile Open PDF card, 3 view mo
     const assCss = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.css'), 'utf8');
 
     assert.equal(assJs.includes('file-name-bar'), false, 'bottom duplicate .file-name-bar must be removed');
-    assert.equal(assJs.includes('<iframe src="${escapeHtml(safeUrl)}" loading="lazy"'), true);
+    assert.equal(assJs.includes('<iframe src="${escapeHtml(iframeSrc)}" loading="lazy"'), true);
     assert.equal(assJs.includes('mobile-pdf-fallback-card'), true);
     assert.equal(assJs.includes('Open PDF'), true);
     assert.equal(assJs.includes('data-mode="normal"'), true);
@@ -2144,7 +2153,7 @@ test('Popup layering z-index hierarchy and admin-only header Settings gear acros
     const viewerCss = fs.readFileSync(path.join(__dirname, '../../assets/viewer.css'), 'utf8');
     const assCss = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.css'), 'utf8');
     const aiCss = fs.readFileSync(path.join(__dirname, '../../assets/ai-assistant.css'), 'utf8');
-    const loginHtml = fs.readFileSync(path.join(__dirname, '../../login/index.html'), 'utf8');
+    const loginHtml = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
     const viewerHtml = fs.readFileSync(path.join(__dirname, '../../notes/viewer.html'), 'utf8');
     const assHtml = fs.readFileSync(path.join(__dirname, '../../assignments/assignments.html'), 'utf8');
 
@@ -2177,7 +2186,7 @@ test('Popup layering z-index hierarchy and admin-only header Settings gear acros
     // Confirm modal sits after semester modal in DOM as well
     const semPos = loginHtml.indexOf('id="semesterModalBackdrop"');
     const confPos = loginHtml.indexOf('id="confirmModalBackdrop"');
-    assert.ok(semPos > 0 && confPos > semPos, 'confirmModalBackdrop must follow semesterModalBackdrop in login/index.html');
+    assert.ok(semPos > 0 && confPos > semPos, 'confirmModalBackdrop must follow semesterModalBackdrop in index.html');
 
     // Toasts 5000 (highest overlay)
     assert.ok(/#toast[\s\S]*?z-index:\s*5000\s*!important/.test(stylesCss));
@@ -2448,7 +2457,7 @@ test('Subject cards, desktop grid width, mobile auth header, and assignments mob
     const stylesCss = fs.readFileSync(path.join(rootDir, 'assets', 'styles.css'), 'utf8');
     const viewerCss = fs.readFileSync(path.join(rootDir, 'assets', 'viewer.css'), 'utf8');
     const authJs = fs.readFileSync(path.join(rootDir, 'assets', 'auth.js'), 'utf8');
-    const indexHtml = fs.readFileSync(path.join(rootDir, 'login', 'index.html'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
     const viewerHtml = fs.readFileSync(path.join(rootDir, 'notes', 'viewer.html'), 'utf8');
     const assignmentsHtml = fs.readFileSync(path.join(rootDir, 'assignments', 'assignments.html'), 'utf8');
     const assignmentsJs = fs.readFileSync(path.join(rootDir, 'assignments', 'assignments.js'), 'utf8');
@@ -2496,6 +2505,7 @@ test('Subject cards, desktop grid width, mobile auth header, and assignments mob
         branches: ['CE', 'CSE', 'IT'],
         semester: 'Semester 4',
         chapters: [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }, { id: 'u4' }],
+        questionBanks: [{ id: 'qb1' }],
         resources: { notes: true, qb: true, assignments: false }
     });
     const html = card.render(false);
@@ -2522,7 +2532,7 @@ test('Subject cards, desktop grid width, mobile auth header, and assignments mob
     assert.match(authJs, /<span class="auth-label-full">Login \/ Register<\/span><span class="auth-label-short">Login<\/span>/);
     for (const cssDoc of [stylesCss, viewerCss, assignmentsCss]) {
         assert.match(cssDoc, /#adminBtnText\s*\{[\s\S]*?max-width:\s*none !important;[\s\S]*?text-overflow:\s*clip !important;/);
-        assert.match(cssDoc, /@media \(max-width:\s*400px\)\s*\{[\s\S]*?\.catalog-sync-pill\s*\{\s*display:\s*none !important;/);
+        assert.match(cssDoc, /@media \(max-width:\s*400px\)\s*\{[\s\S]*?\.catalog-sync-pill[^{]*\{\s*display:\s*none !important;/);
     }
 
     // 5 & 6. Assignments mobile panels hide filename header and show compact PDF ready row
@@ -2531,4 +2541,92 @@ test('Subject cards, desktop grid width, mobile auth header, and assignments mob
     assert.match(assignmentsJs, /slot === 'answer' \? 'Solution PDF' : 'Question PDF'/);
     assert.match(assignmentsJs, /<span class="mobile-pdf-badge"><i class="[^"]+"><\/i> \$\{label\}<\/span>/);
     assert.doesNotMatch(assignmentsJs, /QUESTION PDF READY|Tap Open PDF/);
+});
+
+test('Issue #53: empty resource Coming Soon enforcement, root URL routing, sync timestamp, viewer/assignments/AI/register fixes', async () => {
+    const rootDir = path.join(__dirname, '..', '..');
+    const rootIndexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+    const loginStubHtml = fs.readFileSync(path.join(rootDir, 'login', 'index.html'), 'utf8');
+    const dataJs = fs.readFileSync(path.join(rootDir, 'assets', 'data.js'), 'utf8');
+    const authJs = fs.readFileSync(path.join(rootDir, 'assets', 'auth.js'), 'utf8');
+    const authModalJs = fs.readFileSync(path.join(rootDir, 'assets', 'auth-modal.js'), 'utf8');
+    const scriptJs = fs.readFileSync(path.join(rootDir, 'login', 'script.js'), 'utf8');
+    const stylesCss = fs.readFileSync(path.join(rootDir, 'assets', 'styles.css'), 'utf8');
+    const viewerJs = fs.readFileSync(path.join(rootDir, 'assets', 'viewer.js'), 'utf8');
+    const viewerCss = fs.readFileSync(path.join(rootDir, 'assets', 'viewer.css'), 'utf8');
+    const assignmentsHtml = fs.readFileSync(path.join(rootDir, 'assignments', 'assignments.html'), 'utf8');
+    const assignmentsJs = fs.readFileSync(path.join(rootDir, 'assignments', 'assignments.js'), 'utf8');
+    const assignmentsCss = fs.readFileSync(path.join(rootDir, 'assignments', 'assignments.css'), 'utf8');
+    const aiLauncherJs = fs.readFileSync(path.join(rootDir, 'assets', 'ai-launcher.js'), 'utf8');
+    const aiAssistantJs = fs.readFileSync(path.join(rootDir, 'assets', 'ai-assistant.js'), 'utf8');
+    const aiAssistantCss = fs.readFileSync(path.join(rootDir, 'assets', 'ai-assistant.css'), 'utf8');
+    const schemaJs = require('../utils/catalogSchema');
+
+    // #1: Empty 0-unit QB renders Coming Soon on card even if resources.qb === true
+    const vm = require('vm');
+    const classMatch = scriptJs.match(/class SubjectCard \{[\s\S]*?\n\}/);
+    const helperMatch = scriptJs.match(/function orderSubjectResourceSpecs[\s\S]*?\n\}/);
+    const sandbox = {
+        window: { getCatalogAssignments: (id) => (id === 'ads' ? [{ id: 'ads-a1', title: 'Ass 1' }] : []) },
+        escapeHTML: (v) => String(v || '')
+    };
+    vm.runInNewContext(helperMatch[0] + '\n' + classMatch[0] + '\nthis.SubjectCard = SubjectCard;', sandbox);
+    const adsEmptyQb = new sandbox.SubjectCard({
+        id: 'ads',
+        code: 'CE25PCC-208',
+        title: 'Algorithms & Data Structures [ADS]',
+        semester: 'Semester 3',
+        branches: ['CE', 'CSE'],
+        chapters: [],
+        questionBanks: [],
+        resources: { notes: true, qb: true, assignments: true }
+    });
+    const adsHtml = adsEmptyQb.render(false);
+    assert.match(adsHtml, /class="btn btn-assignments btn-primary-row"/);
+    assert.match(adsHtml, /disabled title="Question Banks coming soon"/);
+    assert.match(adsHtml, /disabled title="Study Notes coming soon"/);
+    assert.match(adsHtml, />0 Units<\/span>/);
+
+    // #2: Root index.html hosts homepage; login/index.html redirects cleanly to ../
+    assert.match(rootIndexHtml, /id="subjectsContainer"/);
+    assert.match(loginStubHtml, /window\.location\.replace\('\.\.\/'/);
+    assert.match(dataJs, /return '\.\.\/';/);
+
+    // #3 & #4: Auth records local sync time with date and resolves syncing state on unreachable checks
+    assert.match(authJs, /CATALOG_SYNCED_AT_KEY = 'enh_catalog_synced_at'/);
+    assert.match(authJs, /toLocaleDateString\(/);
+    assert.match(authJs, /updateSyncStatusUI\('error', 'Unable to reach catalog server'\)/);
+
+    // #4 & #14 & #15 & #16 & #19: Viewer empty/Coming Soon gating, disabled styles, sidebar nowrap, state heading, colon cleanup
+    assert.match(viewerJs, /findAdjacentAccessibleIndex/);
+    assert.match(viewerJs, /statusText\.textContent = "No Content Available"/);
+    assert.match(viewerJs, /viewer-state-heading/);
+    assert.match(viewerCss, /#printBtn:disabled/);
+    assert.match(viewerCss, /\.sidebar-title\s*\{[^}]*white-space:\s*nowrap;/);
+    assert.match(viewerCss, /\.paper-section h4\.viewer-state-heading[\s\S]*?border-left:\s*none !important;/);
+    assert.equal(schemaJs.formatUnitTitle('Unit 3 Question Bank :'), 'Unit 3 Question Bank');
+    assert.equal(schemaJs.formatUnitTitle('Unit 3 :   Trees'), 'Unit 3: Trees');
+
+    // #5, #7, #17: Assignments loading indicator, per-panel slot labels/metrics, single-panel mode switcher hidden & #view=FitH
+    assert.match(assignmentsHtml, /class="assignments-initial-loading"/);
+    assert.match(assignmentsJs, /isInitialAssignmentsLoading/);
+    assert.match(assignmentsJs, /panel-slot-sub[\s\S]*?Question Paper|Model Solution/);
+    assert.match(assignmentsJs, /#view=FitH/);
+    assert.match(assignmentsCss, /\.assignment-card\.view-questions \.pdf-mode-switcher[\s\S]*?display:\s*none !important;/);
+
+    // #6 & #18: Ask AI scroll-tuck + toast clearance + disabled offline input/send
+    assert.match(aiLauncherJs, /is-scroll-tucked/);
+    assert.match(aiLauncherJs, /padding-bottom:\s*96px !important;/);
+    assert.match(stylesCss, /body\.ask-ai-floating-active #toast\s*\{[^}]*bottom:\s*78px !important;/);
+    assert.match(aiAssistantJs, /CONTRACT\.backendConnected \? '' : 'disabled aria-disabled="true"'/);
+    assert.match(aiAssistantCss, /\.study-ai-send-btn:disabled/);
+
+    // #10, #11, #12, #13, #19, #20: Units badge in admin, zero-count semesters preserved, Register branch options, helper color, toast wording
+    assert.doesNotMatch(stylesCss, /\.count-meta-pill\s*\{\s*display:\s*none;\s*\}/);
+    assert.match(scriptJs, /window\.getAvailableSemesters\(\)/);
+    assert.match(scriptJs, /Showing All Branches/);
+    assert.doesNotMatch(authModalJs, /<option value="ALL">All Branches<\/option>/);
+    assert.match(authModalJs, /formatBranchOptionLabel/);
+    assert.match(authModalJs, /var\(--text-muted, #64748b\)/);
+    assert.match(stylesCss, /\.settings-grid-2col/);
 });

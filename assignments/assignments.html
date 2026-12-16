@@ -31,8 +31,8 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
         integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0"
         crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="../assets/styles.css?v=5.10">
-    <link rel="stylesheet" href="assignments.css?v=6.1">
+    <link rel="stylesheet" href="../assets/styles.css?v=5.12">
+    <link rel="stylesheet" href="assignments.css?v=6.2">
 </head>
 
 <body>
@@ -40,7 +40,7 @@
     <header class="assignments-header viewer-header">
         <div class="header-top-bar">
             <div class="header-left-actions">
-                <a href="../login/index.html" class="back-btn" id="backToHome" title="Back to Subjects" aria-label="Back to Subjects">
+                <a href="../" class="back-btn" id="backToHome" title="Back to Subjects" aria-label="Back to Subjects">
                     <i class="fa-solid fa-house"></i> <span class="back-btn-text">Back to Subjects</span>
                 </a>
             </div>
@@ -135,7 +135,10 @@
 
         <!-- 5. Assignments Container (Two Sections Format per Chapter) -->
         <section class="assignments-container" id="assignmentsList">
-            <!-- Dynamic Assignment Cards rendered via JS -->
+            <div class="assignments-initial-loading" style="text-align: center; padding: 48px 20px; color: var(--text-muted, #64748b);">
+                <i class="fa-solid fa-spinner fa-spin fa-2x" aria-hidden="true"></i>
+                <p style="margin-top: 12px; font-weight: 500;">Loading assignments...</p>
+            </div>
         </section>
     </main>
 
@@ -340,11 +343,11 @@
         integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5"
         crossorigin="anonymous"></script>
     <script defer src="../assets/config.js?v=4.1"></script>
-    <script defer src="../assets/data.js?v=4.8"></script>
-    <script defer src="../assets/auth.js?v=4.8"></script>
+    <script defer src="../assets/data.js?v=4.9"></script>
+    <script defer src="../assets/auth.js?v=4.9"></script>
     <script defer src="../assets/loading-content.js?v=4.1"></script>
-    <script defer src="assignments.js?v=5.5"></script>
-    <script defer src="../assets/auth-modal.js?v=4.2"></script>
-    <script defer src="../assets/ai-launcher.js?v=4.7"></script>
+    <script defer src="assignments.js?v=5.6"></script>
+    <script defer src="../assets/auth-modal.js?v=4.3"></script>
+    <script defer src="../assets/ai-launcher.js?v=4.8"></script>
 </body>
 </html>

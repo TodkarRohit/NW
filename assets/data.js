@@ -898,13 +898,10 @@ class NavigationManager {
 
     static getHomeUrl() {
         const path = window.location.pathname || '';
-        if (this.isInSubdir(path, 'notes') || this.isInSubdir(path, 'question_bank') || this.isInSubdir(path, 'assignments')) {
-            return '../login/index.html';
+        if (this.isInSubdir(path, 'notes') || this.isInSubdir(path, 'question_bank') || this.isInSubdir(path, 'assignments') || this.isInSubdir(path, 'login')) {
+            return '../';
         }
-        if (this.isInSubdir(path, 'login')) {
-            return 'index.html';
-        }
-        return 'login/index.html';
+        return './';
     }
 
     static getNotesUrl(subjectKey) {
@@ -977,9 +974,14 @@ class NavigationManager {
             }
         };
 
-        setupTab(notesLink, isPublicResEnabled(res.notes), this.getNotesUrl(targetId), 'Study Notes', activeTab === 'notes');
-        setupTab(qbLink, isPublicResEnabled(res.qb), this.getQuestionBankUrl(targetId), 'Question Banks', activeTab === 'qb');
-        setupTab(assLink, isPublicResEnabled(res.assignments), this.getAssignmentsUrl(targetId), 'Assignments', activeTab === 'assignments');
+        const hasNotesContent = !subj || (Array.isArray(subj.chapters) && subj.chapters.some(c => c && !c.comingSoon));
+        const hasQbContent = !subj || (Array.isArray(subj.questionBanks) && subj.questionBanks.some(q => q && !q.comingSoon));
+        const subjAssignments = subj ? getCatalogAssignments(targetId) : [];
+        const hasAssContent = !subj || (Array.isArray(subj.assignments) && subj.assignments.some(a => a && !a.comingSoon)) || subjAssignments.some(a => a && !a.comingSoon);
+
+        setupTab(notesLink, isPublicResEnabled(res.notes) && hasNotesContent, this.getNotesUrl(targetId), 'Study Notes', activeTab === 'notes');
+        setupTab(qbLink, isPublicResEnabled(res.qb) && hasQbContent, this.getQuestionBankUrl(targetId), 'Question Banks', activeTab === 'qb');
+        setupTab(assLink, isPublicResEnabled(res.assignments) && hasAssContent, this.getAssignmentsUrl(targetId), 'Assignments', activeTab === 'assignments');
 
         if (backBtn && backBtn.tagName === 'A') {
             backBtn.href = this.getHomeUrl();

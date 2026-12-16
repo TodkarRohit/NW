@@ -135,7 +135,9 @@ function normalizeFileObj(doc) {
 function formatUnitTitle(str) {
     return String(str || '')
         .trim()
-        .replace(/^((?:Unit|Chapter|Module|Mod)\s*\d+\s*):(\S)/i, '$1: $2');
+        .replace(/^((?:Unit|Chapter|Module|Mod)\s*\d+)\s*:\s*/i, '$1: ')
+        .replace(/\s+:\s*$/, '')
+        .replace(/\s+:\s+/g, ': ');
 }
 
 function normalizeChapterItem(raw, idx = 0) {
@@ -594,6 +596,7 @@ module.exports = {
     isDataUri,
     normalizeBranch,
     normalizeSemester,
+    formatUnitTitle,
     normalizeChapterItem,
     normalizeFileObj,
     normalizeSubject,
