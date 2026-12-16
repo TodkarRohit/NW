@@ -3233,3 +3233,10 @@ body {
 }
 /* Search input: keep placeholder clear of Ctrl+K badges */
 .search-input, input[type="search"] { padding-right: 92px !important; }
+
+/* Mobile PDF: one expand (full screen) icon only */
+@media (max-width: 820px) {
+    .pdf-mode-btn[data-mode="normal"], .pdf-mode-btn[data-mode="fullsite"], .pdf-mode-btn[data-mode="fullwidth"] { display: none !important; }
+    .pdf-mode-btn[data-mode="fullscreen"] span { display: none !important; }
+    .pdf-mode-btn[data-mode="fullscreen"] { width: 40px; height: 40px; padding: 0 !important; border-radius: 50% !important; display: inline-flex; align-items: center; justify-content: center; }
+}
