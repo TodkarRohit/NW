@@ -399,7 +399,7 @@
                     adminToggleBtn.setAttribute('aria-label', `Signed in as ${user.username}. Click to log out`);
                 } else {
                     adminToggleBtn.classList.remove('active');
-                    adminToggleBtn.innerHTML = `<i class="fa-solid fa-right-to-bracket"></i> <span id="adminBtnText">Login / Register</span>`;
+                    adminToggleBtn.innerHTML = `<i class="fa-solid fa-right-to-bracket"></i> <span id="adminBtnText"><span class="auth-label-full">Login / Register</span><span class="auth-label-short">Login</span></span>`;
                     adminToggleBtn.title = 'Click to login or create a student account';
                     adminToggleBtn.setAttribute('aria-label', 'Login or Register');
                 }

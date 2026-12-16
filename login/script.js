@@ -509,8 +509,28 @@ class SubjectCard {
         this.assignments = Array.isArray(subj.assignments) ? subj.assignments : [];
     }
 
+    formatCardSemesterBadge(rawSem) {
+        const clean = String(rawSem || 'Semester 2').trim();
+        if (/^\d+$/.test(clean)) return `Sem ${clean}`;
+        return clean.replace(/^Semester\s+/i, 'Sem ');
+    }
+
+    formatCardBranchesBadge(branchesArr) {
+        const list = (Array.isArray(branchesArr) && branchesArr.length ? branchesArr : ['ALL'])
+            .map(b => String(b || '').trim())
+            .filter(Boolean);
+        if (list.length === 0 || (list.length === 1 && list[0].toUpperCase() === 'ALL')) {
+            return { text: 'All', title: 'All Branches' };
+        }
+        const pretty = list.map(b => (b === 'AI___DS' || b.toUpperCase() === 'AIDS' ? 'AI & DS' : b));
+        if (pretty.length === 1) return { text: pretty[0], title: pretty[0] };
+        if (pretty.length === 2) return { text: pretty.join(', '), title: pretty.join(', ') };
+        return { text: `${pretty[0]} +${pretty.length - 1}`, title: pretty.join(', ') };
+    }
+
     render(isAdmin = false, staggerIdx = 0) {
-        const branchesDisplay = (this.branches || ['ALL']).join(', ');
+        const branchBadge = this.formatCardBranchesBadge(this.branches);
+        const semBadgeText = this.formatCardSemesterBadge(this.semester);
         const res = this.resources || { notes: true, qb: true, assignments: true };
         const customLinks = this.customLinks || [];
         const unitCount = Array.isArray(this.chapters) ? this.chapters.length : 0;
@@ -566,14 +586,14 @@ class SubjectCard {
                 resourceLinksHTML += `
                     <a href="${escapeHTML(spec.url)}" class="btn btn-coming-soon btn-admin-manage" title="${spec.label} is Coming Soon to public — Click to add/edit/publish as Admin">
                         <span class="btn-label"><i class="${spec.icon}"></i> ${spec.label}</span>
-                        <span class="btn-soon-pill btn-soon-admin-pill">Coming soon &bull; Admin</span>
+                        <span class="btn-soon-pill btn-soon-admin-pill">SOON</span>
                     </a>
                 `;
             } else {
                 resourceLinksHTML += `
                     <button type="button" class="btn btn-coming-soon" disabled title="${spec.label} coming soon">
                         <span class="btn-label"><i class="${spec.icon}"></i> ${spec.label}</span>
-                        <span class="btn-soon-pill">Coming Soon</span>
+                        <span class="btn-soon-pill">SOON</span>
                     </button>
                 `;
             }
@@ -597,12 +617,15 @@ class SubjectCard {
                 <div class="card-header">
                     <div class="card-header-top">
                         <div class="subject-eyebrow">
-                            ${this.code ? `<span class="subject-code-badge">${escapeHTML(this.code)}</span>` : ''}
-                            <span class="semester-tag">${escapeHTML(this.semester || 'Semester 2')}</span>
-                            <span class="branch-meta-pill">${escapeHTML(branchesDisplay)}</span>
+                            ${this.code ? `<span class="subject-code-badge" title="${escapeHTML(this.code)}">${escapeHTML(this.code)}</span>` : ''}
+                            <span class="semester-tag" title="${escapeHTML(this.semester || 'Semester 2')}">${escapeHTML(semBadgeText)}</span>
+                            <span class="branch-meta-pill" title="${escapeHTML(branchBadge.title)}">${escapeHTML(branchBadge.text)}</span>
                             ${countLabel ? `<span class="count-meta-pill">${escapeHTML(countLabel)}</span>` : ''}
-                            ${this.comingSoon ? `<span class="coming-soon-badge">Coming Soon</span>` : ''}
+                            ${this.comingSoon ? `<span class="coming-soon-badge">Soon</span>` : ''}
                         </div>
+                    </div>
+                    <div class="card-title-row">
+                        <h2>${escapeHTML(this.title)}</h2>
                         ${isAdmin ? `
                             <div class="card-admin-actions">
                                 <button type="button" class="reorder-btn move-subject-up-btn" data-id="${safeSubjIdAttr}" title="Move Up" aria-label="Move subject up"><i class="fa-solid fa-arrow-up"></i></button>
@@ -612,7 +635,6 @@ class SubjectCard {
                             </div>
                         ` : ''}
                     </div>
-                    <h2>${escapeHTML(this.title)}</h2>
                 </div>
                 <div class="resource-links">
                     ${resourceLinksHTML}
